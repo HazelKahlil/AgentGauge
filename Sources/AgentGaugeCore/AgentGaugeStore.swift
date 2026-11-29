@@ -513,6 +513,9 @@ public final class AgentGaugeStore: ObservableObject {
                 if trusted != self.accessibilityTrusted {
                     self.accessibilityTrusted = trusted
                     AppLogger.shared.log("AX", trusted ? "辅助功能权限已授予" : "辅助功能权限未授予")
+                    if trusted {
+                        self.overlayManager.start()
+                    }
                 }
             }
         }

@@ -7,12 +7,16 @@ private enum TooltipIconCache {
     private static var cache: [AgentID: NSImage] = [:]
 
     static func icon(for agentID: AgentID) -> NSImage? {
-        if let hit = cache[agentID] { return hit }
         if let url = agentID.installedAppURL {
-            let img = NSWorkspace.shared.icon(forFile: url.path)
+            if agentID == .codex {
+                return AgentID.loadEffectiveAppIcon(for: url)
+            }
+            if let hit = cache[agentID] { return hit }
+            let img = AgentID.loadEffectiveAppIcon(for: url)
             cache[agentID] = img
             return img
         }
+        if let hit = cache[agentID] { return hit }
         if let bundled = Bundle.main.url(forResource: agentID.rawValue, withExtension: "png", subdirectory: "AgentIcons"),
            let img = NSImage(contentsOf: bundled) {
             cache[agentID] = img

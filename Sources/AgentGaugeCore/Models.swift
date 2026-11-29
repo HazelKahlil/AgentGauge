@@ -384,6 +384,71 @@ private final class InstalledAppLookupCache: @unchecked Sendable {
     }
 }
 
+private final class CodexDockIconPreferenceCache: @unchecked Sendable {
+    static let shared = CodexDockIconPreferenceCache()
+    private let lock = NSLock()
+    private var cachedResourceName: String? = nil
+    private var cachedImagePath: String? = nil
+    private var cachedImage: NSImage? = nil
+    private var lastFetch: TimeInterval = 0
+
+    func currentResourceName(for appURL: URL) -> String? {
+        let lastComponent = appURL.deletingPathExtension().lastPathComponent.lowercased()
+        guard lastComponent == "chatgpt" || lastComponent == "codex" else {
+            return nil
+        }
+
+        let now = Date().timeIntervalSinceReferenceDate
+        lock.lock()
+        if (now - lastFetch) < 5.0 {
+            let hit = cachedResourceName
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
+        let rawName = UserDefaults(suiteName: "com.openai.codex")?
+            .string(forKey: "DockIconResourceName")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var validatedName: String? = nil
+        var loadedImg: NSImage? = nil
+        var loadedPath: String? = nil
+
+        if let rawName, !rawName.isEmpty {
+            let resURL = appURL.appendingPathComponent("Contents/Resources/\(rawName)")
+            if FileManager.default.fileExists(atPath: resURL.path) {
+                validatedName = rawName
+                loadedPath = resURL.path
+                lock.lock()
+                if cachedImagePath == resURL.path, let existing = cachedImage {
+                    loadedImg = existing
+                }
+                lock.unlock()
+                if loadedImg == nil {
+                    loadedImg = NSImage(contentsOf: resURL)
+                }
+            }
+        }
+
+        lock.lock()
+        cachedResourceName = validatedName
+        cachedImagePath = loadedPath
+        cachedImage = loadedImg
+        lastFetch = now
+        lock.unlock()
+        return validatedName
+    }
+
+    func customIcon(for appURL: URL) -> NSImage? {
+        guard currentResourceName(for: appURL) != nil else { return nil }
+        lock.lock()
+        let img = cachedImage
+        lock.unlock()
+        return img
+    }
+}
+
 public extension AgentID {
     var installedAppURL: URL? {
         InstalledAppLookupCache.shared.url(for: self)
@@ -394,6 +459,23 @@ public extension AgentID {
     }
 
     static let defaultCoreSet: [AgentID] = [.antigravity, .cursor, .grokbot, .codex, .claude, .workbuddy]
+
+    /// Returns a cache key incorporating any custom DockTilePlugin icon variant (e.g. ChatGPT.app's blue Codex icon).
+    static func resolvedAppIconCacheKey(for appURL: URL) -> String {
+        if let customRes = CodexDockIconPreferenceCache.shared.currentResourceName(for: appURL) {
+            return "\(appURL.path)#\(customRes)"
+        }
+        return appURL.path
+    }
+
+    /// Loads the user-selected Dock icon (such as `icon-codex-light.png` set by `CodexDockTilePlugin` in `ChatGPT.app`)
+    /// before falling back to `NSWorkspace.shared.icon(forFile:)`.
+    static func loadEffectiveAppIcon(for appURL: URL) -> NSImage {
+        if let customImg = CodexDockIconPreferenceCache.shared.customIcon(for: appURL) {
+            return customImg
+        }
+        return NSWorkspace.shared.icon(forFile: appURL.path)
+    }
 }
 
 public struct QuotaWindow: Sendable, Equatable {

@@ -609,4 +609,25 @@ final class AgentGaugeCoreTests: XCTestCase {
             XCTAssertTrue(webSupported.usesWebKitSessionForQuota)
         }
     }
+
+    // MARK: - 21. ChatGPT.app Bundled Codex CLI Discovery Paths
+
+    func testCodexBinaryCandidatesIncludeBundledChatGPTCodexCLI() {
+        let candidates = CodexProvider.codexBinaryCandidates(home: "/Users/testuser")
+        XCTAssertTrue(
+            candidates.contains("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"),
+            "Must include ChatGPT.app bundled codex-cli/bin/codex path"
+        )
+        XCTAssertTrue(
+            candidates.contains("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"),
+            "Must include ChatGPT.app bundled CodexCLI.app executable fallback path"
+        )
+    }
+
+    // MARK: - 22. ChatGPT.app Custom Codex Dock Icon Cache Key Resolution
+
+    func testResolvedAppIconCacheKeyFallbackForNonCodexApp() {
+        let safariURL = URL(fileURLWithPath: "/Applications/Safari.app")
+        XCTAssertEqual(AgentID.resolvedAppIconCacheKey(for: safariURL), "/Applications/Safari.app")
+    }
 }

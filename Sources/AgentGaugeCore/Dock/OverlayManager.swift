@@ -227,6 +227,8 @@ public final class OverlayManager {
             if motionStates.values.contains(where: { $0.isActiveOnDock }) {
                 hideAll()
             }
+            renderTimer?.invalidate()
+            renderTimer = nil
             return
         }
 

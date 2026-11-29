@@ -35,7 +35,7 @@ enum AppIconCache {
 
         // 1. Prefer real installed macOS app icon when present
         if let appURL = agentID.installedAppURL {
-            let img = NSWorkspace.shared.icon(forFile: appURL.path)
+            let img = AgentID.loadEffectiveAppIcon(for: appURL)
             cache[agentID] = img
             return img
         }

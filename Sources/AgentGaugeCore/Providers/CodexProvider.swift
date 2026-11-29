@@ -307,18 +307,29 @@ public struct CodexProvider: UsageProvider {
         }
     }
 
-    private static func findCodexBinary() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
+    static func codexBinaryCandidates(home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> [String] {
+        var candidates = [
             "\(home)/.local/bin/codex",
             "\(home)/.npm-global/bin/codex",
             "/opt/homebrew/bin/codex",
             "/usr/local/bin/codex",
             "/Applications/Codex.app/Contents/Resources/codex",
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
             "/Applications/ChatGPT.app/Contents/Resources/codex",
             "/Applications/ChatGPT.app/Contents/Resources/app/bin/codex"
         ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
+        let nvmRoot = "\(home)/.nvm/versions/node"
+        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvmRoot) {
+            for ver in versions.sorted().reversed() {
+                candidates.append("\(nvmRoot)/\(ver)/bin/codex")
+            }
+        }
+        return candidates
+    }
+
+    private static func findCodexBinary() -> String? {
+        for path in codexBinaryCandidates() where FileManager.default.isExecutableFile(atPath: path) {
             return path
         }
         return nil

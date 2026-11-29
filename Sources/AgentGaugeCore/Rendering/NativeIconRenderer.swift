@@ -1432,12 +1432,12 @@ public final class NativeIconRenderer {
     }
 
     private func loadBaseIcon(for appURL: URL) -> CachedIcon? {
-        let key = appURL.path
+        let key = AgentID.resolvedAppIconCacheKey(for: appURL)
         if let cached = iconCache[key] {
             return cached
         }
 
-        let nsIcon = NSWorkspace.shared.icon(forFile: key)
+        let nsIcon = AgentID.loadEffectiveAppIcon(for: appURL)
         let side = dockTileSide
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
