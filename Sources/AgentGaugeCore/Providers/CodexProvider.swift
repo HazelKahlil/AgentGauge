@@ -62,6 +62,7 @@ public struct CodexProvider: UsageProvider {
     public init() {}
 
     public static func invalidateCache() {
+        LocalCLIResolver.codex.invalidate()
         CodexSnapshotCache.shared.invalidate()
     }
 
@@ -95,7 +96,7 @@ public struct CodexProvider: UsageProvider {
             )
         }
 
-        guard let codexPath = Self.findCodexBinary() else {
+        guard let cli = LocalCLIResolver.codex.resolve() else {
             return QuotaSnapshot(
                 agentID: .codex,
                 remainingPercent: nil,
@@ -109,7 +110,7 @@ public struct CodexProvider: UsageProvider {
         }
 
         do {
-            let rpc = try await Self.queryAccountAndRateLimits(codexPath: codexPath)
+            let rpc = try await Self.queryAccountAndRateLimits(cli: cli)
             let acctDict = rpc.account?["account"] as? [String: Any]
             let rpcEmail = acctDict?["email"] as? String
             let workspaceName = acctDict?["workspaceName"] as? String
@@ -307,39 +308,20 @@ public struct CodexProvider: UsageProvider {
         }
     }
 
-    private static func findCodexBinary() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
-            "\(home)/.local/bin/codex",
-            "\(home)/.npm-global/bin/codex",
-            "/opt/homebrew/bin/codex",
-            "/usr/local/bin/codex",
-            "/Applications/Codex.app/Contents/Resources/codex",
-            "/Applications/ChatGPT.app/Contents/Resources/codex",
-            "/Applications/ChatGPT.app/Contents/Resources/app/bin/codex"
-        ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            return path
-        }
-        return nil
-    }
-
-    private struct RPCBundle: @unchecked Sendable {
+    struct RPCBundle: @unchecked Sendable {
         let account: [String: Any]?
         let rateLimits: [String: Any]?
     }
 
-    private static func queryAccountAndRateLimits(codexPath: String) async throws -> RPCBundle {
+    static func queryAccountAndRateLimits(cli: ResolvedCLI) async throws -> RPCBundle {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
-                process.executableURL = URL(fileURLWithPath: codexPath)
+                process.executableURL = URL(fileURLWithPath: cli.path)
                 process.arguments = ["app-server"]
 
                 var env = ProcessInfo.processInfo.environment
-                let home = FileManager.default.homeDirectoryForCurrentUser.path
-                let extraPath = "\(home)/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-                env["PATH"] = extraPath + ":" + (env["PATH"] ?? "")
+                env["PATH"] = cli.searchPath
                 process.environment = env
 
                 let stdinPipe = Pipe()

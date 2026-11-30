@@ -164,6 +164,7 @@ public struct AntigravityProvider: UsageProvider {
     public init() {}
 
     public static func invalidateCache() {
+        LocalCLIResolver.agy.invalidate()
         AntigravityEndpointCache.shared.invalidate()
     }
 
@@ -234,8 +235,16 @@ public struct AntigravityProvider: UsageProvider {
             }
         }
 
+        guard let cli = LocalCLIResolver.agy.resolve() else {
+            return QuotaSnapshot(
+                agentID: .antigravity, remainingPercent: nil, isWorking: isWorking,
+                sourceDescription: "Antigravity CLI 未找到",
+                errorMessage: "未找到 agy 可执行文件（请在终端安装并登录 agy）"
+            )
+        }
+
         if let freshPayload = await AntigravityCLISingleFlight.shared.fetch(operation: {
-            Self.fetchViaDocumentedAGYStatusLine()
+            Self.fetchViaDocumentedAGYStatusLine(cli: cli)
         }) {
             AntigravityEndpointCache.shared.setPayload(freshPayload)
             let refreshedDesktopPool = (focus == .autoActiveModel) ? Self.detectActiveDesktopPool() : nil
@@ -249,34 +258,13 @@ public struct AntigravityProvider: UsageProvider {
             remainingPercent: nil,
             isWorking: isWorking,
             sourceDescription: "Antigravity 未就绪",
-            errorMessage: "请先在终端运行 `agy` 登录或在 Antigravity 中完成认证"
+            errorMessage: "agy 未返回可用额度，请在终端运行 `agy` 检查登录状态"
         )
     }
 
     // MARK: - Antigravity 2.0 Official Documented `agy` StatusLine JSON Reader
 
-    private static func resolveAGYBinaryPath() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
-            "\(home)/.local/bin/agy",
-            "/opt/homebrew/bin/agy",
-            "/usr/local/bin/agy",
-            "/Applications/Antigravity.app/Contents/Resources/bin/agy",
-            "/Applications/Antigravity.app/Contents/Resources/app/bin/agy"
-        ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            return path
-        }
-        let whichOut = runCapture("/usr/bin/which", args: ["agy"]).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !whichOut.isEmpty && FileManager.default.isExecutableFile(atPath: whichOut) {
-            return whichOut
-        }
-        return nil
-    }
-
-    private static func fetchViaDocumentedAGYStatusLine() -> CachedAGYPayload? {
-        guard let agyPath = resolveAGYBinaryPath() else { return nil }
-
+    private static func fetchViaDocumentedAGYStatusLine(cli: ResolvedCLI) -> CachedAGYPayload? {
         let tempDir = FileManager.default.temporaryDirectory
         let uid = UUID().uuidString
         let outFile = tempDir.appendingPathComponent("agentgauge-agy-status-\(uid).json")
@@ -301,7 +289,7 @@ public struct AntigravityProvider: UsageProvider {
         let outPipe = Pipe()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-        proc.arguments = ["-q", "-F", "/dev/null", agyPath, "--settings", settingsJSON, "--log-file", logFile.path]
+        proc.arguments = ["-q", "-F", "/dev/null", cli.path, "--settings", settingsJSON, "--log-file", logFile.path]
         proc.currentDirectoryURL = tempDir
         proc.standardInput = inPipe
         proc.standardOutput = outPipe
@@ -311,7 +299,7 @@ public struct AntigravityProvider: UsageProvider {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["HOME"] = home
         env["TERM"] = "xterm-256color"
-        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = cli.searchPath
         proc.environment = env
 
         do {
@@ -974,22 +962,5 @@ public struct AntigravityProvider: UsageProvider {
             }
         }
         return false
-    }
-
-    private static func runCapture(_ launchPath: String, args: [String]) -> String {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: launchPath)
-        p.arguments = args
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do {
-            try p.run()
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            return String(data: data, encoding: .utf8) ?? ""
-        } catch {
-            return ""
-        }
     }
 }
