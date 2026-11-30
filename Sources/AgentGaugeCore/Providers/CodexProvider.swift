@@ -59,7 +59,10 @@ private final class CodexSnapshotCache: @unchecked Sendable {
 public struct CodexProvider: UsageProvider {
     public let agentID: AgentID = .codex
 
-    public init() {}
+    private let resolver: LocalCLIResolver
+
+    public init() { self.init(resolver: .codex) }
+    init(resolver: LocalCLIResolver) { self.resolver = resolver }
 
     public static func invalidateCache() {
         LocalCLIResolver.codex.invalidate()
@@ -67,16 +70,27 @@ public struct CodexProvider: UsageProvider {
     }
 
     public func fetchSnapshot() async -> QuotaSnapshot {
-        let isWorking = Self.checkIsWorking()
+        let cli: ResolvedCLI
+        do {
+            guard let found = try resolver.resolve() else {
+                return QuotaSnapshot(agentID: .codex, remainingPercent: nil, sourceDescription: "Codex CLI 未找到",
+                                     errorMessage: "未找到 codex 可执行文件（请在终端安装并登录 codex）")
+            }
+            cli = found
+        } catch {
+            return QuotaSnapshot(agentID: .codex, remainingPercent: nil, sourceDescription: "Codex CLI", errorMessage: error.localizedDescription)
+        }
+        let codexHome = cli.codexHome ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
+        let isWorking = Self.checkIsWorking(in: codexHome)
         let isAppRunning = await MainActor.run {
             AgentID.codex.bundleIdentifiers.contains { bid in
                 !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty
             }
         }
         // Always read current local auth identity BEFORE checking cache so switching Codex accounts immediately invalidates stale cache!
-        let localAuth = Self.readLocalAuthIdentity()
-        let identityKey = localAuth.identityKey
-        let latestActivity = Self.latestCodexActivityMtime()
+        let localAuth = Self.readLocalAuthIdentity(in: codexHome)
+        let identityKey = "\(codexHome)|\(localAuth.identityKey)"
+        let latestActivity = Self.latestCodexActivityMtime(in: codexHome)
         if let recent = CodexSnapshotCache.shared.get(identityKey: identityKey, isAppRunning: isAppRunning, isWorking: isWorking, latestActivityMtime: latestActivity) {
             return QuotaSnapshot(
                 agentID: .codex,
@@ -93,19 +107,6 @@ public struct CodexProvider: UsageProvider {
                 isWorking: isWorking,
                 sourceDescription: recent.sourceDescription,
                 updatedAt: recent.updatedAt
-            )
-        }
-
-        guard let cli = LocalCLIResolver.codex.resolve() else {
-            return QuotaSnapshot(
-                agentID: .codex,
-                remainingPercent: nil,
-                accountEmail: localAuth.email,
-                planTier: localAuth.planTier,
-                isWorking: isWorking,
-                sourceDescription: "Codex CLI 未找到",
-                requiresWebLogin: false,
-                errorMessage: "未找到 codex 可执行文件（请在终端安装并登录 codex）"
             )
         }
 
@@ -223,11 +224,13 @@ public struct CodexProvider: UsageProvider {
             }
             return snap
         } catch {
+            // The server can reject an expired session while an old local JWT still contains a plan.
+            let signedOut = error is LoginRequired
             return QuotaSnapshot(
                 agentID: .codex,
                 remainingPercent: nil,
-                accountEmail: localAuth.email,
-                planTier: localAuth.planTier,
+                accountEmail: signedOut ? nil : localAuth.email,
+                planTier: signedOut ? nil : localAuth.planTier,
                 isWorking: isWorking,
                 sourceDescription: "Codex CLI",
                 requiresWebLogin: false,
@@ -244,13 +247,12 @@ public struct CodexProvider: UsageProvider {
 
         var identityKey: String {
             let em = email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "none"
-            return "\(em)|\(Int(authMtime))"
+            return "\(em)|\(authMtime)"
         }
     }
 
-    private static func readLocalAuthIdentity() -> LocalAuthInfo {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let authPath = "\(home)/.codex/auth.json"
+    private static func readLocalAuthIdentity(in codexHome: String) -> LocalAuthInfo {
+        let authPath = "\(codexHome)/auth.json"
         let authMtime = ((try? FileManager.default.attributesOfItem(atPath: authPath))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: authPath)),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -309,6 +311,10 @@ public struct CodexProvider: UsageProvider {
         }
     }
 
+    private struct LoginRequired: LocalizedError {
+        var errorDescription: String? { "Codex 需要登录（请在终端运行 `codex login`）" }
+    }
+
     struct RPCBundle: @unchecked Sendable {
         let account: [String: Any]?
         let rateLimits: [String: Any]?
@@ -323,6 +329,7 @@ public struct CodexProvider: UsageProvider {
 
                 var env = ProcessInfo.processInfo.environment
                 env["PATH"] = cli.searchPath
+                if let home = cli.codexHome { env["CODEX_HOME"] = home }
                 process.environment = env
 
                 let stdinPipe = Pipe()
@@ -345,11 +352,22 @@ public struct CodexProvider: UsageProvider {
                     ["jsonrpc": "2.0", "id": 2, "method": "account/read", "params": [:]],
                     ["jsonrpc": "2.0", "id": 3, "method": "account/rateLimits/read", "params": [:]]
                 ]
-                for req in requests {
-                    if let data = try? JSONSerialization.data(withJSONObject: req) {
-                        stdinPipe.fileHandleForWriting.write(data)
-                        stdinPipe.fileHandleForWriting.write(Data("\n".utf8))
+                let writer = stdinPipe.fileHandleForWriting
+                // A launcher can exit before reading initialize (e.g. its runtime is missing).
+                // A closed pipe must produce a probe error without signalling the GUI process.
+                _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+                do {
+                    for request in requests {
+                        var data = try JSONSerialization.data(withJSONObject: request)
+                        data.append(0x0A)
+                        try writer.write(contentsOf: data)
                     }
+                } catch {
+                    try? writer.close()
+                    SubprocessReaper.terminateAndReap(process)
+                    try? stdoutPipe.fileHandleForReading.close()
+                    continuation.resume(throwing: error)
+                    return
                 }
 
                 let deadline = Date().addingTimeInterval(8.0)
@@ -395,11 +413,13 @@ public struct CodexProvider: UsageProvider {
                 if rateResult != nil {
                     continuation.resume(returning: RPCBundle(account: acctResult, rateLimits: rateResult))
                 } else {
+                    if rateError?.localizedCaseInsensitiveContains("authentication required") == true {
+                        continuation.resume(throwing: LoginRequired())
+                        return
+                    }
                     let message: String
                     if let rateError, !rateError.isEmpty {
-                        message = rateError.localizedCaseInsensitiveContains("authentication required")
-                            ? "Codex 需要登录（请在终端运行 `codex login`）"
-                            : "Codex 额度读取失败：\(rateError)"
+                        message = "Codex 额度读取失败：\(rateError)"
                     } else {
                         message = reachedEOF ? "Codex app-server 已退出，未返回额度" : "Codex app-server 读取额度超时"
                     }
@@ -409,12 +429,11 @@ public struct CodexProvider: UsageProvider {
         }
     }
 
-    private static func latestCodexActivityMtime() -> Date? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
+    private static func latestCodexActivityMtime(in codexHome: String) -> Date? {
         let paths = [
-            "\(home)/.codex/history.jsonl",
-            "\(home)/.codex/state_5.sqlite-wal",
-            "\(home)/.codex/state_5.sqlite"
+            "\(codexHome)/history.jsonl",
+            "\(codexHome)/state_5.sqlite-wal",
+            "\(codexHome)/state_5.sqlite"
         ]
         var newest: Date?
         for p in paths {
@@ -426,9 +445,8 @@ public struct CodexProvider: UsageProvider {
         return newest
     }
 
-    private static func checkIsWorking() -> Bool {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let dbPath = "\(home)/.codex/thread_history_1.sqlite"
+    private static func checkIsWorking(in codexHome: String) -> Bool {
+        let dbPath = "\(codexHome)/thread_history_1.sqlite"
         guard FileManager.default.fileExists(atPath: dbPath) else { return false }
 
         var db: OpaquePointer?

@@ -27,6 +27,25 @@ enum QuotaCLI: String, CaseIterable {
 struct ResolvedCLI: Equatable, Sendable {
     let path: String
     let searchPath: String
+    let codexHome: String?
+
+    init(path: String, searchPath: String, codexHome: String? = nil) {
+        self.path = path
+        self.searchPath = searchPath
+        self.codexHome = codexHome
+    }
+}
+
+private struct LoginEnvironment {
+    let binary: String?
+    let directories: [String]
+    let codexHome: String?
+}
+
+enum ShellLookupError: LocalizedError {
+    case timedOut
+
+    var errorDescription: String? { "读取终端 PATH 超时，请检查 shell 启动配置后刷新" }
 }
 
 /// Each provider owns a serial lookup queue. Manual refresh invalidates even a cached miss.
@@ -41,7 +60,7 @@ final class LocalCLIResolver: @unchecked Sendable {
     private let legacyPaths: [String]
     private let shells: [String]
     private let shellTimeout: TimeInterval
-    private var cached: (result: ResolvedCLI?, expires: TimeInterval)?
+    private var cached: (result: Result<ResolvedCLI?, ShellLookupError>, expires: TimeInterval)?
 
     init(_ tool: QuotaCLI, home: String = FileManager.default.homeDirectoryForCurrentUser.path,
          environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -60,15 +79,16 @@ final class LocalCLIResolver: @unchecked Sendable {
         queue.async { self.cached = nil }
     }
 
-    func resolve() -> ResolvedCLI? {
-        queue.sync {
-            if let cached, ProcessInfo.processInfo.systemUptime < cached.expires,
-               cached.result.map({ isExecutable($0.path) }) ?? true {
-                return cached.result
+    func resolve() throws -> ResolvedCLI? {
+        try queue.sync {
+            if let cached, ProcessInfo.processInfo.systemUptime < cached.expires {
+                let cli = try cached.result.get()
+                if cli.map({ isExecutable($0.path) }) ?? true { return cli }
             }
             let result = lookup()
-            cached = (result, ProcessInfo.processInfo.systemUptime + (result == nil ? 30 : 300))
-            return result
+            let ttl: TimeInterval = (try? result.get()) == nil ? 30 : 300
+            cached = (result, ProcessInfo.processInfo.systemUptime + ttl)
+            return try result.get()
         }
     }
 
@@ -86,39 +106,54 @@ final class LocalCLIResolver: @unchecked Sendable {
         directories.lazy.map { $0 + "/" + self.tool.rawValue }.first(where: isExecutable)
     }
 
-    private func lookup() -> ResolvedCLI? {
+    private func lookup() -> Result<ResolvedCLI?, ShellLookupError> {
         let inherited = directories(in: environment["PATH"])
         let standard = [home + "/.local/bin", home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         let known = legacyPaths.first(where: isExecutable) ?? firstBinary(in: inherited)
 
-        func resolved(_ path: String, extra: [String] = []) -> ResolvedCLI {
+        func resolved(_ path: String, login: LoginEnvironment?, fallback: [String] = []) -> ResolvedCLI {
             let parent = (path as NSString).deletingLastPathComponent
             var seen = Set<String>()
-            let dirs = ([parent] + extra + inherited + standard).filter { seen.insert($0).inserted }
-            return ResolvedCLI(path: path, searchPath: dirs.joined(separator: ":"))
+            let dirs = ((login?.directories ?? []) + [parent] + inherited + fallback + standard).filter { seen.insert($0).inserted }
+            let configured = environment["CODEX_HOME"]?.nilIfEmpty ?? login?.codexHome
+            let codexHome = configured.map {
+                URL(fileURLWithPath: $0, relativeTo: URL(fileURLWithPath: home, isDirectory: true)).standardizedFileURL.path
+            } ?? home + "/.codex"
+            return ResolvedCLI(path: path, searchPath: dirs.joined(separator: ":"), codexHome: tool == .codex ? codexHome : nil)
         }
 
-        // Native binaries can run immediately. An npm launcher may need Node from a different prefix.
-        if let known, !usesEnvShebang(known) { return resolved(known) }
-        var loginDirectories: [String] = []
+        // Shell wrappers (including #!/bin/sh shims) can delegate to another runtime.
+        // Codex also needs the terminal's account directory, even for native executables.
+        if tool == .agy, let known, !isScript(known) {
+            return .success(resolved(known, login: nil))
+        }
+        var lastLogin: LoginEnvironment?
+        var timedOut = false
         for shell in shells where isExecutable(shell) {
-            if let login = loginLookup(shell: shell) {
-                if let path = known ?? login.binary { return resolved(path, extra: login.directories) }
-                loginDirectories += login.directories
+            for mode in ["-lic", "-lc"] {
+                do {
+                    guard let login = try loginLookup(shell: shell, mode: mode) else { continue }
+                    if let path = known ?? login.binary { return .success(resolved(path, login: login)) }
+                    if lastLogin == nil { lastLogin = login }
+                } catch {
+                    timedOut = true
+                }
             }
         }
-
         let managed = managedDirectories()
-        return (known ?? firstBinary(in: managed)).map { resolved($0, extra: loginDirectories + managed) }
+        if let path = known ?? firstBinary(in: managed) {
+            return .success(resolved(path, login: lastLogin, fallback: managed))
+        }
+        return timedOut ? .failure(.timedOut) : .success(nil)
     }
 
-    private func usesEnvShebang(_ path: String) -> Bool {
+    private func isScript(_ path: String) -> Bool {
         guard let file = FileHandle(forReadingAtPath: path) else { return false }
         defer { try? file.close() }
-        return (try? file.read(upToCount: 32))?.starts(with: "#!/usr/bin/env".utf8) == true
+        return (try? file.read(upToCount: 2)) == Data("#!".utf8)
     }
 
-    private func loginLookup(shell: String) -> (binary: String?, directories: [String])? {
+    private func loginLookup(shell: String, mode: String) throws -> LoginEnvironment? {
         // A private result file keeps startup banners out of the result and avoids waiting on
         // pipes inherited by background processes started from a user's interactive profile.
         let fm = FileManager.default
@@ -132,7 +167,7 @@ final class LocalCLIResolver: @unchecked Sendable {
         proc.executableURL = URL(fileURLWithPath: shell)
         // The login shell loads .zprofile/.zshrc (or its equivalents). POSIX sh then searches
         // that PATH for an external executable, independently of aliases and shell syntax.
-        proc.arguments = ["-lic", #"exec /bin/sh -c 'printf "%s\0%s\0" "$(command -v \#(tool.rawValue))" "$PATH" > "$AGENTGAUGE_LOOKUP_RESULT"'"#]
+        proc.arguments = [mode, #"exec /bin/sh -c 'printf "%s\0%s\0%s\0" "$(command -v \#(tool.rawValue))" "$PATH" "${CODEX_HOME:-}" > "$AGENTGAUGE_LOOKUP_RESULT"'"#]
         var env = environment
         env["AGENTGAUGE_LOOKUP_RESULT"] = output.path
         proc.environment = env
@@ -143,17 +178,33 @@ final class LocalCLIResolver: @unchecked Sendable {
         let done = DispatchSemaphore(value: 0)
         proc.terminationHandler = { _ in done.signal() }
         do { try proc.run() } catch { return nil }
+        let pid = proc.processIdentifier
+        let ownsGroup = pid > 1 && getpgid(pid) == pid
         if done.wait(timeout: .now() + shellTimeout) == .timedOut {
-            SubprocessReaper.terminateAndReap(proc, killChildrenOfScriptPID: proc.processIdentifier)
-            return nil
+            // Foundation starts the child in its own process group on macOS. A startup
+            // helper can outlive the shell, so escalate for the group even if the leader exits.
+            if ownsGroup {
+                kill(-pid, SIGTERM)
+                let deadline = ProcessInfo.processInfo.systemUptime + 0.14
+                while kill(-pid, 0) == 0, ProcessInfo.processInfo.systemUptime < deadline {
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+                if kill(-pid, 0) == 0 { kill(-pid, SIGKILL) }
+                proc.waitUntilExit()
+            } else {
+                SubprocessReaper.terminateAndReap(proc, killChildrenOfScriptPID: pid)
+            }
+            throw ShellLookupError.timedOut
         }
         guard proc.terminationStatus == 0, let file = FileHandle(forReadingAtPath: output.path) else { return nil }
         defer { try? file.close() }
         guard let data = try? file.read(upToCount: 65_536), data.last == 0 else { return nil }
         let fields = data.dropLast().split(separator: 0, omittingEmptySubsequences: false)
-        guard fields.count == 2 else { return nil }
+        guard fields.count == 3 else { return nil }
         let binary = String(decoding: fields[0], as: UTF8.self)
-        return (isExecutable(binary) ? binary : nil, directories(in: String(decoding: fields[1], as: UTF8.self)))
+        return LoginEnvironment(binary: isExecutable(binary) ? binary : nil,
+                                directories: directories(in: String(decoding: fields[1], as: UTF8.self)),
+                                codexHome: String(decoding: fields[2], as: UTF8.self).nilIfEmpty)
     }
 
     private func managedDirectories() -> [String] {

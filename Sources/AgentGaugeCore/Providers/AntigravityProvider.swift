@@ -235,12 +235,17 @@ public struct AntigravityProvider: UsageProvider {
             }
         }
 
-        guard let cli = LocalCLIResolver.agy.resolve() else {
-            return QuotaSnapshot(
-                agentID: .antigravity, remainingPercent: nil, isWorking: isWorking,
-                sourceDescription: "Antigravity CLI 未找到",
-                errorMessage: "未找到 agy 可执行文件（请在终端安装并登录 agy）"
-            )
+        let cli: ResolvedCLI
+        do {
+            guard let found = try LocalCLIResolver.agy.resolve() else {
+                return QuotaSnapshot(agentID: .antigravity, remainingPercent: nil, isWorking: isWorking,
+                                     sourceDescription: "Antigravity CLI 未找到",
+                                     errorMessage: "未找到 agy 可执行文件（请在终端安装并登录 agy）")
+            }
+            cli = found
+        } catch {
+            return QuotaSnapshot(agentID: .antigravity, remainingPercent: nil, isWorking: isWorking,
+                                 sourceDescription: "Antigravity CLI", errorMessage: error.localizedDescription)
         }
 
         if let freshPayload = await AntigravityCLISingleFlight.shared.fetch(operation: {
