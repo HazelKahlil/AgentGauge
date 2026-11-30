@@ -215,7 +215,8 @@ public struct CodexProvider: UsageProvider {
                 windows: windows,
                 subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · "),
                 isWorking: isWorking,
-                sourceDescription: "Codex 本地账号"
+                sourceDescription: "Codex 本地账号",
+                errorMessage: limiting == nil ? "Codex 未返回可用的额度窗口" : nil
             )
             if limiting != nil {
                 CodexSnapshotCache.shared.set(snap, identityKey: identityKey)
@@ -355,6 +356,8 @@ public struct CodexProvider: UsageProvider {
                 var buffer = Data()
                 var acctResult: [String: Any]?
                 var rateResult: [String: Any]?
+                var rateError: String?
+                var reachedEOF = false
 
                 let fd = stdoutPipe.fileHandleForReading.fileDescriptor
                 while Date() < deadline {
@@ -362,22 +365,25 @@ public struct CodexProvider: UsageProvider {
                     let rc = poll(&pfd, 1, 200)
                     if rc > 0 && (pfd.revents & Int16(POLLIN)) != 0 {
                         let chunk = stdoutPipe.fileHandleForReading.availableData
-                        if chunk.isEmpty { break }
+                        if chunk.isEmpty { reachedEOF = true; break }
                         buffer.append(chunk)
                         if let text = String(data: buffer, encoding: .utf8) {
                             for line in text.split(separator: "\n") {
                                 guard let lineData = line.data(using: .utf8),
                                       let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
-                                      let id = obj["id"] as? Int,
-                                      let result = obj["result"] as? [String: Any] else {
+                                      let id = obj["id"] as? Int else {
                                     continue
                                 }
-                                if id == 2 { acctResult = result }
-                                if id == 3 { rateResult = result }
+                                if id == 2 { acctResult = obj["result"] as? [String: Any] }
+                                if id == 3 {
+                                    rateResult = obj["result"] as? [String: Any]
+                                    rateError = (obj["error"] as? [String: Any])?["message"] as? String
+                                }
                             }
                         }
-                        if rateResult != nil && acctResult != nil { break }
-                    } else if rc == 0 && !process.isRunning {
+                        if rateError != nil || (rateResult != nil && acctResult != nil) { break }
+                    } else if (pfd.revents & Int16(POLLHUP | POLLERR)) != 0 || !process.isRunning {
+                        reachedEOF = true
                         break
                     }
                 }
@@ -389,7 +395,15 @@ public struct CodexProvider: UsageProvider {
                 if rateResult != nil {
                     continuation.resume(returning: RPCBundle(account: acctResult, rateLimits: rateResult))
                 } else {
-                    continuation.resume(throwing: NSError(domain: "CodexProvider", code: -1, userInfo: [NSLocalizedDescriptionKey: "Codex app-server 响应较慢（已保留上次状态）"]))
+                    let message: String
+                    if let rateError, !rateError.isEmpty {
+                        message = rateError.localizedCaseInsensitiveContains("authentication required")
+                            ? "Codex 需要登录（请在终端运行 `codex login`）"
+                            : "Codex 额度读取失败：\(rateError)"
+                    } else {
+                        message = reachedEOF ? "Codex app-server 已退出，未返回额度" : "Codex app-server 读取额度超时"
+                    }
+                    continuation.resume(throwing: NSError(domain: "CodexProvider", code: -1, userInfo: [NSLocalizedDescriptionKey: message]))
                 }
             }
         }
