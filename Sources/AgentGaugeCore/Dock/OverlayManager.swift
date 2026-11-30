@@ -1,6 +1,23 @@
 import AppKit
 import Foundation
 
+/// Outstanding AX callbacks are valid only for the monitoring session that issued them.
+struct DockMonitoringSession {
+    private(set) var active = false
+    private(set) var generation: UInt64 = 0
+
+    mutating func transition(to active: Bool) -> Bool {
+        guard active != self.active else { return false }
+        self.active = active
+        generation &+= 1
+        return true
+    }
+
+    func accepts(_ generation: UInt64) -> Bool {
+        active && self.generation == generation
+    }
+}
+
 @MainActor
 public final class OverlayManager {
     private struct IconMotionState {
@@ -33,6 +50,7 @@ public final class OverlayManager {
     private var badgeOpacity: Double = 0.85
     private var customWaterColors: [AgentID: String] = [:]
 
+    private var session = DockMonitoringSession()
     private var renderTimer: Timer?
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
@@ -81,7 +99,13 @@ public final class OverlayManager {
     }
 
     public func start() {
-        stop()
+        setAccessibilityTrusted(locator.isAccessibilityTrusted)
+    }
+
+    func setAccessibilityTrusted(_ trusted: Bool) {
+        guard trusted else { stop(); return }
+        guard session.transition(to: true) else { return }
+        let generation = session.generation
         nativeChannel.startWatchdogIfAvailable()
         lastFrameDate = Date()
 
@@ -115,7 +139,8 @@ public final class OverlayManager {
         // Event-driven wakeup: 0.0% CPU when mouse is away from Dock, instant 60Hz wakeup when entering Dock zone!
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp]) { [weak self] _ in
             Task { @MainActor in
-                self?.wakeIfCursorNearDock()
+                guard let self, self.session.accepts(generation) else { return }
+                self.wakeIfCursorNearDock()
             }
         }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
@@ -126,6 +151,12 @@ public final class OverlayManager {
     }
 
     public func stop() {
+        guard session.transition(to: false) else { return }
+        cachedDockTiles = []
+        isAXHitInFlight = false
+        isTileListRefreshInFlight = false
+        hasOpenDockMenu = false
+        hasValidLastCursorX = false
         renderTimer?.invalidate()
         renderTimer = nil
         if let gm = globalMouseMonitor {
@@ -140,17 +171,19 @@ public final class OverlayManager {
     }
 
     private func wakeIfCursorNearDock() {
-        guard isMasterEnabled, renderTimer == nil else { return }
+        guard session.active, isMasterEnabled, renderTimer == nil else { return }
         let orientation = locator.currentOrientation()
         if isCursorNearAnyDockEdge(orientation: orientation, threshold: 215) {
             onWakeNearDock?()
             lastFrameDate = Date()
-            tick()
+            let generation = session.generation
             renderTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in
-                    self?.tick()
+                    guard let self, self.session.accepts(generation) else { return }
+                    self.tick()
                 }
             }
+            tick()
         }
     }
 
@@ -223,10 +256,12 @@ public final class OverlayManager {
     }
 
     private func tick() {
-        guard isMasterEnabled, locator.isAccessibilityTrusted else {
+        guard isMasterEnabled, session.active else {
             if motionStates.values.contains(where: { $0.isActiveOnDock }) {
                 hideAll()
             }
+            renderTimer?.invalidate()
+            renderTimer = nil
             return
         }
 
@@ -471,6 +506,8 @@ public final class OverlayManager {
     }
 
     private func refreshCachedDockTilesAsync() {
+        guard session.active else { return }
+        let generation = session.generation
         let dockPID = currentDockPID()
         guard dockPID > 0, !isTileListRefreshInFlight else { return }
 
@@ -486,12 +523,14 @@ public final class OverlayManager {
                 dockPID: dockPID,
                 mainDisplayHeight: mainHeight
             )
+            guard self.session.accepts(generation) else { return }
             self.cachedDockTiles = tiles
             self.isTileListRefreshInFlight = false
         }
     }
 
     private func triggerAsyncAXVerify(orientation: DockOrientation) {
+        let generation = session.generation
         let dockPID = currentDockPID()
         guard dockPID > 0 else { return }
 
@@ -508,7 +547,9 @@ public final class OverlayManager {
                 dockPID: dockPID,
                 mainDisplayHeight: mainHeight
             )
+            guard self.session.accepts(generation) else { return }
             self.isAXHitInFlight = false
+            guard self.isMasterEnabled else { return }
             self.hasAXAuthority = true
 
             let liveCursor = CGEvent(source: nil)?.location ?? queryCursor
@@ -659,6 +700,7 @@ public final class OverlayManager {
                 detailMode: tooltipDetailMode,
                 showPercentageSign: showPercentageSign,
                 accentColor: accent,
+                appURL: hm.appURL,
                 isLiveAXRect: hm.isLiveAX
             )
         } else {

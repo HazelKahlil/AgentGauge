@@ -81,13 +81,29 @@ final class LocalCLIResolverTests: XCTestCase {
         }
     }
 
+    func testBundledCodexFallbackAndShellPrecedence() throws {
+        let apps = home.path + "/Applications"
+        let root = "Applications/ChatGPT.app/Contents/Resources/codex-cli/"
+        let nested = try write(root + "CodexCLI.app/Contents/MacOS/codex", "#!/bin/sh\n", executable: true)
+        let resolver = LocalCLIResolver(.codex, home: home.path, environment: environment,
+                                        applicationsDirectory: apps, legacyPaths: [])
+        XCTAssertEqual(try resolver.resolve()?.path, nested)
+        let launcher = try write(root + "bin/codex", "#!/bin/sh\n", executable: true)
+        resolver.invalidate()
+        XCTAssertEqual(try resolver.resolve()?.path, launcher)
+        try write(".zprofile", #"export PATH="$HOME/bin:/usr/bin:/bin""#)
+        let terminal = try write("bin/codex", "#!/bin/sh\n", executable: true)
+        resolver.invalidate()
+        XCTAssertEqual(try resolver.resolve()?.path, terminal)
+    }
+
     func testOriginalCandidateWinsForBothTools() throws {
         for tool in QuotaCLI.allCases {
             let path = try write(".local/bin/" + tool.rawValue, "#!/bin/sh\n", executable: true)
             try write("other/" + tool.rawValue, "#!/bin/sh\n", executable: true)
             var env = environment
             env["PATH"] = home.path + "/other"
-            let resolver = LocalCLIResolver(tool, home: home.path, environment: env)
+            let resolver = LocalCLIResolver(tool, home: home.path, environment: env, applicationsDirectory: home.path + "/Applications")
             XCTAssertEqual(try resolver.resolve()?.path, path)
         }
     }
@@ -105,7 +121,7 @@ final class LocalCLIResolverTests: XCTestCase {
         for tool in QuotaCLI.allCases {
             let directory = tool == .codex ? "profile tools" : "interactive tools"
             let path = try link(directory + "/" + tool.rawValue, to: wrapper)
-            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, legacyPaths: [])
+            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, applicationsDirectory: home.path + "/Applications", legacyPaths: [])
             let match = try XCTUnwrap(try resolver.resolve())
             XCTAssertEqual(match.path, path)
             XCTAssertEqual(try resolver.resolve(), match)
@@ -120,7 +136,7 @@ final class LocalCLIResolverTests: XCTestCase {
         try write(".zprofile", #"export PATH="$HOME/new:/usr/bin:/bin""#)
         for tool in QuotaCLI.allCases {
             let name = "new/" + tool.rawValue
-            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, legacyPaths: [])
+            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, applicationsDirectory: home.path + "/Applications", legacyPaths: [])
             XCTAssertNil(try resolver.resolve())
             try write(name, "#!/bin/sh\n")
             resolver.invalidate()
@@ -142,7 +158,7 @@ final class LocalCLIResolverTests: XCTestCase {
             """#)
         for tool in QuotaCLI.allCases {
             let expected = try write("custom/" + tool.rawValue, "#!/bin/sh\n", executable: true)
-            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, legacyPaths: [],
+            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, applicationsDirectory: home.path + "/Applications", legacyPaths: [],
                                            shellDeadline: { [home] shell in
                 shell.arguments?.first == "-lic" ? deadlineWhenReady(shell, in: home) : .now() + 2
             })
@@ -158,7 +174,7 @@ final class LocalCLIResolverTests: XCTestCase {
         let wrapper = try cliFixture("sh-wrapper")
         for tool in QuotaCLI.allCases {
             let expected = try link(".local/bin/" + tool.rawValue, to: wrapper)
-            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment)
+            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, applicationsDirectory: home.path + "/Applications")
             let match = try XCTUnwrap(try resolver.resolve())
             XCTAssertEqual(match.path, expected)
             try assertLaunch(match, exitsWith: 0)
@@ -174,7 +190,7 @@ final class LocalCLIResolverTests: XCTestCase {
         let wrapper = try link(".local/bin/codex", to: cliFixture("codex-app-server"))
         try write("account one/authorized", "")
 
-        let first = LocalCLIResolver(.codex, home: home.path, environment: environment, legacyPaths: [wrapper])
+        let first = LocalCLIResolver(.codex, home: home.path, environment: environment, applicationsDirectory: home.path + "/Applications", legacyPaths: [wrapper])
         let good = await CodexProvider(resolver: first).fetchSnapshot()
         XCTAssertEqual(good.remainingPercent, 88)
         XCTAssertEqual(good.accountEmail, "fixture@example.test")
@@ -182,7 +198,7 @@ final class LocalCLIResolverTests: XCTestCase {
 
         var env = environment
         env["CODEX_HOME"] = home.appendingPathComponent("account two").path
-        let second = LocalCLIResolver(.codex, home: home.path, environment: env, legacyPaths: [wrapper])
+        let second = LocalCLIResolver(.codex, home: home.path, environment: env, applicationsDirectory: home.path + "/Applications", legacyPaths: [wrapper])
         let rejected = await CodexProvider(resolver: second).fetchSnapshot()
         XCTAssertNil(rejected.remainingPercent)
         XCTAssertNil(rejected.accountEmail)
@@ -197,7 +213,7 @@ final class LocalCLIResolverTests: XCTestCase {
         env["npm_config_prefix"] = home.path + "/custom npm"
         for dir in directories {
             let path = try write(dir + "/agy", "#!/bin/sh\n", executable: true)
-            let resolver = LocalCLIResolver(.agy, home: home.path, environment: env, legacyPaths: [], shells: [])
+            let resolver = LocalCLIResolver(.agy, home: home.path, environment: env, applicationsDirectory: home.path + "/Applications", legacyPaths: [], shells: [])
             XCTAssertEqual(try resolver.resolve()?.path, path)
             try FileManager.default.removeItem(atPath: path)
         }
@@ -206,7 +222,7 @@ final class LocalCLIResolverTests: XCTestCase {
     func testStalledLoginShellIsReaped() throws {
         let shell = try cliFixture("stalled-shell")
         let attempts = OSAllocatedUnfairLock(initialState: [Process]())
-        let resolver = LocalCLIResolver(.agy, home: home.path, environment: environment,
+        let resolver = LocalCLIResolver(.agy, home: home.path, environment: environment, applicationsDirectory: home.path + "/Applications",
                                        legacyPaths: [], shells: [shell.path], shellDeadline: { [home] child in
             attempts.withLock { $0.append(child) }
             return deadlineWhenReady(child, in: home)

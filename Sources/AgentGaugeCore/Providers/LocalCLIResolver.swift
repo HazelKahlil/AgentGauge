@@ -4,6 +4,14 @@ import Foundation
 enum QuotaCLI: String, CaseIterable {
     case codex, agy
 
+    func bundledFallbackPaths(in applications: String) -> [String] {
+        guard self == .codex else { return [] }
+        return ["ChatGPT.app", "Codex.app"].flatMap { app in
+            let root = "\(applications)/\(app)/Contents/Resources/codex-cli"
+            return [root + "/bin/codex", root + "/CodexCLI.app/Contents/MacOS/codex"]
+        }
+    }
+
     func legacyPaths(home: String) -> [String] {
         var paths = ["\(home)/.local/bin/\(rawValue)"]
         if self == .codex { paths.append("\(home)/.npm-global/bin/codex") }
@@ -58,17 +66,19 @@ final class LocalCLIResolver: @unchecked Sendable {
     private let home: String
     private let environment: [String: String]
     private let legacyPaths: [String]
+    private let bundledFallbacks: [String]
     private let shells: [String]
     private let shellDeadline: @Sendable (Process) -> DispatchTime
     private var cached: (result: Result<ResolvedCLI?, ShellLookupError>, expires: TimeInterval)?
 
     init(_ tool: QuotaCLI, home: String = FileManager.default.homeDirectoryForCurrentUser.path,
          environment: [String: String] = ProcessInfo.processInfo.environment,
-         legacyPaths: [String]? = nil, shells: [String]? = nil,
+         applicationsDirectory: String = "/Applications", legacyPaths: [String]? = nil, shells: [String]? = nil,
          shellDeadline: @escaping @Sendable (Process) -> DispatchTime = { _ in .now() + 2 }) {
         self.tool = tool
         self.home = home
         self.environment = environment
+        self.bundledFallbacks = tool.bundledFallbackPaths(in: applicationsDirectory)
         self.legacyPaths = legacyPaths ?? tool.legacyPaths(home: home)
         let userShell = environment["SHELL"] ?? getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) }
         self.shells = shells ?? (userShell == "/bin/zsh" ? ["/bin/zsh"] : [userShell, "/bin/zsh"].compactMap { $0 })
@@ -142,7 +152,7 @@ final class LocalCLIResolver: @unchecked Sendable {
             }
         }
         let managed = managedDirectories()
-        if let path = known ?? firstBinary(in: managed) {
+        if let path = known ?? firstBinary(in: managed) ?? bundledFallbacks.first(where: isExecutable) {
             return .success(resolved(path, login: lastLogin, fallback: managed))
         }
         return timedOut ? .failure(.timedOut) : .success(nil)

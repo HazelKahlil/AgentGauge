@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 
 struct MenuBarPopoverView: View {
+    @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store = AgentGaugeStore.shared
     @ObservedObject var updater = UpdateManager.shared
     let onOpenSettings: () -> Void
