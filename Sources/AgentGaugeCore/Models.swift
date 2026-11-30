@@ -499,6 +499,13 @@ public struct QuotaSnapshot: Sendable, Equatable {
         self.errorMessage = errorMessage
     }
 
+    public static func unavailableCardText(for snapshot: Self?, isProbing: Bool) -> String {
+        guard let snapshot else { return isProbing ? "探测中" : "等待探测" }
+        return snapshot.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? snapshot.agentID.localAuthGuidance
+            ?? (snapshot.requiresWebLogin ? "需登录" : "暂无额度数据")
+    }
+
     public var isCreditsBased: Bool {
         creditsRemaining != nil || balanceDisplay != nil
     }
