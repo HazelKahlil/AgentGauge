@@ -28,6 +28,28 @@ final class LocalCLIResolverTests: XCTestCase {
         return url.path
     }
 
+    @discardableResult
+    private func link(_ relative: String, to target: URL) throws -> String {
+        let url = home.appendingPathComponent(relative)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        return url.path
+    }
+
+    private func assertLaunch(_ cli: ResolvedCLI, exitsWith status: Int32, file: StaticString = #filePath, line: UInt = #line) throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: cli.path)
+        child.environment = ["PATH": cli.searchPath]
+        let done = DispatchSemaphore(value: 0)
+        child.terminationHandler = { _ in done.signal() }
+        try child.run()
+        guard done.wait(timeout: .now() + 3) == .success else {
+            SubprocessReaper.terminateAndReap(child)
+            return XCTFail("CLI did not exit", file: file, line: line)
+        }
+        XCTAssertEqual(child.terminationStatus, status, file: file, line: line)
+    }
+
     func testOriginalCandidateWinsForBothTools() throws {
         for tool in QuotaCLI.allCases {
             let path = try write(".local/bin/" + tool.rawValue, "#!/bin/sh\n", executable: true)
@@ -46,22 +68,18 @@ final class LocalCLIResolverTests: XCTestCase {
             export PATH="$HOME/interactive tools:$HOME/runtime:$PATH"
             echo lookup >> "$HOME/calls"
             """#)
-        try write("runtime/gauge-runtime", "#!/bin/sh\nexit 42\n", executable: true)
+        try link("runtime/gauge-runtime", to: URL(fileURLWithPath: "/bin/sh"))
+        let wrapper = try cliFixture("env-wrapper")
 
         for tool in QuotaCLI.allCases {
             let directory = tool == .codex ? "profile tools" : "interactive tools"
-            let path = try write(directory + "/" + tool.rawValue, "#!/usr/bin/env gauge-runtime\n", executable: true)
+            let path = try link(directory + "/" + tool.rawValue, to: wrapper)
             let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, legacyPaths: [])
             let match = try XCTUnwrap(try resolver.resolve())
             XCTAssertEqual(match.path, path)
             XCTAssertEqual(try resolver.resolve(), match)
 
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: match.path)
-            proc.environment = ["PATH": match.searchPath]
-            try proc.run()
-            proc.waitUntilExit()
-            XCTAssertEqual(proc.terminationStatus, 42)
+            try assertLaunch(match, exitsWith: 42)
         }
         let calls = try String(contentsOf: home.appendingPathComponent("calls"), encoding: .utf8)
         XCTAssertEqual(calls.components(separatedBy: "lookup\n").count - 1, 2)
@@ -107,19 +125,15 @@ final class LocalCLIResolverTests: XCTestCase {
 
     func testShellWrappersUseTerminalRuntimeOrderEvenAtLegacyPaths() throws {
         try write(".zshrc", #"export PATH="$HOME/runtime:$HOME/.local/bin:/usr/bin:/bin""#)
-        try write("runtime/gauge-runtime", "#!/bin/sh\nexit 42\n", executable: true)
-        try write(".local/bin/gauge-runtime", "#!/bin/sh\nexit 7\n", executable: true)
+        try link("runtime/gauge-runtime", to: URL(fileURLWithPath: "/usr/bin/true"))
+        try link(".local/bin/gauge-runtime", to: URL(fileURLWithPath: "/usr/bin/false"))
+        let wrapper = try cliFixture("sh-wrapper")
         for tool in QuotaCLI.allCases {
-            let expected = try write(".local/bin/" + tool.rawValue, "#!/bin/sh\nexec gauge-runtime\n", executable: true)
+            let expected = try link(".local/bin/" + tool.rawValue, to: wrapper)
             let resolver = LocalCLIResolver(tool, home: home.path, environment: environment)
             let match = try XCTUnwrap(try resolver.resolve())
             XCTAssertEqual(match.path, expected)
-            let child = Process()
-            child.executableURL = URL(fileURLWithPath: match.path)
-            child.environment = ["PATH": match.searchPath]
-            try child.run()
-            child.waitUntilExit()
-            XCTAssertEqual(child.terminationStatus, 42)
+            try assertLaunch(match, exitsWith: 0)
         }
     }
 
@@ -129,16 +143,7 @@ final class LocalCLIResolverTests: XCTestCase {
         let auth = #"{"tokens":{"id_token":"fixture.\#(claims).fixture"}}"#
         try write("account one/auth.json", auth)
         try write("account two/auth.json", auth) // Same metadata, but the stub rejects this session.
-        let wrapper = try write(".local/bin/codex", #"""
-            #!/bin/sh
-            for n in 1 2 3 4; do read -r line || exit 1; done
-            if [ -f "$CODEX_HOME/authorized" ]; then
-                echo '{"id":2,"result":{"account":{}}}'
-                echo '{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":12}}}}'
-            else
-                echo '{"id":3,"error":{"message":"codex account authentication required to read rate limits"}}'
-            fi
-            """#, executable: true)
+        let wrapper = try link(".local/bin/codex", to: cliFixture("codex-app-server"))
         try write("account one/authorized", "")
 
         let first = LocalCLIResolver(.codex, home: home.path, environment: environment, legacyPaths: [wrapper])

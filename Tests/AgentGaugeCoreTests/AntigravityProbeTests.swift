@@ -23,10 +23,7 @@ final class AntigravityProbeTests: XCTestCase {
     }
 
     func testStatusProbeReportsAnEarlyCLIExit() throws {
-        let executable = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: executable) }
-        try "#!/bin/sh\nexit 9\n".write(to: executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let executable = try cliFixture("agy-early-exit")
         let cli = ResolvedCLI(path: executable.path, searchPath: "/usr/bin:/bin")
         XCTAssertThrowsError(try AntigravityProvider.fetchViaDocumentedAGYStatusLine(cli: cli)) { error in
             guard case AGYProbeError.exited(9) = error else { return XCTFail("Unexpected error: \(error)") }

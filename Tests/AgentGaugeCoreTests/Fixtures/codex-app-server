@@ -1,0 +1,9 @@
+#!/bin/sh
+[ "$1" = app-server ] || exit 64
+for request in 1 2 3 4; do IFS= read -r line || exit 1; done
+if [ -n "$CODEX_HOME" ] && [ -f "$CODEX_HOME/authorized" ]; then
+    echo '{"id":2,"result":{"account":{}}}'
+    echo '{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":12}}}}'
+else
+    echo '{"id":3,"error":{"code":-32000,"message":"codex account authentication required to read rate limits"}}'
+fi

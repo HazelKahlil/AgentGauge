@@ -71,17 +71,11 @@ final class AgentGaugeCoreTests: XCTestCase {
     // MARK: - 3. Provider Plan Formatters
 
     func testCodexReportsAuthenticationReplyInsteadOfTimeout() async throws {
-        let stub = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: stub) }
-        let script = #"""
-        #!/bin/sh
-        for n in 1 2 3 4; do read -r line || exit 1; done
-        echo '{"id":3,"error":{"code":-32000,"message":"codex account authentication required to read rate limits"}}'
-        """#
-        try script.write(to: stub, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
+        let stub = try cliFixture("codex-app-server")
+        let account = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cli = ResolvedCLI(path: stub.path, searchPath: "/usr/bin:/bin", codexHome: account.path)
         do {
-            _ = try await CodexProvider.queryAccountAndRateLimits(cli: ResolvedCLI(path: stub.path, searchPath: "/usr/bin:/bin"))
+            _ = try await CodexProvider.queryAccountAndRateLimits(cli: cli)
             XCTFail("An authentication error must not produce quota")
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("codex login"), error.localizedDescription)

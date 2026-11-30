@@ -44,7 +44,8 @@ let package = Package(
         .testTarget(
             name: "AgentGaugeCoreTests",
             dependencies: ["AgentGaugeCore"],
-            path: "Tests/AgentGaugeCoreTests"
+            path: "Tests/AgentGaugeCoreTests",
+            resources: [.copy("Fixtures")]
         )
     ]
 )
