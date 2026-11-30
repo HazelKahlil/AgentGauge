@@ -29,4 +29,11 @@ final class AntigravityProbeTests: XCTestCase {
             guard case AGYProbeError.exited(9) = error else { return XCTFail("Unexpected error: \(error)") }
         }
     }
+
+    func testStatusProbeKeepsTheLastQuotaWrittenBeforeExit() throws {
+        let executable = try cliFixture("agy-final-status")
+        let cli = ResolvedCLI(path: executable.path, searchPath: "/usr/bin:/bin")
+        let payload = try AntigravityProvider.fetchViaDocumentedAGYStatusLine(cli: cli)
+        XCTAssertEqual(payload.buckets.map(\.percent), [37])
+    }
 }

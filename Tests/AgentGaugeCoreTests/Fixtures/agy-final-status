@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+[ "$1" = "--settings" ]
+callback=$(printf '%s' "$2" | /usr/bin/plutil -extract statusLine.command raw -o - -- -)
+printf '%s\n' '{"quota":{"gemini_5h":{"remaining_fraction":0.37}}}' | /bin/sh -c "$callback"

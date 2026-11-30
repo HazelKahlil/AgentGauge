@@ -305,6 +305,8 @@ public struct AntigravityProvider: UsageProvider {
         env["PATH"] = cli.searchPath
         proc.environment = env
 
+        let exited = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in exited.signal() }
         try proc.run()
         _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
 
@@ -392,7 +394,7 @@ public struct AntigravityProvider: UsageProvider {
             if !proc.isRunning {
                 break
             }
-            Thread.sleep(forTimeInterval: 0.05)
+            _ = exited.wait(timeout: .now() + .milliseconds(50))
         }
 
         drainStdout()
@@ -422,10 +424,8 @@ public struct AntigravityProvider: UsageProvider {
         // Documented graceful exit (`ESC` + `Ctrl+D Ctrl+D`), then deterministically reap child PTY & script process
         if exitStatus == nil { writeStdin("\u{1B}\u{04}\u{04}") }
         try? inPipe.fileHandleForWriting.close()
-        Thread.sleep(forTimeInterval: 0.06)
-
-        let scriptPID = proc.processIdentifier
-        SubprocessReaper.terminateAndReap(proc, killChildrenOfScriptPID: scriptPID)
+        if proc.isRunning { _ = exited.wait(timeout: .now() + .milliseconds(60)) }
+        SubprocessReaper.terminateAndReap(proc, killChildrenOfScriptPID: proc.isRunning ? proc.processIdentifier : nil)
         try? outPipe.fileHandleForReading.close()
 
         if parsedRoot == nil, let data = try? Data(contentsOf: outFile), !data.isEmpty {
