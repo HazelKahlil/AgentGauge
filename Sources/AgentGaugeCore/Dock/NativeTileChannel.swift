@@ -39,6 +39,11 @@ public final class NativeTileChannel {
 
     public init() {}
 
+    static func matchesAppURL(_ candidate: URL?, preferred: URL?) -> Bool {
+        guard let preferred else { return true }
+        return candidate?.path == preferred.path
+    }
+
     public func startWatchdogIfAvailable() {
         guard cleanupProcess == nil else { return }
         guard let execDir = Bundle.main.executableURL?.deletingLastPathComponent() else { return }
@@ -67,7 +72,8 @@ public final class NativeTileChannel {
         agentID: AgentID,
         snapshot: QuotaSnapshot,
         params: IconRenderParams,
-        preferredBundleID: String? = nil
+        preferredBundleID: String? = nil,
+        preferredAppURL: URL? = nil
     ) -> Bool {
         let nowTs = Date().timeIntervalSinceReferenceDate
         guard Date() >= circuitCooldownUntil else { return false }
@@ -78,7 +84,13 @@ public final class NativeTileChannel {
         // Coalesce stale frames if this icon already has a Mach draw in flight on ipcQueue
         guard !inFlightDrawAgents.contains(agentID) else { return true }
 
-        let missKey = preferredBundleID ?? agentID.rawValue
+        // Register a cold Codex icon before resolving its process. Until the image arrives
+        // the next frame can retry in memory without another LaunchServices query.
+        if agentID == .codex, let preferredAppURL, CodexDockIcons.shared.image(for: preferredAppURL) == nil {
+            release(agentID: agentID)
+            return false
+        }
+        let missKey = preferredAppURL?.path ?? preferredBundleID ?? agentID.rawValue
 
         // Avoid 60Hz LaunchServices queries when hovering a closed Dock icon that still has valid cloud quota
         if activeTiles[agentID] == nil,
@@ -95,6 +107,7 @@ public final class NativeTileChannel {
 
         if let existing = activeTiles[agentID],
            (preferredBundleID == nil || existing.bundleID == preferredBundleID),
+           Self.matchesAppURL(existing.appURL, preferred: preferredAppURL),
            Self.isProcessAlive(existing.pid) {
             pid = existing.pid
             psn = existing.psn
@@ -104,7 +117,11 @@ public final class NativeTileChannel {
             // Strict Dock-variant isolation: ONLY target the exact hovered bundle ID
             let targetBundleIDs: [String] = preferredBundleID.map { [$0] } ?? agentID.bundleIdentifiers
             guard let runningApp = targetBundleIDs.lazy
-                    .compactMap({ NSRunningApplication.runningApplications(withBundleIdentifier: $0).first })
+                    .compactMap({ id in
+                        NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+                            Self.matchesAppURL($0.bundleURL, preferred: preferredAppURL)
+                        }
+                    })
                     .first,
                   let foundURL = runningApp.bundleURL else {
                 nonRunningCheckedAt[missKey] = nowTs

@@ -20,10 +20,16 @@ public final class CodexDockIcons: ObservableObject {
     private var watched: Set<URL> = []
     private var loading: Set<URL> = []
     private let preference: @Sendable () -> String?
+    private let fallbackIcon: @Sendable (URL) -> Data?
 
     init(preference: @escaping @Sendable () -> String? = {
         UserDefaults(suiteName: "com.openai.codex")?.string(forKey: "DockIconResourceName")
-    }) { self.preference = preference }
+    }, fallbackIcon: @escaping @Sendable (URL) -> Data? = {
+        NSWorkspace.shared.icon(forFile: $0.path).tiffRepresentation
+    }) {
+        self.preference = preference
+        self.fallbackIcon = fallbackIcon
+    }
 
     public func image(for app: URL) -> NSImage? {
         if watched.insert(app).inserted {
@@ -39,6 +45,7 @@ public final class CodexDockIcons: ObservableObject {
         defer { loading.subtract(apps) }
         let previous = entries.mapValues(\.source)
         let preference = self.preference
+        let fallbackIcon = self.fallbackIcon
         let changes = await Task.detached(priority: .utility) {
             let name = preference()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             var result: [URL: (Source, Data)] = [:]
@@ -54,7 +61,7 @@ public final class CodexDockIcons: ObservableObject {
                 let stamp = Source(url: url, modified: try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 guard previous[app] != stamp else { continue }
                 let custom = url != app ? NSImage(contentsOf: url)?.tiffRepresentation : nil
-                if let data = custom ?? NSWorkspace.shared.icon(forFile: app.path).tiffRepresentation {
+                if let data = custom ?? fallbackIcon(app) {
                     result[app] = (stamp, data)
                 }
             }

@@ -20,6 +20,16 @@ final class DockIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testDockPIDSelectionMatchesHoveredCopyWhenBundleIDsAreEqual() {
+        let first = URL(fileURLWithPath: "/Applications/ChatGPT.app")
+        let second = URL(fileURLWithPath: "/Applications/Codex.app")
+        XCTAssertTrue(NativeTileChannel.matchesAppURL(first, preferred: first))
+        XCTAssertFalse(NativeTileChannel.matchesAppURL(second, preferred: first))
+        XCTAssertFalse(NativeTileChannel.matchesAppURL(nil, preferred: first))
+        XCTAssertTrue(NativeTileChannel.matchesAppURL(second, preferred: nil))
+    }
+
+    @MainActor
     func testIconSelectionIsScopedToTheBundleAndUpdatesAfterAChange() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -42,7 +52,9 @@ final class DockIntegrationTests: XCTestCase {
         try writeIcon("red.png", width: 7, in: first)
         try writeIcon("blue.png", width: 3, in: chat)
         let name = OSAllocatedUnfairLock(initialState: "blue.png")
-        let icons = CodexDockIcons { name.withLock { $0 } }
+        try writeIcon("default.png", width: 16, in: second)
+        let defaultData = try Data(contentsOf: second.appendingPathComponent("Contents/Resources/default.png"))
+        let icons = CodexDockIcons(preference: { name.withLock { $0 } }, fallbackIcon: { _ in defaultData })
         for url in [first, second, chat] { XCTAssertNil(icons.image(for: url)) }
         await icons.refresh()
         XCTAssertEqual(icons.image(for: first)?.size.width, 3)
