@@ -6,7 +6,7 @@ enum QuotaCLI: String, CaseIterable {
 
     func bundledFallbackPaths(in applications: String) -> [String] {
         guard self == .codex else { return [] }
-        return ["ChatGPT.app", "Codex.app"].flatMap { app in
+        return ["Codex.app", "ChatGPT.app"].flatMap { app in
             let root = "\(applications)/\(app)/Contents/Resources/codex-cli"
             return [root + "/bin/codex", root + "/CodexCLI.app/Contents/MacOS/codex"]
         }

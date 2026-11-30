@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 /// Snapshot of the icon selected by the desktop app. Renderers only look up memory.
 @MainActor
@@ -18,14 +19,15 @@ public final class CodexDockIcons: ObservableObject {
 
     private var entries: [URL: Entry] = [:]
     private var watched: Set<URL> = []
-    private var loading: Set<URL> = []
+    private var scan: Task<Void, Never>?
+    private var scanRequested = false
     private let preference: @Sendable () -> String?
-    private let fallbackIcon: @Sendable (URL) -> Data?
+    private let fallbackIcon: @MainActor (URL) -> NSImage
 
     init(preference: @escaping @Sendable () -> String? = {
         UserDefaults(suiteName: "com.openai.codex")?.string(forKey: "DockIconResourceName")
-    }, fallbackIcon: @escaping @Sendable (URL) -> Data? = {
-        NSWorkspace.shared.icon(forFile: $0.path).tiffRepresentation
+    }, fallbackIcon: @escaping @MainActor (URL) -> NSImage = {
+        NSWorkspace.shared.icon(forFile: $0.path)
     }) {
         self.preference = preference
         self.fallbackIcon = fallbackIcon
@@ -33,22 +35,38 @@ public final class CodexDockIcons: ObservableObject {
 
     public func image(for app: URL) -> NSImage? {
         if watched.insert(app).inserted {
-            Task { await refresh() }
+            requestRefresh()
         }
         return entries[app]?.image
     }
 
     func refresh() async {
-        let apps = watched.subtracting(loading)
+        await requestRefresh().value
+    }
+
+    @discardableResult
+    func requestRefresh() -> Task<Void, Never> {
+        scanRequested = true
+        if let scan { return scan }
+        let task = Task {
+            while scanRequested {
+                scanRequested = false
+                await updateWatchedIcons()
+            }
+            scan = nil
+        }
+        scan = task
+        return task
+    }
+
+    private func updateWatchedIcons() async {
+        let apps = watched
         guard !apps.isEmpty else { return }
-        loading.formUnion(apps)
-        defer { loading.subtract(apps) }
         let previous = entries.mapValues(\.source)
         let preference = self.preference
-        let fallbackIcon = self.fallbackIcon
         let changes = await Task.detached(priority: .utility) {
             let name = preference()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            var result: [URL: (Source, Data)] = [:]
+            var result: [URL: (Source, CGImage?)] = [:]
             for app in apps {
                 var url = app
                 if Bundle(url: app)?.bundleIdentifier == "com.openai.codex", !name.isEmpty,
@@ -60,20 +78,18 @@ public final class CodexDockIcons: ObservableObject {
                 }
                 let stamp = Source(url: url, modified: try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 guard previous[app] != stamp else { continue }
-                let custom = url != app ? NSImage(contentsOf: url)?.tiffRepresentation : nil
-                if let data = custom ?? fallbackIcon(app) {
-                    result[app] = (stamp, data)
-                }
+                let imageSource = url == app ? nil : CGImageSourceCreateWithURL(url as CFURL, nil)
+                let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+                let image = imageSource.flatMap { CGImageSourceCreateImageAtIndex($0, 0, options) }
+                result[app] = (stamp, image)
             }
             return result
         }.value
-        var changed = false
-        for (app, (source, data)) in changes {
-            if let image = NSImage(data: data) {
-                entries[app] = Entry(source: source, image: image)
-                changed = true
-            }
+        guard !changes.isEmpty else { return }
+        for (app, (source, pixels)) in changes {
+            let image = pixels.map { NSImage(cgImage: $0, size: .zero) } ?? fallbackIcon(app)
+            entries[app] = Entry(source: source, image: image)
         }
-        if changed { revision &+= 1 }
+        revision &+= 1
     }
 }

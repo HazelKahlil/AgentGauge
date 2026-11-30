@@ -27,6 +27,39 @@ final class DockIntegrationTests: XCTestCase {
         XCTAssertFalse(NativeTileChannel.matchesAppURL(second, preferred: first))
         XCTAssertFalse(NativeTileChannel.matchesAppURL(nil, preferred: first))
         XCTAssertTrue(NativeTileChannel.matchesAppURL(second, preferred: nil))
+        XCTAssertFalse(NativeTileChannel.matchesAppURL(nil, preferred: nil))
+        let relaunch: [(url: URL?, terminated: Bool)] = [(first, true), (nil, false), (second, false), (first, false)]
+        let selected = relaunch.firstIndex {
+            NativeTileChannel.canDraw(appURL: $0.url, isTerminated: $0.terminated, preferred: first)
+        }
+        XCTAssertEqual(selected, 3)
+    }
+
+    @MainActor
+    func testChangeDuringScanIsReadBeforeRefreshCompletes() async {
+        let firstRead = expectation(description: "First preference read")
+        let release = DispatchSemaphore(value: 0)
+        let reads = OSAllocatedUnfairLock(initialState: [String]())
+        let name = OSAllocatedUnfairLock(initialState: "first")
+        let icons = CodexDockIcons(preference: {
+            let value = name.withLock { $0 }
+            let isFirst = reads.withLock { values in
+                values.append(value)
+                return values.count == 1
+            }
+            if isFirst {
+                firstRead.fulfill()
+                _ = release.wait(timeout: .now() + 2)
+            }
+            return value
+        }, fallbackIcon: { _ in NSImage(size: NSSize(width: 16, height: 16)) })
+        _ = icons.image(for: URL(fileURLWithPath: "/test/missing.app"))
+        await fulfillment(of: [firstRead], timeout: 2)
+        name.withLock { $0 = "second" }
+        let completed = icons.requestRefresh()
+        release.signal()
+        await completed.value
+        XCTAssertEqual(reads.withLock { $0 }, ["first", "second"])
     }
 
     @MainActor
@@ -52,9 +85,9 @@ final class DockIntegrationTests: XCTestCase {
         try writeIcon("red.png", width: 7, in: first)
         try writeIcon("blue.png", width: 3, in: chat)
         let name = OSAllocatedUnfairLock(initialState: "blue.png")
-        try writeIcon("default.png", width: 16, in: second)
-        let defaultData = try Data(contentsOf: second.appendingPathComponent("Contents/Resources/default.png"))
-        let icons = CodexDockIcons(preference: { name.withLock { $0 } }, fallbackIcon: { _ in defaultData })
+        let icons = CodexDockIcons(preference: { name.withLock { $0 } }, fallbackIcon: { _ in
+            NSImage(size: NSSize(width: 16, height: 16))
+        })
         for url in [first, second, chat] { XCTAssertNil(icons.image(for: url)) }
         await icons.refresh()
         XCTAssertEqual(icons.image(for: first)?.size.width, 3)

@@ -40,8 +40,12 @@ public final class NativeTileChannel {
     public init() {}
 
     static func matchesAppURL(_ candidate: URL?, preferred: URL?) -> Bool {
-        guard let preferred else { return true }
-        return candidate?.path == preferred.path
+        guard let candidate else { return false }
+        return preferred == nil || candidate.path == preferred?.path
+    }
+
+    static func canDraw(appURL: URL?, isTerminated: Bool, preferred: URL?) -> Bool {
+        !isTerminated && matchesAppURL(appURL, preferred: preferred)
     }
 
     public func startWatchdogIfAvailable() {
@@ -119,7 +123,7 @@ public final class NativeTileChannel {
             guard let runningApp = targetBundleIDs.lazy
                     .compactMap({ id in
                         NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
-                            Self.matchesAppURL($0.bundleURL, preferred: preferredAppURL)
+                            Self.canDraw(appURL: $0.bundleURL, isTerminated: $0.isTerminated, preferred: preferredAppURL)
                         }
                     })
                     .first,
