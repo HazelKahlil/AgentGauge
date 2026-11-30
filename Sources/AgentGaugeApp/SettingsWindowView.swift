@@ -370,6 +370,7 @@ struct SettingsWindowView: View {
             agentID: agentID,
             isEnabled: store.enabledAgents.contains(agentID),
             snapshot: store.snapshots[agentID],
+            isProbing: store.isFetchingFirstSnapshot(for: agentID),
             showPercentageSign: store.showPercentageSign,
             waterColor: wc,
             waterColorHex: wc.srgbHexString,
@@ -942,6 +943,7 @@ private struct AgentBentoCard: View, Equatable {
     let agentID: AgentID
     let isEnabled: Bool
     let snapshot: QuotaSnapshot?
+    let isProbing: Bool
     let showPercentageSign: Bool
     let waterColor: NSColor
     let waterColorHex: String
@@ -956,6 +958,7 @@ private struct AgentBentoCard: View, Equatable {
         lhs.agentID == rhs.agentID
             && lhs.isEnabled == rhs.isEnabled
             && lhs.snapshot == rhs.snapshot
+            && lhs.isProbing == rhs.isProbing
             && lhs.showPercentageSign == rhs.showPercentageSign
             && lhs.waterColorHex == rhs.waterColorHex
             && lhs.isCustomColor == rhs.isCustomColor
@@ -1099,9 +1102,13 @@ private struct AgentBentoCard: View, Equatable {
                     .focusEffectDisabled()
                 } else {
                     HStack(spacing: 4) {
-                        Text(snapshot?.requiresWebLogin == true ? "需登录" : "探测中")
+                        let message = QuotaSnapshot.unavailableCardText(for: snapshot, isProbing: isProbing)
+                        Text(message)
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(snapshot?.requiresWebLogin == true ? Color.orange : Color.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(message)
 
                         Spacer()
 

@@ -1,0 +1,4 @@
+#!/bin/sh
+trap '' TERM
+echo $$ > "$HOME/$$.ready"
+exec /bin/sleep 10

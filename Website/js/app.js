@@ -1293,7 +1293,18 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v1.3.5", id: "v1-3-5", date: "2026-11-25", latest: true,
+      ver: "v1.3.6", id: "v1-3-6", date: "2026-11-30", latest: true,
+      title: ["Codex and Antigravity quota detection", "修复 Codex 与 Antigravity 额度探测"],
+      summary: ["Quota probes now use the terminal environment and report failures in Settings.", "额度探测支持终端配置的安装路径，设置卡片会显示具体失败原因。"],
+      groups: [
+        ["fixed", [
+          ["AgentGauge now finds Codex and agy installed through a shell or version manager and starts them with the terminal runtime. Codex uses the same account directory for quota and plan information.", "在终端通过版本管理器安装的 Codex 和 agy 现在可以在 AgentGauge 中读取额度。Codex 的额度和套餐信息使用同一个账号目录。"],
+          ["Settings shows the reason when a probe fails, including a missing CLI or a required Codex login. Antigravity reads the last quota written before the CLI exits.", "设置卡片在探测失败后显示具体原因，例如找不到可执行文件或需要登录 Codex。Antigravity 会读取 CLI 退出前写入的最后一份额度。"],
+        ]],
+      ],
+    },
+    {
+      ver: "v1.3.5", id: "v1-3-5", date: "2026-11-25",
       title: [
         "Restored full-contrast mineral plan nameplate in Menu Bar popover",
         "修复菜单栏套餐矿石铭牌透明发虚问题（保留完整深底与一键菜单）",

@@ -70,6 +70,18 @@ final class AgentGaugeCoreTests: XCTestCase {
 
     // MARK: - 3. Provider Plan Formatters
 
+    func testCodexReportsAuthenticationReplyInsteadOfTimeout() async throws {
+        let stub = try cliFixture("codex-app-server")
+        let account = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cli = ResolvedCLI(path: stub.path, searchPath: "/usr/bin:/bin", codexHome: account.path)
+        do {
+            _ = try await CodexProvider.queryAccountAndRateLimits(cli: cli)
+            XCTFail("An authentication error must not produce quota")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("codex login"), error.localizedDescription)
+        }
+    }
+
     func testProviderPlanFormatters() {
         XCTAssertEqual(CodexProvider.formatOpenAIPlan(rawPlan: "pro", workspaceName: nil), "ChatGPT Pro (20x)")
         XCTAssertEqual(CodexProvider.formatOpenAIPlan(rawPlan: "pro_lite", workspaceName: nil), "ChatGPT Pro Lite (5x)")

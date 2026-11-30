@@ -36,7 +36,7 @@ struct CachedAGYPayload: Sendable {
     let fetchedAt: Date
 }
 
-private final class AntigravityEndpointCache: @unchecked Sendable {
+final class AntigravityEndpointCache: @unchecked Sendable {
     static let shared = AntigravityEndpointCache()
 
     private let lock = NSLock()
@@ -104,6 +104,7 @@ private final class AntigravityEndpointCache: @unchecked Sendable {
         // Force fresh sync as soon as any real reset clock crosses zero!
         for b in payload.buckets {
             if let r = b.resetsAt, now >= r {
+                cachedPayload = nil
                 return nil
             }
         }
@@ -122,15 +123,16 @@ private final class AntigravityEndpointCache: @unchecked Sendable {
             900.0
         }
         guard now.timeIntervalSince(payload.fetchedAt) <= maxAge else {
+            cachedPayload = nil
             return nil
         }
         return payload
     }
 
     func peekUnexpiredPayload() -> CachedAGYPayload? {
-        lock.lock()
-        defer { lock.unlock() }
-        return cachedPayload
+        // A wake can use the longest idle TTL. Normal refresh evicts the entry earlier
+        // when activity or a reset requires a new reading.
+        getPayload(isAppRunning: false, isWorking: false, latestActivityMtime: nil)
     }
 
     func setPayload(_ payload: CachedAGYPayload) {
@@ -142,19 +144,27 @@ private final class AntigravityEndpointCache: @unchecked Sendable {
 
 private actor AntigravityCLISingleFlight {
     static let shared = AntigravityCLISingleFlight()
-    private var inFlight: Task<CachedAGYPayload?, Never>?
+    private var inFlight: Task<CachedAGYPayload, Error>?
 
-    func fetch(operation: @Sendable @escaping () -> CachedAGYPayload?) async -> CachedAGYPayload? {
-        if let existing = inFlight {
-            return await existing.value
-        }
-        let task = Task.detached(priority: .utility) {
-            operation()
-        }
+    func fetch(operation: @Sendable @escaping () throws -> CachedAGYPayload) async throws -> CachedAGYPayload {
+        if let existing = inFlight { return try await existing.value }
+        let task = Task.detached(priority: .utility, operation: operation)
         inFlight = task
-        let result = await task.value
-        inFlight = nil
-        return result
+        defer { inFlight = nil }
+        return try await task.value
+    }
+}
+
+enum AGYProbeError: LocalizedError {
+    case exited(Int32), timedOut, invalidStatus, noQuota
+
+    var errorDescription: String? {
+        switch self {
+        case .exited(let status): return "agy 已退出（状态码 \(status)），未返回额度"
+        case .timedOut: return "agy 读取额度超时，请在终端检查登录状态后刷新"
+        case .invalidStatus: return "agy 返回的状态数据无法解析"
+        case .noQuota: return "agy 未返回可用额度，请在终端运行 `agy` 检查登录状态"
+        }
     }
 }
 
@@ -164,6 +174,7 @@ public struct AntigravityProvider: UsageProvider {
     public init() {}
 
     public static func invalidateCache() {
+        LocalCLIResolver.agy.invalidate()
         AntigravityEndpointCache.shared.invalidate()
     }
 
@@ -234,49 +245,31 @@ public struct AntigravityProvider: UsageProvider {
             }
         }
 
-        if let freshPayload = await AntigravityCLISingleFlight.shared.fetch(operation: {
-            Self.fetchViaDocumentedAGYStatusLine()
-        }) {
+        do {
+            guard let cli = try LocalCLIResolver.agy.resolve() else {
+                return QuotaSnapshot(agentID: .antigravity, remainingPercent: nil, isWorking: isWorking,
+                                     sourceDescription: "Antigravity CLI 未找到",
+                                     errorMessage: "未找到 agy 可执行文件（请在终端安装并登录 agy）")
+            }
+            let freshPayload = try await AntigravityCLISingleFlight.shared.fetch {
+                try Self.fetchViaDocumentedAGYStatusLine(cli: cli)
+            }
             AntigravityEndpointCache.shared.setPayload(freshPayload)
             let refreshedDesktopPool = (focus == .autoActiveModel) ? Self.detectActiveDesktopPool() : nil
-            if let snap = Self.buildSnapshot(from: freshPayload, poolFocus: focus, ultraMultiplier: .auto, detectedDesktopPool: refreshedDesktopPool, isWorking: isWorking) {
-                return snap
+            guard let snapshot = Self.buildSnapshot(from: freshPayload, poolFocus: focus, ultraMultiplier: .auto,
+                                                    detectedDesktopPool: refreshedDesktopPool, isWorking: isWorking) else {
+                throw AGYProbeError.noQuota
             }
+            return snapshot
+        } catch {
+            return QuotaSnapshot(agentID: .antigravity, remainingPercent: nil, isWorking: isWorking,
+                                 sourceDescription: "Antigravity 未就绪", errorMessage: error.localizedDescription)
         }
-
-        return QuotaSnapshot(
-            agentID: .antigravity,
-            remainingPercent: nil,
-            isWorking: isWorking,
-            sourceDescription: "Antigravity 未就绪",
-            errorMessage: "请先在终端运行 `agy` 登录或在 Antigravity 中完成认证"
-        )
     }
 
     // MARK: - Antigravity 2.0 Official Documented `agy` StatusLine JSON Reader
 
-    private static func resolveAGYBinaryPath() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
-            "\(home)/.local/bin/agy",
-            "/opt/homebrew/bin/agy",
-            "/usr/local/bin/agy",
-            "/Applications/Antigravity.app/Contents/Resources/bin/agy",
-            "/Applications/Antigravity.app/Contents/Resources/app/bin/agy"
-        ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            return path
-        }
-        let whichOut = runCapture("/usr/bin/which", args: ["agy"]).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !whichOut.isEmpty && FileManager.default.isExecutableFile(atPath: whichOut) {
-            return whichOut
-        }
-        return nil
-    }
-
-    private static func fetchViaDocumentedAGYStatusLine() -> CachedAGYPayload? {
-        guard let agyPath = resolveAGYBinaryPath() else { return nil }
-
+    static func fetchViaDocumentedAGYStatusLine(cli: ResolvedCLI) throws -> CachedAGYPayload {
         let tempDir = FileManager.default.temporaryDirectory
         let uid = UUID().uuidString
         let outFile = tempDir.appendingPathComponent("agentgauge-agy-status-\(uid).json")
@@ -292,16 +285,14 @@ public struct AntigravityProvider: UsageProvider {
                 "command": "cat > '\(outFile.path)'"
             ]
         ]
-        guard let settingsData = try? JSONSerialization.data(withJSONObject: settingsObj),
-              let settingsJSON = String(data: settingsData, encoding: .utf8) else {
-            return nil
-        }
+        let settingsData = try JSONSerialization.data(withJSONObject: settingsObj)
+        let settingsJSON = String(decoding: settingsData, as: UTF8.self)
 
         let inPipe = Pipe()
         let outPipe = Pipe()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-        proc.arguments = ["-q", "-F", "/dev/null", agyPath, "--settings", settingsJSON, "--log-file", logFile.path]
+        proc.arguments = ["-q", "-F", "/dev/null", cli.path, "--settings", settingsJSON, "--log-file", logFile.path]
         proc.currentDirectoryURL = tempDir
         proc.standardInput = inPipe
         proc.standardOutput = outPipe
@@ -311,14 +302,13 @@ public struct AntigravityProvider: UsageProvider {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["HOME"] = home
         env["TERM"] = "xterm-256color"
-        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = cli.searchPath
         proc.environment = env
 
-        do {
-            try proc.run()
-        } catch {
-            return nil
-        }
+        let exited = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in exited.signal() }
+        try proc.run()
+        _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
 
         let outFD = outPipe.fileHandleForReading.fileDescriptor
         let curFlags = fcntl(outFD, F_GETFL)
@@ -404,7 +394,7 @@ public struct AntigravityProvider: UsageProvider {
             if !proc.isRunning {
                 break
             }
-            Thread.sleep(forTimeInterval: 0.05)
+            _ = exited.wait(timeout: .now() + .milliseconds(50))
         }
 
         drainStdout()
@@ -429,23 +419,29 @@ public struct AntigravityProvider: UsageProvider {
             AntigravityEndpointCache.shared.setBannerPlanTier(tier, for: parsedEmail)
         }
 
+        let exitStatus = proc.isRunning ? nil : proc.terminationStatus
+        let timedOut = Date() >= deadline
         // Documented graceful exit (`ESC` + `Ctrl+D Ctrl+D`), then deterministically reap child PTY & script process
-        writeStdin("\u{1B}\u{04}\u{04}")
+        if exitStatus == nil { writeStdin("\u{1B}\u{04}\u{04}") }
         try? inPipe.fileHandleForWriting.close()
-        Thread.sleep(forTimeInterval: 0.06)
-
-        let scriptPID = proc.processIdentifier
-        SubprocessReaper.terminateAndReap(proc, killChildrenOfScriptPID: scriptPID)
+        if proc.isRunning { _ = exited.wait(timeout: .now() + .milliseconds(60)) }
+        SubprocessReaper.terminateAndReap(proc, killChildrenOfScriptPID: proc.isRunning ? proc.processIdentifier : nil)
         try? outPipe.fileHandleForReading.close()
 
-        if parsedRoot == nil,
-           let data = try? Data(contentsOf: outFile), data.count > 20,
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            parsedRoot = json
+        if parsedRoot == nil, let data = try? Data(contentsOf: outFile), !data.isEmpty {
+            guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                throw AGYProbeError.invalidStatus
+            }
+            parsedRoot = root
         }
-
-        guard let root = parsedRoot else { return nil }
-        return parseStatusLinePayload(root, bannerPlanTier: detectedBannerTier)
+        if let root = parsedRoot {
+            guard let payload = parseStatusLinePayload(root, bannerPlanTier: detectedBannerTier) else {
+                throw AGYProbeError.noQuota
+            }
+            return payload
+        }
+        if let exitStatus, exitStatus != 0 { throw AGYProbeError.exited(exitStatus) }
+        throw timedOut ? AGYProbeError.timedOut : AGYProbeError.noQuota
     }
 
     // MARK: - Dual-Pool Parsing & Snapshot Construction (`Gemini` vs `Anthropic`)
@@ -974,22 +970,5 @@ public struct AntigravityProvider: UsageProvider {
             }
         }
         return false
-    }
-
-    private static func runCapture(_ launchPath: String, args: [String]) -> String {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: launchPath)
-        p.arguments = args
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do {
-            try p.run()
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            return String(data: data, encoding: .utf8) ?? ""
-        } catch {
-            return ""
-        }
     }
 }

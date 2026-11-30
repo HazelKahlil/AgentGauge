@@ -7,6 +7,12 @@ public final class AgentGaugeStore: ObservableObject {
     public static let shared = AgentGaugeStore()
 
     @Published public var snapshots: [AgentID: QuotaSnapshot] = [:]
+    @Published private var initialProbes: [AgentID: Int] = [:]
+
+    public func isFetchingFirstSnapshot(for id: AgentID) -> Bool {
+        initialProbes[id] != nil
+    }
+
     @Published public var isRefreshing: Bool = false
     @Published public var accessibilityTrusted: Bool = false
 
@@ -69,17 +75,7 @@ public final class AgentGaugeStore: ObservableObject {
     @Published public var antigravityPoolFocus: AntigravityPoolFocus {
         didSet {
             UserDefaults.standard.set(antigravityPoolFocus.rawValue, forKey: "AgentGauge.antigravityPoolFocus")
-            let focus = antigravityPoolFocus
-            Task.detached(priority: .userInitiated) {
-                guard let rawUpdated = AntigravityProvider.reevaluateFromCache(poolFocus: focus) else { return }
-                await MainActor.run {
-                    let store = AgentGaugeStore.shared
-                    guard !store.promoFrozen else { return }
-                    store.rawSnapshots[.antigravity] = rawUpdated
-                    store.snapshots[.antigravity] = store.applySavedPlanMultiplier(to: rawUpdated)
-                    store.overlayManager.updateSnapshots(store.snapshots)
-                }
-            }
+            refreshCachedAntigravitySnapshot()
         }
     }
 
@@ -165,6 +161,12 @@ public final class AgentGaugeStore: ObservableObject {
         guard previous.remainingPercent != nil,
               fresh.remainingPercent == nil,
               !fresh.requiresWebLogin else {
+            return false
+        }
+
+        // Both local CLI probes report a completed failure explicitly. Keeping the previous
+        // number here would hide that result even after a user-initiated refresh.
+        if (fresh.agentID == .codex || fresh.agentID == .antigravity), fresh.errorMessage != nil {
             return false
         }
 
@@ -664,6 +666,26 @@ public final class AgentGaugeStore: ObservableObject {
         overlayManager.updateSnapshots(snapshots)
     }
 
+    private func refreshCachedAntigravitySnapshot() {
+        let focus = antigravityPoolFocus
+        let generation = refreshGeneration[.antigravity]
+        Task.detached(priority: .userInitiated) {
+            guard let snapshot = AntigravityProvider.reevaluateFromCache(poolFocus: focus) else { return }
+            await MainActor.run {
+                // A fetch may have completed while the cached reading was being reformatted.
+                guard !self.promoFrozen, self.antigravityPoolFocus == focus,
+                      self.refreshGeneration[.antigravity] == generation,
+                      self.rawSnapshots[.antigravity]?.updatedAt == snapshot.updatedAt else { return }
+                self.rawSnapshots[.antigravity] = snapshot
+                let adjusted = self.applySavedPlanMultiplier(to: snapshot)
+                if self.snapshots[.antigravity] != adjusted {
+                    self.snapshots[.antigravity] = adjusted
+                    self.overlayManager.updateSnapshots(self.snapshots)
+                }
+            }
+        }
+    }
+
     /// Ultra-lightweight (<0.5ms off-main-thread) sync triggered when the pointer approaches the Dock or opens the Menu Bar popover:
     /// 1) Re-resolves Antigravity's active model pool (`Gemini` vs `Anthropic`) immediately after model dropdown switches;
     /// 2) Triggers background refresh for any enabled provider whose `resetsAt` deadline has just passed.
@@ -674,20 +696,7 @@ public final class AgentGaugeStore: ObservableObject {
         lastFastWakeSyncAt = now
 
         if enabledAgents.contains(.antigravity) {
-            let focus = antigravityPoolFocus
-            Task.detached(priority: .userInitiated) {
-                guard let reevaluated = AntigravityProvider.reevaluateFromCache(poolFocus: focus) else { return }
-                await MainActor.run {
-                    let store = AgentGaugeStore.shared
-                    guard !store.promoFrozen else { return }
-                    store.rawSnapshots[.antigravity] = reevaluated
-                    let adjusted = store.applySavedPlanMultiplier(to: reevaluated)
-                    if store.snapshots[.antigravity] != adjusted {
-                        store.snapshots[.antigravity] = adjusted
-                        store.overlayManager.updateSnapshots(store.snapshots)
-                    }
-                }
-            }
+            refreshCachedAntigravitySnapshot()
         }
 
         for id in enabledAgents {
@@ -734,6 +743,14 @@ public final class AgentGaugeStore: ObservableObject {
     private func refreshProvider(_ provider: any UsageProvider, forceWebProbe: Bool) async {
         guard !promoFrozen else { return }
         let id = provider.agentID
+
+        let firstSnapshotPending = snapshots[id] == nil
+        if firstSnapshotPending { initialProbes[id, default: 0] += 1 }
+        defer {
+            if firstSnapshotPending, let count = initialProbes[id] {
+                initialProbes[id] = count > 1 ? count - 1 : nil
+            }
+        }
 
         // Only skip WorkBuddy WebView probing when neither verified nor cookies exist unless forceWebProbe is true.
         if id == .workbuddy && !forceWebProbe && !webAuthVerified.contains(id) {
