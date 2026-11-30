@@ -1,6 +1,21 @@
 import Foundation
+import os
 import XCTest
 @testable import AgentGaugeCore
+
+/// Let the real wait expire as soon as the shell has installed its signal handler or started its child.
+private func deadlineWhenReady(_ shell: Process, in home: URL) -> DispatchTime {
+    let marker = home.appendingPathComponent("\(shell.processIdentifier).ready")
+    let limit = DispatchTime.now() + 3
+    while DispatchTime.now() < limit, shell.isRunning {
+        if let pid = try? String(contentsOf: marker, encoding: .utf8), pid.hasSuffix("\n") {
+            return .now()
+        }
+        Thread.sleep(forTimeInterval: 0.002)
+    }
+    XCTFail("Shell never reported readiness at \(marker.lastPathComponent)")
+    return .now()
+}
 
 final class LocalCLIResolverTests: XCTestCase {
     private let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -48,6 +63,22 @@ final class LocalCLIResolverTests: XCTestCase {
             return XCTFail("CLI did not exit", file: file, line: line)
         }
         XCTAssertEqual(child.terminationStatus, status, file: file, line: line)
+    }
+
+    private func assertRecordedProcessesReaped(count: Int, file: StaticString = #filePath, line: UInt = #line) throws {
+        let markers = try FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "ready" }
+        XCTAssertEqual(markers.count, count, file: file, line: line)
+        for marker in markers {
+            let text = try String(contentsOf: marker, encoding: .utf8)
+            let pid = try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), file: file, line: line)
+            let limit = DispatchTime.now() + .milliseconds(500)
+            while kill(pid, 0) == 0, DispatchTime.now() < limit { Thread.sleep(forTimeInterval: 0.005) }
+            let result = kill(pid, 0)
+            let error = errno
+            XCTAssertEqual(result, -1, "Process \(pid) survived the timeout", file: file, line: line)
+            XCTAssertEqual(error, ESRCH, file: file, line: line)
+        }
     }
 
     func testOriginalCandidateWinsForBothTools() throws {
@@ -103,24 +134,21 @@ final class LocalCLIResolverTests: XCTestCase {
 
     func testSlowInteractiveStartupFallsBackToLoginProfileAndReapsDescendants() throws {
         try write(".zprofile", #"export PATH="$HOME/custom:/usr/bin:/bin""#)
-        try write(".zshrc", #"/bin/sh "$HOME/slow-init""#)
+        try write(".zshrc", #"/bin/sh "$HOME/slow-init" "$$""#)
         try write("slow-init", #"""
             /bin/sleep 10 &
-            echo $! > "$HOME/descendant"
+            echo $! > "$HOME/$1.ready"
             wait
             """#)
         for tool in QuotaCLI.allCases {
             let expected = try write("custom/" + tool.rawValue, "#!/bin/sh\n", executable: true)
-            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, legacyPaths: [], shellTimeout: 0.4)
+            let resolver = LocalCLIResolver(tool, home: home.path, environment: environment, legacyPaths: [],
+                                           shellDeadline: { [home] shell in
+                shell.arguments?.first == "-lic" ? deadlineWhenReady(shell, in: home) : .now() + 2
+            })
             XCTAssertEqual(try resolver.resolve()?.path, expected)
-
-            let pidText = try String(contentsOf: home.appendingPathComponent("descendant"), encoding: .utf8)
-            let pid = try XCTUnwrap(Int32(pidText.trimmingCharacters(in: .whitespacesAndNewlines)))
-            let end = ProcessInfo.processInfo.systemUptime + 0.5
-            while kill(pid, 0) == 0 && ProcessInfo.processInfo.systemUptime < end { Thread.sleep(forTimeInterval: 0.01) }
-            XCTAssertEqual(kill(pid, 0), -1, "The shell's grandchild must not outlive the timeout")
-            XCTAssertEqual(errno, ESRCH)
         }
+        try assertRecordedProcessesReaped(count: QuotaCLI.allCases.count)
     }
 
     func testShellWrappersUseTerminalRuntimeOrderEvenAtLegacyPaths() throws {
@@ -176,15 +204,21 @@ final class LocalCLIResolverTests: XCTestCase {
     }
 
     func testStalledLoginShellIsReaped() throws {
-        let shell = try write("shell", "#!/bin/sh\ntrap '' TERM\necho $$ > \"$HOME/pid\"\nwhile :; do :; done\n", executable: true)
+        let shell = try cliFixture("stalled-shell")
+        let attempts = OSAllocatedUnfairLock(initialState: [Process]())
         let resolver = LocalCLIResolver(.agy, home: home.path, environment: environment,
-                                       legacyPaths: [], shells: [shell], shellTimeout: 0.3)
+                                       legacyPaths: [], shells: [shell.path], shellDeadline: { [home] child in
+            attempts.withLock { $0.append(child) }
+            return deadlineWhenReady(child, in: home)
+        })
         let start = ProcessInfo.processInfo.systemUptime
-        XCTAssertThrowsError(try resolver.resolve()) { XCTAssertTrue($0 is ShellLookupError) }
+        XCTAssertThrowsError(try resolver.resolve()) { XCTAssertEqual($0 as? ShellLookupError, .timedOut) }
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 3)
-        let text = try String(contentsOf: home.appendingPathComponent("pid"), encoding: .utf8)
-        let pid = try XCTUnwrap(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
-        XCTAssertEqual(kill(pid, 0), -1)
-        XCTAssertEqual(errno, ESRCH)
+        try assertRecordedProcessesReaped(count: 2)
+        for child in attempts.withLock({ $0 }) {
+            guard !child.isRunning else { return XCTFail("Shell is still running") }
+            XCTAssertEqual(child.terminationReason, .uncaughtSignal)
+            XCTAssertEqual(child.terminationStatus, SIGKILL)
+        }
     }
 }

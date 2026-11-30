@@ -59,19 +59,20 @@ final class LocalCLIResolver: @unchecked Sendable {
     private let environment: [String: String]
     private let legacyPaths: [String]
     private let shells: [String]
-    private let shellTimeout: TimeInterval
+    private let shellDeadline: @Sendable (Process) -> DispatchTime
     private var cached: (result: Result<ResolvedCLI?, ShellLookupError>, expires: TimeInterval)?
 
     init(_ tool: QuotaCLI, home: String = FileManager.default.homeDirectoryForCurrentUser.path,
          environment: [String: String] = ProcessInfo.processInfo.environment,
-         legacyPaths: [String]? = nil, shells: [String]? = nil, shellTimeout: TimeInterval = 2) {
+         legacyPaths: [String]? = nil, shells: [String]? = nil,
+         shellDeadline: @escaping @Sendable (Process) -> DispatchTime = { _ in .now() + 2 }) {
         self.tool = tool
         self.home = home
         self.environment = environment
         self.legacyPaths = legacyPaths ?? tool.legacyPaths(home: home)
         let userShell = environment["SHELL"] ?? getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) }
         self.shells = shells ?? (userShell == "/bin/zsh" ? ["/bin/zsh"] : [userShell, "/bin/zsh"].compactMap { $0 })
-        self.shellTimeout = shellTimeout
+        self.shellDeadline = shellDeadline
         queue = DispatchQueue(label: "AgentGauge.resolve.\(tool.rawValue)", qos: .utility)
     }
 
@@ -180,7 +181,7 @@ final class LocalCLIResolver: @unchecked Sendable {
         do { try proc.run() } catch { return nil }
         let pid = proc.processIdentifier
         let ownsGroup = pid > 1 && getpgid(pid) == pid
-        if done.wait(timeout: .now() + shellTimeout) == .timedOut {
+        if done.wait(timeout: shellDeadline(proc)) == .timedOut {
             // Foundation starts the child in its own process group on macOS. A startup
             // helper can outlive the shell, so escalate for the group even if the leader exits.
             if ownsGroup {
