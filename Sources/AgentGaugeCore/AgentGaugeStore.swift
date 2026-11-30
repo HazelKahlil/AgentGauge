@@ -75,17 +75,7 @@ public final class AgentGaugeStore: ObservableObject {
     @Published public var antigravityPoolFocus: AntigravityPoolFocus {
         didSet {
             UserDefaults.standard.set(antigravityPoolFocus.rawValue, forKey: "AgentGauge.antigravityPoolFocus")
-            let focus = antigravityPoolFocus
-            Task.detached(priority: .userInitiated) {
-                guard let rawUpdated = AntigravityProvider.reevaluateFromCache(poolFocus: focus) else { return }
-                await MainActor.run {
-                    let store = AgentGaugeStore.shared
-                    guard !store.promoFrozen else { return }
-                    store.rawSnapshots[.antigravity] = rawUpdated
-                    store.snapshots[.antigravity] = store.applySavedPlanMultiplier(to: rawUpdated)
-                    store.overlayManager.updateSnapshots(store.snapshots)
-                }
-            }
+            refreshCachedAntigravitySnapshot()
         }
     }
 
@@ -676,6 +666,26 @@ public final class AgentGaugeStore: ObservableObject {
         overlayManager.updateSnapshots(snapshots)
     }
 
+    private func refreshCachedAntigravitySnapshot() {
+        let focus = antigravityPoolFocus
+        let generation = refreshGeneration[.antigravity]
+        Task.detached(priority: .userInitiated) {
+            guard let snapshot = AntigravityProvider.reevaluateFromCache(poolFocus: focus) else { return }
+            await MainActor.run {
+                // A fetch may have completed while the cached reading was being reformatted.
+                guard !self.promoFrozen, self.antigravityPoolFocus == focus,
+                      self.refreshGeneration[.antigravity] == generation,
+                      self.rawSnapshots[.antigravity]?.updatedAt == snapshot.updatedAt else { return }
+                self.rawSnapshots[.antigravity] = snapshot
+                let adjusted = self.applySavedPlanMultiplier(to: snapshot)
+                if self.snapshots[.antigravity] != adjusted {
+                    self.snapshots[.antigravity] = adjusted
+                    self.overlayManager.updateSnapshots(self.snapshots)
+                }
+            }
+        }
+    }
+
     /// Ultra-lightweight (<0.5ms off-main-thread) sync triggered when the pointer approaches the Dock or opens the Menu Bar popover:
     /// 1) Re-resolves Antigravity's active model pool (`Gemini` vs `Anthropic`) immediately after model dropdown switches;
     /// 2) Triggers background refresh for any enabled provider whose `resetsAt` deadline has just passed.
@@ -686,20 +696,7 @@ public final class AgentGaugeStore: ObservableObject {
         lastFastWakeSyncAt = now
 
         if enabledAgents.contains(.antigravity) {
-            let focus = antigravityPoolFocus
-            Task.detached(priority: .userInitiated) {
-                guard let reevaluated = AntigravityProvider.reevaluateFromCache(poolFocus: focus) else { return }
-                await MainActor.run {
-                    let store = AgentGaugeStore.shared
-                    guard !store.promoFrozen else { return }
-                    store.rawSnapshots[.antigravity] = reevaluated
-                    let adjusted = store.applySavedPlanMultiplier(to: reevaluated)
-                    if store.snapshots[.antigravity] != adjusted {
-                        store.snapshots[.antigravity] = adjusted
-                        store.overlayManager.updateSnapshots(store.snapshots)
-                    }
-                }
-            }
+            refreshCachedAntigravitySnapshot()
         }
 
         for id in enabledAgents {
