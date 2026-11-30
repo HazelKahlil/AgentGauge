@@ -28,6 +28,9 @@ enum AppIconCache {
     private static var checked: Set<AgentID> = []
 
     static func icon(for agentID: AgentID) -> NSImage? {
+        if agentID == .codex, let app = agentID.installedAppURL {
+            return CodexDockIcons.shared.image(for: app)
+        }
         if checked.contains(agentID) {
             return cache[agentID]
         }
@@ -940,6 +943,7 @@ private struct LogsSlideUpDrawer: View {
 // MARK: - Refined Compact 52pt Liquid Glass Bento Card (Fits 8 Apps at Once, Zero Truncation)
 
 private struct AgentBentoCard: View, Equatable {
+    @ObservedObject private var codexIcons = CodexDockIcons.shared
     let agentID: AgentID
     let isEnabled: Bool
     let snapshot: QuotaSnapshot?
@@ -1185,6 +1189,7 @@ private struct AgentBentoCard: View, Equatable {
 // MARK: - Per-Agent Account, Subscription Tier & Quota Inspector Popover
 
 private struct AgentDetailPopover: View {
+    @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store = AgentGaugeStore.shared
     let agentID: AgentID
     let snapshot: QuotaSnapshot?
@@ -1572,6 +1577,7 @@ private struct AgentColorPopover: View {
 // MARK: - 32 Mainstream AI & Coding Agents Selector Sheet (Native Liquid Glass + Fixed-Width Zero-Jitter Grid)
 
 private struct AgentCatalogSheet: View {
+    @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store: AgentGaugeStore
     @Binding var isPresented: Bool
 
@@ -1769,6 +1775,7 @@ private struct AgentCatalogSheet: View {
 // MARK: - Live Dock Badge Style, Size, Tone & Switch Studio Sheet (Zero-Lag 120Hz Local Sliders + 60fps Async Metal Batch)
 
 private struct BadgeCustomizationSheet: View {
+    @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store: AgentGaugeStore
     @Binding var isPresented: Bool
 
@@ -1805,7 +1812,7 @@ private struct BadgeCustomizationSheet: View {
     }
 
     private var previewRenderKey: String {
-        "\(Int(round(previewWaterLevel)))-\(store.showDockBadge)-\(store.showPercentageSign)-\(store.numberColorMode.rawValue)-\(store.badgeStyle.rawValue)-\(Int(round(draftScale * 100)))-\(Int(round(draftOpacity * 100)))"
+        "\(codexIcons.revision)-\(Int(round(previewWaterLevel)))-\(store.showDockBadge)-\(store.showPercentageSign)-\(store.numberColorMode.rawValue)-\(store.badgeStyle.rawValue)-\(Int(round(draftScale * 100)))-\(Int(round(draftOpacity * 100)))"
     }
 
     private var isPureTextStyle: Bool {

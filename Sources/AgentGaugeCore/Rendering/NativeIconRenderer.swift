@@ -80,6 +80,7 @@ public final class NativeIconRenderer {
     public static let shared = NativeIconRenderer()
 
     private struct CachedIcon {
+        let sourceIcon: NSImage?
         let cgImage: CGImage
         let metalTexture: MTLTexture?
         let bodyRect: CGRect
@@ -183,7 +184,7 @@ public final class NativeIconRenderer {
         submit: (UnsafeRawPointer, UInt32) -> Bool
     ) -> Bool {
         guard let remaining = snapshot.remainingPercent,
-              let cached = loadBaseIcon(for: appURL),
+              let cached = loadBaseIcon(for: appURL, agentID: agentID),
               let queue = commandQueue,
               let pipeline = halfFloatPipeline,
               let outTex = outTexture16,
@@ -238,7 +239,7 @@ public final class NativeIconRenderer {
         params: IconRenderParams
     ) -> CGImage? {
         guard let remaining = snapshot.remainingPercent,
-              let cached = loadBaseIcon(for: appURL) else { return nil }
+              let cached = loadBaseIcon(for: appURL, agentID: agentID) else { return nil }
 
         guard let queue = commandQueue,
               let pipeline = previewPipeline,
@@ -334,7 +335,7 @@ public final class NativeIconRenderer {
         var encodedSlots: [(AgentID, MTLTexture, CGImage)] = []
         for (idx, item) in items.prefix(previewSlotTextures.count).enumerated() {
             guard let remaining = item.snapshot.remainingPercent,
-                  let cached = loadBaseIcon(for: item.appURL),
+                  let cached = loadBaseIcon(for: item.appURL, agentID: item.agentID),
                   let srcTex = cached.metalTexture else { continue }
 
             let slotTex = previewSlotTextures[idx]
@@ -1431,13 +1432,12 @@ public final class NativeIconRenderer {
         return tex
     }
 
-    private func loadBaseIcon(for appURL: URL) -> CachedIcon? {
+    private func loadBaseIcon(for appURL: URL, agentID: AgentID) -> CachedIcon? {
         let key = appURL.path
-        if let cached = iconCache[key] {
-            return cached
-        }
-
-        let nsIcon = NSWorkspace.shared.icon(forFile: key)
+        let selected = agentID == .codex ? CodexDockIcons.shared.image(for: appURL) : nil
+        if agentID == .codex && selected == nil { return nil }
+        if let cached = iconCache[key], cached.sourceIcon === selected { return cached }
+        let nsIcon = selected ?? NSWorkspace.shared.icon(forFile: key)
         let side = dockTileSide
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
@@ -1585,6 +1585,7 @@ public final class NativeIconRenderer {
         )
 
         let cached = CachedIcon(
+            sourceIcon: selected,
             cgImage: cgImage,
             metalTexture: mtlTex,
             bodyRect: bodyRect,

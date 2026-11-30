@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.3.7] - 2026-11-30
+
+### Fixed / 修复
+
+- AgentGauge can read Codex quota through the CLI bundled inside recent ChatGPT.app and Codex.app installations.
+  仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。
+- The Dock overlay, hover card, menu bar and Settings follow the Codex icon selected for the installed app.
+  Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。
+- Dock monitoring starts after you grant Accessibility and stops when you revoke it. Granting access again resumes monitoring without restarting AgentGauge.
+  授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。
+
+Thanks to [@isalicema](https://github.com/HazelKahlil/AgentGauge/pull/1) for reporting and contributing fixes for all three issues.
+
+---
+
 ## [1.3.6] - 2026-11-30
 
 ### Fixed / 修复

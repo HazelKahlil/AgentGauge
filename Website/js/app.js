@@ -1293,7 +1293,17 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v1.3.6", id: "v1-3-6", date: "2026-11-30", latest: true,
+      ver: "v1.3.7", id: "v1-3-7", date: "2026-11-30", latest: true,
+      title: ["Bundled Codex CLI, custom icons and Accessibility", "Codex 内置 CLI、自选图标与辅助功能授权"],
+      summary: ["Codex-only desktop installs can report quota. Dock icons and hover monitoring follow your settings.", "仅安装桌面应用也能读取 Codex 额度。图标和悬停监测会随设置更新。"],
+      groups: [["fixed", [
+        ["AgentGauge can read Codex quota through the CLI bundled inside recent ChatGPT.app and Codex.app installations.", "仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。"],
+        ["The Dock overlay, hover card, menu bar and Settings follow the Codex icon selected for the installed app.", "Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。"],
+        ["Dock monitoring starts after you grant Accessibility and stops when you revoke it. Granting access again resumes monitoring without restarting AgentGauge.", "授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。"],
+      ]]],
+    },
+    {
+      ver: "v1.3.6", id: "v1-3-6", date: "2026-11-30",
       title: ["Codex and Antigravity quota detection", "修复 Codex 与 Antigravity 额度探测"],
       summary: ["Quota probes now use the terminal environment and report failures in Settings.", "额度探测支持终端配置的安装路径，设置卡片会显示具体失败原因。"],
       groups: [

@@ -496,7 +496,8 @@ public final class AgentGaugeStore: ObservableObject {
             self?.syncFastLocalStateOnUIWake()
         }
         pushSettingsToOverlay()
-        overlayManager.start()
+        accessibilityTrusted = overlayManager.isAccessibilityTrusted
+        overlayManager.setAccessibilityTrusted(accessibilityTrusted)
         registerSleepWakeObservers()
 
         refreshTimer?.invalidate()
@@ -515,7 +516,9 @@ public final class AgentGaugeStore: ObservableObject {
                 if trusted != self.accessibilityTrusted {
                     self.accessibilityTrusted = trusted
                     AppLogger.shared.log("AX", trusted ? "辅助功能权限已授予" : "辅助功能权限未授予")
+                    self.overlayManager.setAccessibilityTrusted(trusted)
                 }
+                await CodexDockIcons.shared.refresh()
             }
         }
 

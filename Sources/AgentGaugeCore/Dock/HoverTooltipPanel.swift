@@ -123,6 +123,7 @@ public final class HoverTooltipPanel {
         detailMode: TooltipDetailMode,
         showPercentageSign: Bool,
         accentColor: NSColor,
+        appURL: URL? = nil,
         isLiveAXRect: Bool = true
     ) {
         pendingHideWorkItem?.cancel()
@@ -140,14 +141,17 @@ public final class HoverTooltipPanel {
         case .right: .trailing
         }
 
-        let contentChanged = (model.snapshot != snapshot)
+        let followsDockIcon = snapshot.agentID == .codex && appURL != nil
+        let selected = followsDockIcon ? appURL.flatMap { CodexDockIcons.shared.image(for: $0) } : nil
+        let contentChanged = (followsDockIcon && model.appIcon !== selected)
+            || (model.snapshot != snapshot)
             || (model.detailMode != detailMode)
             || (model.showPercentageSign != showPercentageSign)
             || (model.accentColor.srgbHexString != accentColor.srgbHexString)
             || (model.cardAlignment != desiredAlignment)
 
         if contentChanged {
-            let icon = TooltipIconCache.icon(for: snapshot.agentID)
+            let icon = followsDockIcon ? selected : TooltipIconCache.icon(for: snapshot.agentID)
             model.snapshot = snapshot
             model.detailMode = detailMode
             model.showPercentageSign = showPercentageSign
