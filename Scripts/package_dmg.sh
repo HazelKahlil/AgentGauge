@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 修复菜单栏套餐矿石铭牌透明发虚问题}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 修复 Codex 与 Antigravity 额度探测}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,8 +170,8 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "修复菜单栏套餐铭牌（Pro Lite · 5x / AI Ultra · 20x 等）在 macOS 26 Tahoe 上因无边框 Menu 剥离底色而变透明看不清的问题，恢复完整深色矿石阳极氧化质感并支持原生菜单一键切换倍率",
-        "包含 v1.3.4 全部安全与并发加固（全链路 Ed25519 强制验签、renamex_np 原子交换自动回滚、离主线程 Dock IPC 与严格多账号隔离）"
+        "在终端通过版本管理器安装的 Codex 和 agy 现在可以在 AgentGauge 中读取额度。Codex 的额度和套餐信息使用同一个账号目录。",
+        "设置卡片在探测失败后显示具体原因，例如找不到可执行文件或需要登录 Codex。Antigravity 会读取 CLI 退出前写入的最后一份额度。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",

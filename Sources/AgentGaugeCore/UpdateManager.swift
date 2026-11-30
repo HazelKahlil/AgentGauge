@@ -111,14 +111,14 @@ public final class UpdateManager: ObservableObject {
     private var checkGeneration: UInt64 = 0
 
     public var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.5"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.6"
     }
 
     public var currentBuild: Int {
         if let raw = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, let n = Int(raw) {
             return n
         }
-        return 135
+        return 136
     }
 
     private init() {

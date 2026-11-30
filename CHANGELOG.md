@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.3.6] - 2026-11-30
+
+### Fixed / 修复
+
+- AgentGauge now finds Codex and agy installed through a shell or version manager and starts them with the terminal runtime. Codex uses the same account directory for quota and plan information.
+  在终端通过版本管理器安装的 Codex 和 agy 现在可以在 AgentGauge 中读取额度。Codex 的额度和套餐信息使用同一个账号目录。
+- Settings shows the reason when a probe fails, including a missing CLI or a required Codex login. Antigravity reads the last quota written before the CLI exits.
+  设置卡片在探测失败后显示具体原因，例如找不到可执行文件或需要登录 Codex。Antigravity 会读取 CLI 退出前写入的最后一份额度。
+
+---
+
 ## [1.3.5] - 2026-11-25
 
 ### Fixed / 修复
