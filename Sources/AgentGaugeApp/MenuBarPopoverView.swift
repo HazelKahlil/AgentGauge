@@ -378,7 +378,7 @@ struct MenuBarPopoverView: View {
                                         .font(.system(size: 11, weight: .semibold))
                                         .padding(.horizontal, 6)
                                 }
-                            } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity {
+                            } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity || agentID == .kimicode {
                                 popoverGlassCapsuleButton(prominent: true) {
                                     NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
                                 } label: {

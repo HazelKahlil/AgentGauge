@@ -7,12 +7,13 @@ public enum AgentCategory: String, CaseIterable, Sendable {
 }
 
 public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
-    // I · Official Coding Agents & AI IDEs with Subscription / Token Plans / Credits (17)
+    // I · Official Coding Agents & AI IDEs with Subscription / Token Plans / Credits (18)
     case codex
     case antigravity
     case claude
     case cursor
     case grokbot
+    case kimicode
     case windsurf
     case workbuddy
     case trae
@@ -44,7 +45,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var category: AgentCategory {
         switch self {
-        case .codex, .antigravity, .claude, .cursor, .grokbot, .windsurf, .workbuddy,
+        case .codex, .antigravity, .claude, .cursor, .grokbot, .kimicode, .windsurf, .workbuddy,
              .trae, .kiro, .vscode, .qoder, .zed, .warp, .devin, .intellij, .pycharm, .webstorm:
             return .codingAgent
         case .gemini, .grok, .deepseek, .kimi, .chatglm, .qwen, .doubao, .minimax,
@@ -60,6 +61,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: return "Claude"
         case .cursor: return "Cursor"
         case .grokbot: return "Grok Bot"
+        case .kimicode: return "Kimi Code"
         case .windsurf: return "Windsurf"
         case .workbuddy: return "WorkBuddy"
         case .trae: return "Trae"
@@ -94,6 +96,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: return "Claude"
         case .cursor: return "Cursor"
         case .grokbot: return "Grok Bot"
+        case .kimicode: return "Kimi Code"
         case .windsurf: return "Windsurf"
         case .workbuddy: return "WorkBuddy"
         case .trae: return "Trae"
@@ -129,6 +132,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: return ["com.anthropic.claudefordesktop"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
         case .grokbot: return ["com.anysphere.sand"]
+        case .kimicode: return ["com.kimi.code.desktop"]
         case .windsurf: return ["com.exafunction.windsurf"]
         case .workbuddy: return ["com.tencent.workbuddy.mac", "com.tencent.codebuddy"]
         case .trae: return ["com.trae.app", "com.bytedance.trae", "com.trae.cn"]
@@ -172,6 +176,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: return "#AD6E54"        // Anthropic Clay
         case .cursor: return "#7165AD"        // Prism Iris
         case .grokbot: return "#B37452"       // Terracotta Sandstone
+        case .kimicode: return "#5D7AA6"      // Lunar Cobalt
         case .windsurf: return "#428E85"      // Surf Mineral Teal
         case .workbuddy: return "#498596"     // Fjord Teal
         case .trae: return "#4C9468"          // Moss Jade
@@ -243,6 +248,7 @@ extension AgentID {
         case .claude: return "Claude 陶土橙"
         case .cursor: return "Cursor 棱镜紫"
         case .grokbot: return "Grok Bot 曜橙"
+        case .kimicode: return "Kimi Code 曜蓝"
         case .windsurf: return "Windsurf 浪潮青"
         case .workbuddy: return "腾讯云青蓝"
         case .trae: return "Trae 极光绿"
@@ -277,6 +283,7 @@ extension AgentID {
         case .claude: return URL(string: "https://claude.ai/settings/usage")
         case .cursor: return URL(string: "https://cursor.com/dashboard/spending")
         case .grokbot: return nil
+        case .kimicode: return nil
         case .windsurf: return URL(string: "https://windsurf.com/subscription/usage")
         case .workbuddy: return URL(string: "https://www.codebuddy.cn/profile/plan")
         case .trae: return URL(string: "https://www.trae.ai/account-setting")
@@ -313,6 +320,7 @@ extension AgentID {
         case .codex:       return "请在终端运行 `codex login` 完成登录，随后点击刷新"
         case .antigravity: return "请在终端运行 `agy` 或打开 Antigravity 完成登录"
         case .grokbot:     return "请打开 Grok Bot 桌面端登录 xAI 账号，随后点击刷新"
+        case .kimicode:    return "请打开 Kimi Code 桌面端或在终端运行 `kimi login` 完成登录，随后点击刷新"
         case .vscode:      return "请在终端运行 `gh auth login` 完成 GitHub 登录"
         default:           return nil
         }
@@ -324,6 +332,7 @@ extension AgentID {
         case .antigravity: return []
         case .claude: return ["claude.ai", "anthropic.com"]
         case .cursor, .grokbot: return ["cursor.com", "grok.com", "x.ai"]
+        case .kimicode: return []
         case .windsurf: return ["windsurf.com", "codeium.com"]
         case .workbuddy: return ["codebuddy.cn", "tencent.com", "workbuddy.cn"]
         case .trae: return ["trae.ai", "trae.cn"]

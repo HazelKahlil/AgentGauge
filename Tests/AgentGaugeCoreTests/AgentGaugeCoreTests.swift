@@ -613,12 +613,96 @@ final class AgentGaugeCoreTests: XCTestCase {
     // MARK: - 20. Provider Auth Capability Alignment
 
     func testProviderAuthCapabilitiesMatchActualDataSources() {
-        for cliOrDesktopOnly: AgentID in [.codex, .antigravity, .grokbot, .vscode] {
+        for cliOrDesktopOnly: AgentID in [.codex, .antigravity, .grokbot, .kimicode, .vscode] {
             XCTAssertFalse(cliOrDesktopOnly.usesWebKitSessionForQuota, "\(cliOrDesktopOnly.rawValue) must not show misleading WebKit login button")
             XCTAssertNotNil(cliOrDesktopOnly.localAuthGuidance)
         }
         for webSupported: AgentID in [.claude, .cursor, .gemini, .workbuddy] {
             XCTAssertTrue(webSupported.usesWebKitSessionForQuota)
         }
+    }
+
+    // MARK: - 21. Kimi Code Product Isolation & Usage Parsing
+
+    func testKimiCodeProductIsolationAndUsageParsing() throws {
+        // Strict product boundary: Kimi Code (Coding Agent) is separate from consumer Kimi chat
+        XCTAssertEqual(AgentID.kimicode.category, .codingAgent)
+        XCTAssertEqual(AgentID.kimi.category, .modelVendor)
+        XCTAssertTrue(AgentID.kimicode.matches(bundleIdentifier: "com.kimi.code.desktop"))
+        XCTAssertFalse(AgentID.kimicode.matches(bundleIdentifier: "com.moonshot.kimi"))
+        XCTAssertTrue(AgentID.kimi.matches(bundleIdentifier: "com.moonshot.kimi"))
+        XCTAssertFalse(AgentID.kimi.matches(bundleIdentifier: "com.kimi.code.desktop"))
+
+        let json = """
+        {
+          "usage": {
+            "limit": "100",
+            "remaining": "100",
+            "resetTime": "2026-12-08T04:21:23.178076Z"
+          },
+          "limits": [
+            {
+              "window": { "duration": 300, "timeUnit": "TIME_UNIT_MINUTE" },
+              "detail": {
+                "limit": "100",
+                "used": "18",
+                "remaining": "82",
+                "resetTime": "2026-12-01T06:21:23.178076Z"
+              }
+            }
+          ],
+          "usages": {
+            "limit_5h": { "used_ratio": 0.1768, "reset_time": "2026-12-01T06:21:22Z" },
+            "limit_7d": { "used_ratio": 0.0049, "reset_time": "2026-12-08T04:21:22Z" }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let snap = try XCTUnwrap(
+            KimiCodeProvider.parseUsageJSON(json, accountEmail: "tester", planTier: "Allegretto", isWorking: true)
+        )
+        XCTAssertEqual(snap.agentID, .kimicode)
+        XCTAssertEqual(snap.remainingPercent ?? -1, 82.32, accuracy: 0.01)
+        XCTAssertEqual(snap.primaryLabel, "5h 滚动额度")
+        XCTAssertEqual(snap.windows.count, 2)
+        XCTAssertEqual(snap.windows[0].label, "5h 滚动额度")
+        XCTAssertEqual(snap.windows[0].remainingPercent, 82.32, accuracy: 0.01)
+        XCTAssertEqual(snap.windows[1].label, "7d 周总额度")
+        XCTAssertEqual(snap.windows[1].remainingPercent, 99.51, accuracy: 0.01)
+        XCTAssertEqual(snap.planTier, "Allegretto")
+        XCTAssertEqual(snap.accountEmail, "tester")
+        XCTAssertTrue(snap.isWorking)
+
+        // Series-gate bottleneck law: when 7d weekly cap is lower than 5h rolling cap, 7d dominates
+        let weeklyBottleneckJSON = """
+        {
+          "usages": {
+            "limit_5h": { "used_ratio": 0.05, "reset_time": "2026-12-01T06:21:22Z" },
+            "limit_7d": { "used_ratio": 0.92, "reset_time": "2026-12-08T04:21:22Z" }
+          }
+        }
+        """.data(using: .utf8)!
+        let bottleneckSnap = try XCTUnwrap(KimiCodeProvider.parseUsageJSON(weeklyBottleneckJSON))
+        XCTAssertEqual(bottleneckSnap.remainingPercent ?? -1, 8.0, accuracy: 0.01)
+        XCTAssertEqual(bottleneckSnap.primaryLabel, "7d 周总额度")
+
+        // Fallback parsing when `usages` is omitted
+        let fallbackJSON = """
+        {
+          "usage": { "limit": "100", "used": "40", "resetTime": "2026-12-08T04:21:23Z" },
+          "limits": [
+            {
+              "window": { "duration": 300, "timeUnit": "TIME_UNIT_MINUTE" },
+              "detail": { "limit": "100", "remaining": "75", "resetTime": "2026-12-01T06:21:23Z" }
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let fallbackSnap = try XCTUnwrap(KimiCodeProvider.parseUsageJSON(fallbackJSON))
+        XCTAssertEqual(fallbackSnap.remainingPercent ?? -1, 60.0, accuracy: 0.01)
+        XCTAssertEqual(fallbackSnap.primaryLabel, "7d 周总额度")
+
+        // Unparsable / empty JSON returns nil (never fabricates 100%)
+        XCTAssertNil(KimiCodeProvider.parseUsageJSON("{}".data(using: .utf8)!))
     }
 }
