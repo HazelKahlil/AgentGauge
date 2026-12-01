@@ -14,6 +14,8 @@ public enum ProviderRegistry {
                 return CursorProvider()
             case .grokbot:
                 return GrokBotProvider()
+            case .kimicode:
+                return KimiCodeProvider()
             case .windsurf:
                 return WindsurfProvider()
             case .workbuddy:
@@ -50,6 +52,8 @@ public enum ProviderRegistry {
                 CursorProvider.invalidateCache()
             case .workbuddy:
                 WorkBuddyProvider.invalidateCache()
+            case .kimicode:
+                KimiCodeProvider.invalidateCache()
             default:
                 EcosystemCacheControl.invalidate(for: id)
                 GenericWebUsageProvider.invalidateCache(for: id)
@@ -61,6 +65,7 @@ public enum ProviderRegistry {
             ClaudeProvider.invalidateCache()
             CursorProvider.invalidateCache()
             WorkBuddyProvider.invalidateCache()
+            KimiCodeProvider.invalidateCache()
             EcosystemCacheControl.invalidate(for: nil)
             GenericWebUsageProvider.invalidateCache(for: nil)
         }

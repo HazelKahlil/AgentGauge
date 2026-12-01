@@ -313,7 +313,7 @@ public final class AgentGaugeStore: ObservableObject {
 
         // Only auto-discover authentic AI Coding Agent / Foundation Model Token-Plan apps installed on this Mac
         let autoDiscoverCandidates: [AgentID] = [
-            .antigravity, .cursor, .grokbot, .codex, .claude, .workbuddy,
+            .antigravity, .cursor, .grokbot, .codex, .claude, .kimicode, .workbuddy,
             .gemini, .grok, .deepseek, .windsurf, .trae, .kiro, .qoder,
             .zed, .vscode, .warp, .kimi, .chatglm, .qwen, .doubao, .minimax, .perplexity
         ]
@@ -739,7 +739,7 @@ public final class AgentGaugeStore: ObservableObject {
     }
 
     private static let nativeLocalAgents: Set<AgentID> = [
-        .codex, .antigravity, .cursor, .grokbot, .claude, .gemini,
+        .codex, .antigravity, .cursor, .grokbot, .claude, .kimicode, .gemini,
         .vscode, .windsurf, .deepseek, .kimi, .grok
     ]
 
