@@ -10,11 +10,11 @@
   const ASSET_V = "1.2.4";
   const ICON = (id) => `assets/icons/${id}.png?v=${ASSET_V}`;
 
-  /* ------------------------------------------------------------------ 29 authentic Coding-Plan & Foundation-Model vendors */
+  /* ------------------------------------------------------------------ 30 authentic Coding-Plan & Foundation-Model vendors */
   const APPS = [
     ["codex", "ChatGPT / Codex", "c", "#3E8C79"], ["antigravity", "Antigravity", "c", "#5479B2"], ["claude", "Claude", "c", "#AD6E54"],
     ["cursor", "Cursor", "c", "#7165AD"], ["grokbot", "Grok Bot", "c", "#B37452"], ["windsurf", "Windsurf", "c", "#428E85"],
-    ["workbuddy", "WorkBuddy", "c", "#498596"], ["trae", "Trae", "c", "#4C9468"], ["kiro", "Kiro", "c", "#7C62AD"],
+    ["workbuddy", "WorkBuddy", "c", "#498596"], ["kimicode", "Kimi Code", "c", "#4B749F"], ["trae", "Trae", "c", "#4C9468"], ["kiro", "Kiro", "c", "#7C62AD"],
     ["vscode", "VS Code (Copilot)", "c", "#4878A8"], ["qoder", "Qoder", "c", "#6368A8"], ["zed", "Zed", "c", "#4A6FA5"],
     ["warp", "Warp", "c", "#4A86A8"], ["devin", "Devin", "c", "#458C86"], ["intellij", "IntelliJ IDEA", "c", "#AD5F6E"],
     ["pycharm", "PyCharm", "c", "#4A9476"], ["webstorm", "WebStorm", "c", "#468996"],
@@ -1293,7 +1293,20 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v1.3.7", id: "v1-3-7", date: "2026-11-30", latest: true,
+      ver: "v1.4.0", id: "v1-4-0", date: "2026-12-01", latest: true,
+      title: ["Kimi Code support, compact Braun-tick list UI & native macOS 26 Liquid Glass controls", "新增 Kimi Code 独立适配、通栏博朗刻度列表与原生 macOS 26 液态玻璃控件"],
+      summary: ["Adds first-class Kimi Code quota monitoring (OAuth, Coding API key & Console sync) and refines Settings with an inset-grouped Braun-tick list and native macOS 26 Tahoe Liquid Glass switches and sliders.", "新增 Kimi Code 三通道真实额度监测（本地 OAuth、Coding API Key 与控制台同步），并将设置界面升级为柔圆通栏博朗刻度列表与原生 macOS 26 液态玻璃开关及滑块。"],
+      groups: [
+        ["added", [
+          ["First-class Kimi Code coding-agent provider supporting local OAuth with locked token refresh, Coding API keys, and Console sync, strictly isolated from Moonshot Open Platform balances.", "新增 Kimi Code 编程智能体独立支持，覆盖本地 OAuth（含跨进程锁续期）、Coding API Key 与控制台同步，与 Moonshot 开放平台余额严格隔离并执行 5h/周限额短板定律。"],
+        ]],
+        ["changed", [
+          ["Refined 436pt Settings window with inset-grouped rows, 10-cell Braun quota ticks, color-wheel swatches, Liquid Glass sliding segments, native macOS 26 switches/sliders, and a smooth Running Logs drawer.", "重构 436pt 紧凑设置窗口：采用通栏单列列表、10 格博朗刻度、色环微标、Liquid Glass 滑动分段器、苹果原生开关与滑块及丝滑运行日志抽屉。"],
+        ]],
+      ],
+    },
+    {
+      ver: "v1.3.7", id: "v1-3-7", date: "2026-11-30",
       title: ["Bundled Codex CLI, custom icons and Accessibility", "Codex 内置 CLI、自选图标与辅助功能授权"],
       summary: ["Codex-only desktop installs can report quota. Dock icons and hover monitoring follow your settings.", "仅安装桌面应用也能读取 Codex 额度。图标和悬停监测会随设置更新。"],
       groups: [["fixed", [

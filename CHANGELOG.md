@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.4.0] - 2026-12-01
+
+### Added / 新增
+
+- **First-Class Kimi Code Support (`AgentID.kimicode`)**: Added dedicated Kimi Code coding-agent quota monitoring across local OAuth (`credentials/kimi-code.json` with file-locked token refresh), `KIMI_CODE_API_KEY` / `/coding/v1/usages` API keys, and WebView Console sync (`kimi.com/code/console` `FEATURE_CODING`), strictly isolated from Moonshot Open Platform currency balances and enforcing `min(5h, 7d weekly)` bottleneck dominance.  
+  **新增 Kimi Code 编程智能体独立支持**：支持本地 OAuth（含跨进程文件锁自动续期）、`KIMI_CODE_API_KEY` 直连接口与网页控制台（`FEATURE_CODING`）三通道真实额度同步，与 Moonshot 开放平台余额严格隔离，并执行 `min(5h, 7d 周限额)` 短板定律。
+
+### Changed / 优化
+
+- **Refined Compact Single-Column Settings & Native macOS 26 Tahoe Liquid Glass Controls**: Upgraded Settings to a 436pt soft-rounded inset-grouped list with 10-cell Braun precision quota ticks, color-wheel water-tint swatches, Liquid Glass sliding segmented controls, native macOS 26 Tahoe switches & sliders, bottom app selector bar, and a zero-stall slide-up Running Logs drawer.  
+  **全新通栏清册设置界面与原生 macOS 26 Tahoe 液态玻璃控件**：设置窗口升级为 18pt 柔圆通栏单列列表 + 10 格博朗刻度条 + 色环换色微标 + 底置应用选择栏 + 融合运行日志抽屉，全面启用原生 macOS 26 Liquid Glass 胶囊开关、滑块与丝滑拖拽分段器。
+
+---
+
 ## [1.3.7] - 2026-11-30
 
 ### Fixed / 修复

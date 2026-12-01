@@ -21,6 +21,7 @@ enum WebSessionQuota {
         case .claude: return await ClaudeProvider().fetchWebQuota(isWorking: ClaudeProvider.checkIsWorking(), readPage: readPage)
         case .gemini: return await GeminiProvider().fetchConsumerQuota(isWorking: await CopilotProvider.isAppRunning(id), readPage: readPage)
         case .workbuddy: return await WorkBuddyProvider().fetchWebQuota(isWorking: WorkBuddyProvider.checkIsWorking(), readPage: readPage)
+        case .kimicode: return await KimiCodeProvider().fetchWebQuota(isWorking: await KimiCodeProvider.checkIsWorking(), readPage: readPage)
         default: return await GenericWebUsageProvider(agentID: id).fetchSnapshot(readPage: readPage, useCache: false)
         }
     }

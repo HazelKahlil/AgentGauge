@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · Codex 内置 CLI、自选图标与辅助功能授权}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 新增 Kimi Code 独立支持、通栏博朗刻度列表与原生液态玻璃控件}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,9 +170,9 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。",
-        "Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。",
-        "授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。"
+        "新增 Kimi Code 编程智能体独立适配（支持本地 OAuth 自动续期、Coding API Key 与控制台同步），与 Moonshot 开放平台余额严格隔离并执行 5h/周限额短板定律。",
+        "全新 436pt 柔圆通栏清册设置界面：恢复 10 格博朗刻度条，配备色环微标、底置应用选择栏与丝滑运行日志抽屉。",
+        "全面接入 macOS 26 Tahoe 原生 Liquid Glass 胶囊开关、滑块与丝滑滑动分段器。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",

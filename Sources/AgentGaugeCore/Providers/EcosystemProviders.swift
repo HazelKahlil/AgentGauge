@@ -522,7 +522,7 @@ public struct DeepSeekProvider: LocalQuotaSource {
     }
 }
 
-// MARK: - 4. Moonshot Kimi Provider (`api.moonshot.cn` Balance + Kimi Code Token Plan)
+// MARK: - 4. Moonshot Kimi Open Platform Provider (`api.moonshot.cn` Balance — Strictly Isolated from Kimi Code!)
 
 public struct KimiProvider: LocalQuotaSource {
     public let agentID: AgentID = .kimi
@@ -538,19 +538,49 @@ public struct KimiProvider: LocalQuotaSource {
         return nil
     }
 
-    private static func resolveMoonshotAPIKey() -> String? {
-        if let envKey = ProcessInfo.processInfo.environment["MOONSHOT_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !envKey.isEmpty {
+    static func resolveMoonshotAPIKey(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        configPaths: [String]? = nil
+    ) -> String? {
+        if let envKey = environment["MOONSHOT_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !envKey.isEmpty,
+           !envKey.hasPrefix("sk-kimi-") {
             return envKey
         }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        for path in ["\(home)/.kimi/config.json", "\(home)/.config/kimi/config.json"] {
-            if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                for k in ["apiKey", "api_key", "MOONSHOT_API_KEY"] {
-                    if let v = (json[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
-                        return v
-                    }
+        let paths = configPaths ?? [
+            "\(home)/.config/moonshot/config.json",
+            "\(home)/.config/kimi/config.json",
+            "\(home)/.kimi/config.json"
+        ]
+        for path in paths {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                continue
+            }
+            // Explicit MOONSHOT_API_KEY always belongs to Moonshot Open Platform
+            if let explicit = (json["MOONSHOT_API_KEY"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !explicit.isEmpty,
+               !explicit.hasPrefix("sk-kimi-") {
+                return explicit
+            }
+            // In shared `~/.kimi/config.json`, never borrow generic `api_key` unless `base_url` explicitly targets `api.moonshot.{cn,ai}`!
+            let isSharedKimiDir = path.hasSuffix("/.kimi/config.json")
+            let baseRaw = ((json["base_url"] as? String) ?? (json["baseUrl"] as? String))?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseHost = baseRaw.flatMap(URL.init(string:))?.host?.lowercased()
+            let isMoonshotHost = (baseHost == "api.moonshot.cn" || baseHost == "api.moonshot.ai")
+            if isSharedKimiDir && !isMoonshotHost {
+                continue
+            }
+            if baseHost != nil && !isMoonshotHost {
+                continue
+            }
+            for k in ["apiKey", "api_key"] {
+                if let v = (json[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !v.isEmpty,
+                   !v.hasPrefix("sk-kimi-") {
+                    return v
                 }
             }
         }

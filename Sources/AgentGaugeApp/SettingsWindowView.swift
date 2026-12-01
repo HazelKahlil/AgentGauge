@@ -54,20 +54,46 @@ enum AppIconCache {
     }
 }
 
-// MARK: - Zero-Lag Specular Glass Surfaces (Eliminates nested CABackdropLayer / WindowServer stalls!)
+// MARK: - Soft-Rounded Apple Native Glass Surfaces (18pt Continuous Pill-Round Cards + macOS 26 Liquid Glass)
+
+private struct SoftRoundedGlassSurfaceModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(
+                colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.46),
+                in: shape
+            )
+            .overlay(
+                shape.strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.68),
+                    lineWidth: 0.75
+                )
+            )
+            .overlay(
+                shape.strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06), lineWidth: 0.5)
+            )
+            .clipShape(shape)
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.24 : 0.055),
+                radius: 5,
+                x: 0,
+                y: 1.5
+            )
+    }
+}
 
 private extension View {
-    /// Lightweight layered specular glass card sitting over the window's behind-window VisualEffectBackdrop.
+    /// Soft-rounded 18pt continuous frosted surface sitting over the window's behind-window VisualEffectBackdrop.
     @ViewBuilder
-    func nativeGlassSurface(cornerRadius: CGFloat = 14) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        self
-            .background(Color.primary.opacity(0.055), in: shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75))
-            .clipShape(shape)
+    func nativeGlassSurface(cornerRadius: CGFloat = 18) -> some View {
+        self.modifier(SoftRoundedGlassSurfaceModifier(cornerRadius: cornerRadius))
     }
 
-    /// Crisp zero-blur-pass capsule pill for inline micro-buttons (0ms hit-test & click response).
+    /// Crisp zero-blur-pass capsule pill fallback for macOS 14–15 micro-buttons.
     @ViewBuilder
     func nativeGlassCapsuleButton(tint: Color? = nil) -> some View {
         self
@@ -114,9 +140,32 @@ private extension View {
             }
         }
     }
+    /// Interactive macOS 26 Liquid Glass capsule surface (falls back cleanly on macOS 14–15).
+    @ViewBuilder
+    func interactiveLiquidGlassCapsule() -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            self.nativeGlassCapsuleButton()
+        }
+    }
+
+    /// Interactive macOS 26 Liquid Glass circular surface for icon buttons (0.0pt asymmetric bezel drift).
+    @ViewBuilder
+    func interactiveLiquidGlassCircle() -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            self
+                .contentShape(Circle())
+                .background(Color.primary.opacity(0.065), in: Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.65))
+                .clipShape(Circle())
+        }
+    }
 }
 
-// MARK: - Zero-Overshoot Clear Native Capsule Pill Slider (0.0px Jitter, Pure Neutral Glass)
+// MARK: - 120Hz Liquid Glass Drag + Calm Hover-Pill Segment (Liquid Glass While Moving, Hover Pill At Rest)
 
 private struct SmoothCapsuleSegment<Value: Hashable>: View {
     struct Option {
@@ -124,76 +173,237 @@ private struct SmoothCapsuleSegment<Value: Hashable>: View {
         let value: Value
     }
 
+    private struct SegmentDragState: Equatable {
+        var progress: CGFloat? = nil
+        var originProgress: CGFloat? = nil
+        var cancelledVertically = false
+    }
+
     let options: [Option]
     @Binding var selection: Value
     let width: CGFloat
-    var height: CGFloat = 24
+    var height: CGFloat = 25
+    var accessibilityTitle: String = ""
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var dragState = SegmentDragState()
+    @State private var hoveredIndex: Int? = nil
+    @State private var isClickGliding = false
+    @State private var glideToken: UInt64 = 0
 
     var body: some View {
-        let count = max(1, options.count)
+        if options.isEmpty {
+            EmptyView()
+        } else {
+            segmentBody
+        }
+    }
+
+    private var segmentBody: some View {
+        let count = options.count
         let inset: CGFloat = 2.5
-        let innerW = width - inset * 2
+        let innerW = max(1, width - inset * 2)
         let itemW = innerW / CGFloat(count)
         let selectedIdx = options.firstIndex(where: { $0.value == selection }) ?? 0
+        let isTrackingDrag = (dragState.progress != nil && !dragState.cancelledVertically)
+        let isMovingGlass = isTrackingDrag || isClickGliding
+        let activeProgress = isTrackingDrag ? (dragState.progress ?? CGFloat(selectedIdx)) : CGFloat(selectedIdx)
+        let highlightedIdx = Int(round(max(0, min(CGFloat(count - 1), activeProgress))))
 
-        ZStack(alignment: .leading) {
+        return ZStack(alignment: .leading) {
             Capsule()
-                .fill(Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.07))
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055))
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.65)
+                        .strokeBorder(Color.primary.opacity(0.085), lineWidth: 0.6)
                 )
 
-            Capsule()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.95))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(
-                            colorScheme == .dark ? Color.white.opacity(0.24) : Color.black.opacity(0.06),
-                            lineWidth: 0.65
-                        )
-                )
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.09), radius: 1.8, x: 0, y: 0.8)
+            if !isMovingGlass, let hoveredIndex, hoveredIndex != selectedIdx, options.indices.contains(hoveredIndex) {
+                Capsule()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.055 : 0.04))
+                    .frame(width: itemW, height: height - inset * 2)
+                    .offset(x: inset + CGFloat(hoveredIndex) * itemW)
+            }
+
+            segmentThumb(isMoving: isMovingGlass)
                 .frame(width: itemW, height: height - inset * 2)
-                .offset(x: inset + CGFloat(selectedIdx) * itemW)
-                .animation(.spring(response: 0.21, dampingFraction: 0.98), value: selectedIdx)
+                .scaleEffect(
+                    x: (isMovingGlass && !reduceMotion) ? 1.025 : 1.0,
+                    y: (isMovingGlass && !reduceMotion) ? 1.07 : 1.0
+                )
+                .offset(x: inset + activeProgress * itemW)
+                .animation(
+                    (isTrackingDrag || reduceMotion) ? nil : .snappy(duration: 0.20, extraBounce: 0),
+                    value: activeProgress
+                )
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: isMovingGlass)
 
             HStack(spacing: 0) {
                 ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in
-                    let isSelected = (idx == selectedIdx)
-                    Button {
-                        if selection != opt.value {
-                            selection = opt.value
-                        }
-                    } label: {
+                    let isSelected = (idx == highlightedIdx)
+                    ZStack {
                         Text(opt.title)
-                            .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                            .font(.system(size: 11, weight: .semibold))
+                            .opacity(isSelected ? 1 : 0)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(1)
-                            .frame(width: itemW, height: height)
-                            .contentShape(Rectangle())
+                        Text(opt.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .opacity(isSelected ? 0 : 1)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+                    .frame(width: itemW, height: height)
                 }
             }
             .padding(.horizontal, inset)
+            .allowsHitTesting(false)
         }
         .frame(width: width, height: height)
+        .contentShape(Capsule())
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let pt):
+                let idx = Int(floor((pt.x - inset) / itemW))
+                hoveredIndex = options.indices.contains(idx) ? idx : nil
+            case .ended:
+                hoveredIndex = nil
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($dragState) { value, state, _ in
+                    if abs(value.location.y - height * 0.5) > 34 {
+                        state.cancelledVertically = true
+                        state.progress = nil
+                        return
+                    }
+                    state.cancelledVertically = false
+                    let dx = value.translation.width
+                    guard abs(dx) > 1.5 || state.progress != nil else { return }
+                    if state.originProgress == nil {
+                        let startIdx = Int(floor((value.startLocation.x - inset) / itemW))
+                        if startIdx == selectedIdx {
+                            state.originProgress = CGFloat(selectedIdx)
+                        } else {
+                            let direct = (value.location.x - inset) / itemW - 0.5
+                            state.originProgress = max(0, min(CGFloat(count - 1), direct)) - (dx / itemW)
+                        }
+                    }
+                    let origin = state.originProgress ?? CGFloat(selectedIdx)
+                    state.progress = max(0, min(CGFloat(count - 1), origin + dx / itemW))
+                }
+                .onEnded { value in
+                    guard abs(value.location.y - height * 0.5) <= 34 else { return }
+                    let wasDragging = abs(value.translation.width) > 3
+                    let targetIdx: Int
+                    if !wasDragging {
+                        let tapped = Int(floor((value.location.x - inset) / itemW))
+                        targetIdx = max(0, min(count - 1, tapped))
+                    } else {
+                        let startIdx = Int(floor((value.startLocation.x - inset) / itemW))
+                        let origin: CGFloat
+                        if startIdx == selectedIdx {
+                            origin = CGFloat(selectedIdx)
+                        } else {
+                            let direct = (value.location.x - inset) / itemW - 0.5
+                            origin = max(0, min(CGFloat(count - 1), direct))
+                        }
+                        let velocityAssist = (value.predictedEndTranslation.width - value.translation.width) * 0.16
+                        let projected = (startIdx == selectedIdx)
+                            ? (origin + (value.translation.width + velocityAssist) / itemW)
+                            : (origin + velocityAssist / itemW)
+                        targetIdx = Int(round(max(0, min(CGFloat(count - 1), projected))))
+                    }
+                    guard options.indices.contains(targetIdx), selection != options[targetIdx].value else { return }
+                    commitSelectionWithGlassGlide(to: options[targetIdx].value)
+                }
+        )
+        .focusable()
+        .focusEffectDisabled()
+        .onMoveCommand { direction in
+            let nextIdx: Int
+            switch direction {
+            case .left: nextIdx = max(0, selectedIdx - 1)
+            case .right: nextIdx = min(count - 1, selectedIdx + 1)
+            default: return
+            }
+            if selection != options[nextIdx].value {
+                commitSelectionWithGlassGlide(to: options[nextIdx].value)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityValue(options[selectedIdx].title)
+        .accessibilityAdjustableAction { direction in
+            let nextIdx: Int
+            switch direction {
+            case .increment: nextIdx = min(count - 1, selectedIdx + 1)
+            case .decrement: nextIdx = max(0, selectedIdx - 1)
+            @unknown default: return
+            }
+            if selection != options[nextIdx].value {
+                commitSelectionWithGlassGlide(to: options[nextIdx].value)
+            }
+        }
+    }
+
+    private func commitSelectionWithGlassGlide(to newValue: Value) {
+        if reduceMotion {
+            selection = newValue
+            return
+        }
+        glideToken &+= 1
+        let tok = glideToken
+        isClickGliding = true
+        withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
+            selection = newValue
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.21) {
+            if glideToken == tok {
+                isClickGliding = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func segmentThumb(isMoving: Bool) -> some View {
+        if isMoving {
+            if #available(macOS 26.0, *) {
+                Capsule()
+                    .fill(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.30))
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.12), radius: 3.5, x: 0, y: 1.2)
+            } else {
+                Capsule()
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.24) : Color.white.opacity(0.95))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.55), lineWidth: 0.8))
+                    .shadow(color: Color.black.opacity(0.14), radius: 3, x: 0, y: 1)
+            }
+        } else {
+            Capsule()
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.145 : 0.088))
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            colorScheme == .dark ? Color.white.opacity(0.14) : Color.primary.opacity(0.095),
+                            lineWidth: 0.6
+                        )
+                )
+        }
     }
 }
 
-// MARK: - Deterministic Window Metrics (Exact 14pt Left = 14pt Right = 14pt Bottom Concentric Geometry)
+// MARK: - Deterministic Window Metrics (436pt Compact Target + 18pt Soft-Rounded Geometry)
 
 enum SettingsWindowMetrics {
     static let width: CGFloat = 436
     static let outerMargin: CGFloat = 14
-    static let concentricCornerRadius: CGFloat = 13
+    static let concentricCornerRadius: CGFloat = 18
     static let headerActionsWidth: CGFloat = 108
     static let preferenceControlWidth: CGFloat = 186
-    static let baseHeight: CGFloat = 528
+    static let baseHeight: CGFloat = 556
     static let permissionExtraHeight: CGFloat = 45
 
     static func height(accessibilityTrusted: Bool) -> CGFloat {
@@ -209,26 +419,16 @@ struct SettingsWindowView: View {
     @ObservedObject var store = AgentGaugeStore.shared
     @ObservedObject var updater = UpdateManager.shared
     @State private var isLogsExpanded = false
-    @AppStorage("AgentGauge.didOpenWaterColorPicker") private var didOpenWaterColorPicker = false
+    @AppStorage("AgentGauge.didUseColorWheel.v2") private var didUseColorWheel = false
     @State private var showCatalog = false
     @State private var showBadgeStudio = false
     @State private var showUpdatePopover = false
+    @State private var isSelectBarHovered = false
+    @State private var isBadgeTriggerHovered = false
     var onHeightChange: ((CGFloat) -> Void)?
 
     private var currentHeight: CGFloat {
         SettingsWindowMetrics.height(accessibilityTrusted: store.accessibilityTrusted)
-    }
-
-    private var cardRows: [[AgentID]] {
-        let list = store.pinnedAgents
-        var rows: [[AgentID]] = []
-        var idx = 0
-        while idx < list.count {
-            let end = min(idx + 2, list.count)
-            rows.append(Array(list[idx..<end]))
-            idx += 2
-        }
-        return rows
     }
 
     var body: some View {
@@ -239,19 +439,19 @@ struct SettingsWindowView: View {
             VisualEffectBackdrop(material: .underWindowBackground, blendingMode: .behindWindow)
                 .frame(width: SettingsWindowMetrics.width, height: currentHeight)
 
-            VStack(spacing: 8.5) {
+            VStack(spacing: 8) {
                 titlebarHeader
 
                 if !store.accessibilityTrusted {
                     permissionCallout
                 }
 
-                // Compact section bar with one-click 32-agent catalog manager
+                // Quiet section bar with reliable first-use color wheel hint
                 HStack(spacing: 6) {
                     Image(systemName: "square.grid.2x2")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .frame(width: 25)
+                        .frame(width: 20)
                         .accessibilityHidden(true)
                     Text("监控应用")
                         .font(.system(size: 11, weight: .semibold))
@@ -264,94 +464,122 @@ struct SettingsWindowView: View {
                         .padding(.vertical, 1)
                         .background(Color.primary.opacity(0.065), in: Capsule())
 
-                    if !didOpenWaterColorPicker && store.customWaterColors.isEmpty && !store.pinnedAgents.isEmpty {
-                        Text("点彩色圆点可换色")
+                    if !didUseColorWheel && store.customWaterColors.isEmpty && !store.pinnedAgents.isEmpty {
+                        Text("点右侧色环可换水色")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 2)
+                }
+                .frame(height: 19)
 
+                // Single-column inset-grouped list (通栏清册 · 35pt 紧凑高密) + 居中底置选择栏
+                VStack(spacing: 6) {
+                    if store.pinnedAgents.isEmpty {
+                        VStack(spacing: 6) {
+                            Text("尚未选择监控应用")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Button("从 \(AgentID.allCases.count) 款应用中选择") {
+                                showCatalog = true
+                            }
+                            .controlSize(.small)
+                            .appleNativeGlassButton()
+                        }
+                        .frame(width: 408, height: 175)
+                        .nativeGlassSurface(cornerRadius: SettingsWindowMetrics.concentricCornerRadius)
+                    } else {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(store.pinnedAgents.enumerated()), id: \.element) { idx, id in
+                                    agentRow(id)
+                                    if idx < store.pinnedAgents.count - 1 {
+                                        Divider()
+                                            .padding(.leading, 34)
+                                            .padding(.trailing, 10)
+                                            .opacity(0.45)
+                                    }
+                                }
+                            }
+                            .frame(width: 408)
+                        }
+                        .frame(width: 408)
+                        .frame(maxHeight: 196)
+                        .fixedSize(horizontal: false, vertical: store.pinnedAgents.count <= 5)
+                        .nativeGlassSurface(cornerRadius: SettingsWindowMetrics.concentricCornerRadius)
+                    }
+
+                    // Centered Bottom Manage / Select Apps Bar (底置选择栏 · 水平垂直双居中)
                     Button {
                         showCatalog = true
                     } label: {
-                        Text("选择应用")
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(width: SettingsWindowMetrics.headerActionsWidth, height: 22)
-                            .nativeGlassCapsuleButton()
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(isSelectBarHovered ? Color.accentColor : Color.secondary)
+                            Text("选择与管理监控应用（已启用 \(store.enabledAgents.count) / \(AgentID.allCases.count)）")
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .lineLimit(1)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .foregroundStyle(isSelectBarHovered ? Color.primary : Color.secondary)
+                        .frame(width: 408, height: 28, alignment: .center)
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(
+                            Color.primary.opacity(isSelectBarHovered ? 0.065 : 0.035),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(
+                                    Color.primary.opacity(isSelectBarHovered ? 0.22 : 0.14),
+                                    style: StrokeStyle(lineWidth: 0.75, dash: [4, 3])
+                                )
+                        )
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
+                    .onHover { isSelectBarHovered = $0 }
                     .help("从 \(AgentID.allCases.count) 款主流 AI / Coding Agent 中自由勾选需要 Dock 液态玻璃效果的应用")
                 }
-                .frame(height: 22)
+                .frame(width: 408)
+                .frame(maxHeight: .infinity, alignment: .top)
 
-                // Compact 2-column Bento grid: locked 200pt column width + hidden scroller gutter = zero horizontal shift!
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 6.5) {
-                        if cardRows.isEmpty {
-                            VStack(spacing: 6) {
-                                Text("尚未选择监控应用")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                Button("从 \(AgentID.allCases.count) 款应用中选择") {
-                                    showCatalog = true
-                                }
-                                .controlSize(.small)
-                                .appleNativeGlassButton()
-                            }
-                            .frame(width: 408, height: 180)
-                        } else {
-                            ForEach(Array(cardRows.enumerated()), id: \.offset) { _, row in
-                                HStack(spacing: 8) {
-                                    ForEach(row) { id in
-                                        agentCard(id)
-                                            .frame(width: 200)
-                                    }
-                                    if row.count == 1 {
-                                        Color.clear.frame(width: 200, height: 52)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .frame(width: 408)
-                }
-                .frame(width: 408, height: 228)
-
-                preferencesPanel
-
-                Spacer(minLength: 0)
-
-                LogsTriggerBar(isExpanded: $isLogsExpanded)
+                preferencesPanelWithFusedLogs
             }
             .padding(.horizontal, margin)
-            .padding(.top, 36)
+            .padding(.top, 31)
             .padding(.bottom, margin)
             .frame(width: SettingsWindowMetrics.width, height: currentHeight, alignment: .top)
+            .disabled(isLogsExpanded)
+            .accessibilityHidden(isLogsExpanded)
 
-            // 120Hz Pure GPU Slide-Up Console Drawer: exact 14pt Left = 14pt Right = 14pt Bottom + concentric R-corners!
-            if isLogsExpanded {
-                Color.black.opacity(0.12)
-                    .padding(.top, 68)
-                    .frame(width: SettingsWindowMetrics.width, height: currentHeight)
-                    .transition(.opacity)
-                    .onTapGesture {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.92)) {
-                            isLogsExpanded = false
-                        }
+            // Permanent Scrim + 120Hz Pure GPU Slide-Up Console Drawer (Complete shadow & focus isolation when collapsed!)
+            Color.black.opacity(isLogsExpanded ? 0.14 : 0.0)
+                .padding(.top, 68)
+                .frame(width: SettingsWindowMetrics.width, height: currentHeight)
+                .allowsHitTesting(isLogsExpanded)
+                .accessibilityHidden(true)
+                .onTapGesture {
+                    withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
+                        isLogsExpanded = false
                     }
-            }
+                }
+                .animation(.easeOut(duration: 0.22), value: isLogsExpanded)
 
             ZStack(alignment: .bottom) {
                 Color.clear
                 LogsSlideUpDrawer(isExpanded: $isLogsExpanded)
-                    .compositingGroup()
                     .padding(.horizontal, margin)
                     .padding(.bottom, margin)
-                    .offset(y: isLogsExpanded ? 0 : 370)
+                    .offset(y: isLogsExpanded ? 0 : 380)
                     .opacity(isLogsExpanded ? 1.0 : 0.0)
                     .allowsHitTesting(isLogsExpanded)
+                    .disabled(!isLogsExpanded)
+                    .accessibilityHidden(!isLogsExpanded)
             }
             .frame(width: SettingsWindowMetrics.width, height: currentHeight, alignment: .bottom)
             .clipped()
@@ -378,9 +606,9 @@ struct SettingsWindowView: View {
         }
     }
 
-    private func agentCard(_ agentID: AgentID) -> some View {
+    private func agentRow(_ agentID: AgentID) -> some View {
         let wc = store.waterColor(for: agentID)
-        return AgentBentoCard(
+        return AgentListRow(
             agentID: agentID,
             isEnabled: store.enabledAgents.contains(agentID),
             snapshot: store.snapshots[agentID],
@@ -399,137 +627,107 @@ struct SettingsWindowView: View {
             onLogin: {
                 store.openWebLogin(for: agentID)
             },
-            onOpenColor: { didOpenWaterColorPicker = true },
+            onOpenColor: {
+                if !didUseColorWheel {
+                    DispatchQueue.main.async {
+                        didUseColorWheel = true
+                    }
+                }
+            },
             onColorChange: { hex in
+                didUseColorWheel = true
                 store.setCustomWaterColor(hex, for: agentID)
             }
         )
         .equatable()
     }
 
-    // MARK: - Header (Left-aligned with cards below + Sleek Live Status Pill & Refresh)
+    // MARK: - Header ('AgentGauge · v1.4.0' Static Centered After Title + Right '运行中' & Centered Refresh)
 
     private var titlebarHeader: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
+        HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .center, spacing: 5.5) {
                 Image(nsImage: Bundle.main.image(forResource: "AppIcon") ?? NSApp.applicationIconImage ?? NSImage())
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 25, height: 25)
+                    .frame(width: 26, height: 26)
 
                 Text("AgentGauge")
                     .font(.system(size: 14.5, weight: .semibold, design: .rounded))
 
-                versionAndUpdatePill
+                Text("·")
+                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+
+                Button {
+                    showUpdatePopover.toggle()
+                    if case .idle = updater.state {
+                        Task { await updater.checkForUpdates(userInitiated: true) }
+                    }
+                } label: {
+                    Text("v\(updater.currentVersion)")
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(updater.state.hasUnreadUpdate ? Color.accentColor : Color.secondary)
+                        .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("当前版本 v\(updater.currentVersion)（点击查看更新状态）")
+                .popover(isPresented: $showUpdatePopover, arrowEdge: .bottom) {
+                    UpdateInspectorPopover(updater: updater)
+                }
             }
 
             Spacer()
 
-            HStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
                 Button {
                     store.isMasterEnabled.toggle()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(alignment: .center, spacing: 5) {
                         Circle()
                             .fill(statusDotColor)
                             .frame(width: 6.5, height: 6.5)
 
                         Text(statusLabelText)
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(store.isMasterEnabled ? Color.primary : Color.secondary)
                     }
-                    .frame(width: SettingsWindowMetrics.headerActionsWidth - 36, height: 22)
-                    .nativeGlassCapsuleButton()
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .interactiveLiquidGlassCapsule()
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help(statusHelpText)
 
+                // 24x24 circular Liquid Glass refresh button aligned dead-center with '运行中'
                 Button {
                     Task { await store.refreshAll(forceWebProbe: true) }
                 } label: {
                     ZStack {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.primary)
                             .opacity(store.isRefreshing ? 0 : 1)
                         if store.isRefreshing {
                             ProgressView()
                                 .controlSize(.mini)
+                                .scaleEffect(0.72)
                         }
                     }
-                    .frame(width: 30, height: 22)
-                    .nativeGlassCapsuleButton()
+                    .frame(width: 24, height: 24, alignment: .center)
+                    .interactiveLiquidGlassCircle()
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .disabled(store.isRefreshing)
+                .accessibilityLabel("立即刷新全部额度")
                 .help("立即刷新全部额度")
             }
         }
-        .frame(height: 26)
-    }
-
-    @ViewBuilder
-    private var versionAndUpdatePill: some View {
-        Button {
-            showUpdatePopover.toggle()
-            if case .idle = updater.state {
-                Task { await updater.checkForUpdates(userInitiated: true) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                switch updater.state {
-                case .available(let m):
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 5, height: 5)
-                    Text("有更新 v\(m.version)")
-                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
-                        .foregroundStyle(Color.accentColor)
-
-                case .downloading(_, let p):
-                    Text("下载中 \(Int(round(p * 100)))%")
-                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Color.accentColor)
-
-                case .installing:
-                    Text("重启更新中…")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-
-                case .checking:
-                    Text("检查更新…")
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-
-                case .upToDate:
-                    Text("v\(updater.currentVersion) · 最新")
-                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-
-                default:
-                    Text("v\(updater.currentVersion)")
-                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2)
-            .background(
-                updater.state.hasUnreadUpdate ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
-                in: Capsule()
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(updater.state.hasUnreadUpdate ? Color.accentColor.opacity(0.35) : Color.clear, lineWidth: 0.7)
-            )
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .help("点击检查远程推送更新与版本状态")
-        .popover(isPresented: $showUpdatePopover, arrowEdge: .bottom) {
-            UpdateInspectorPopover(updater: updater)
-        }
+        .frame(height: 28)
     }
 
     private var statusDotColor: Color {
@@ -587,19 +785,24 @@ struct SettingsWindowView: View {
         .nativeGlassSurface(cornerRadius: 12)
     }
 
-    // MARK: - Native Preferences Panel (True macOS 26 Native Liquid Glass Controls)
+    // MARK: - Native Preferences Panel + Fused Logs Footer (悬停详情 -> 水波动态 -> 图标余量 -> 开机自启 -> 百分号 % -> 运行日志)
 
-    private var preferencesPanel: some View {
+    private var preferencesPanelWithFusedLogs: some View {
         let animBinding = Binding<Bool>(
             get: { store.animationIntensity != .reduced },
             set: { store.animationIntensity = $0 ? .always : .reduced }
         )
+        let launchBinding = Binding<Bool>(
+            get: { store.launchAtLogin },
+            set: { store.toggleLaunchAtLogin($0) }
+        )
 
         return VStack(spacing: 0) {
-            HStack {
+            // 1. 悬停详情
+            HStack(alignment: .center) {
                 Text("悬停详情")
                     .font(.system(size: 12))
-                    .help("控制鼠标移到 Dock 图标上时，图标上方是否显示详细额度小框（支持多模型、仅主额度或直接关闭）")
+                    .help("控制鼠标移到 Dock 图标上时，图标上方是否显示详细额度小框（支持点击与丝滑拖拽切换）")
                 Spacer()
                 SmoothCapsuleSegment(
                     options: [
@@ -609,7 +812,8 @@ struct SettingsWindowView: View {
                     ],
                     selection: $store.tooltipDetailMode,
                     width: SettingsWindowMetrics.preferenceControlWidth,
-                    height: 24
+                    height: 24,
+                    accessibilityTitle: "悬停详情"
                 )
             }
             .padding(.horizontal, 12)
@@ -617,57 +821,11 @@ struct SettingsWindowView: View {
 
             Divider().padding(.leading, 12).opacity(0.42)
 
-            HStack(spacing: 8) {
-                Text("图标余量")
-                    .font(.system(size: 12))
-                    .help("开关 Dock 图标内部的余量展示，点击右侧胶囊可自由切换 11 种水波、光学仪表与微岛样式")
-                Spacer()
-
-                HStack(spacing: 6) {
-                    let style = store.badgeStyle
-                    let summary = "\(style.shortTitle) · \(store.numberColorMode.title) · \(Int(round(store.badgeScale * 100)))%"
-                    Button {
-                        showBadgeStudio = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(style == .braunAnalogNeedle ? "圆弧指针" : style.shortTitle)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                        }
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(store.showDockBadge ? .primary : .secondary)
-                        .fixedSize()
-                        .padding(.horizontal, 8)
-                        .frame(height: 20)
-                        .nativeGlassCapsuleButton()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("调整图标余量，" + summary)
-                    .help("调整图标余量：" + summary)
-
-                    Spacer(minLength: 0)
-
-                    Toggle("显示图标余量", isOn: $store.showDockBadge)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .labelsHidden()
-                        .fixedSize()
-                        .help("开启或关闭 Dock 图标内的余量展示")
-                }
-                .frame(width: SettingsWindowMetrics.preferenceControlWidth)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 33)
-
-            Divider().padding(.leading, 12).opacity(0.42)
-
-            HStack {
+            // 2. 水波动态
+            HStack(alignment: .center) {
                 Text("水波动态")
                     .font(.system(size: 12))
-                    .help("控制悬停时的波浪起伏与微泡涌动，可随时切为静止")
+                    .help("控制悬停时的波浪起伏与微泡涌动，支持点击与丝滑拖拽切换")
                 Spacer()
                 SmoothCapsuleSegment(
                     options: [
@@ -675,72 +833,140 @@ struct SettingsWindowView: View {
                         .init(title: "静止", value: false)
                     ],
                     selection: animBinding,
-                    width: 124,
-                    height: 24
+                    width: 126,
+                    height: 24,
+                    accessibilityTitle: "水波动态"
                 )
             }
             .padding(.horizontal, 12)
             .frame(height: 33)
 
-            Divider().padding(.leading, 12).opacity(0.45)
+            Divider().padding(.leading, 12).opacity(0.42)
 
-            HStack(spacing: 14) {
-                HStack {
-                    Text("显示 %")
-                        .font(.system(size: 12))
-                        .help("开启后数字右侧附带紧凑百分号 %，也可随时关闭只显示纯数字")
-                    Spacer()
-                    Toggle("", isOn: $store.showPercentageSign)
+            // 3. 图标余量 (Left-aligned to '多模型' at 186pt width, compact '样式 | ⚙ 设置' + Apple Native Switch)
+            HStack(alignment: .center, spacing: 8) {
+                Text("图标余量")
+                    .font(.system(size: 12))
+                    .fixedSize()
+                    .help("开关 Dock 图标内部的余量展示，点击右侧胶囊可调整 11 种样式、色调反转与缩放大小")
+
+                Spacer(minLength: 6)
+
+                HStack(alignment: .center, spacing: 6) {
+                    let style = store.badgeStyle
+                    Button {
+                        showBadgeStudio = true
+                    } label: {
+                        HStack(alignment: .center, spacing: 5) {
+                            HStack(alignment: .center, spacing: 3.5) {
+                                Image(systemName: style.symbolName)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(store.showDockBadge ? Color.accentColor : Color.secondary)
+                                Text(style.shortTitle)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(store.showDockBadge ? Color.primary : Color.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .center)
+
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.18))
+                                .frame(width: 1, height: 9.5)
+
+                            HStack(alignment: .center, spacing: 2.5) {
+                                Image(systemName: "gearshape.fill")
+                                    .font(.system(size: 9, weight: .medium))
+                                Text("设置")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(isBadgeTriggerHovered ? Color.primary : Color.secondary)
+                            .fixedSize()
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 23)
+                        .contentShape(Capsule())
+                        .interactiveLiquidGlassCapsule()
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .onHover { isBadgeTriggerHovered = $0 }
+                    .accessibilityLabel("图标余量样式：\(style.shortTitle)，点击打开设置")
+                    .help("点击打开图标余量工作台（11 种样式 · 智能反转 · 缩放比例）")
+
+                    Toggle("显示图标余量", isOn: $store.showDockBadge)
                         .toggleStyle(.switch)
                         .controlSize(.small)
                         .labelsHidden()
+                        .fixedSize()
                         .focusEffectDisabled()
+                        .help("开启或关闭 Dock 图标内的余量展示")
                 }
-                .frame(maxWidth: .infinity)
+                .frame(width: SettingsWindowMetrics.preferenceControlWidth, alignment: .trailing)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 33)
 
-                Divider()
-                    .frame(height: 16)
-                    .opacity(0.45)
+            Divider().padding(.leading, 12).opacity(0.42)
 
-                HStack {
-                    Text("开机自启")
-                        .font(.system(size: 12))
-                        .help("登录 macOS 时自动在菜单栏静默启动 AgentGauge")
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { store.launchAtLogin },
-                        set: { store.toggleLaunchAtLogin($0) }
-                    ))
+            // 4. 开机自启 (Moved up above 百分号 %)
+            HStack(alignment: .center) {
+                Text("开机自启")
+                    .font(.system(size: 12))
+                    .help("登录 macOS 时自动在菜单栏静默启动 AgentGauge")
+                Spacer()
+                Toggle("开机自启", isOn: launchBinding)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()
+                    .fixedSize()
                     .focusEffectDisabled()
-                }
-                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 12)
-            .frame(height: 32)
+            .frame(height: 33)
+
+            Divider().padding(.leading, 12).opacity(0.42)
+
+            // 5. 百分号 % (Last preference row, without leading '显示')
+            HStack(alignment: .center) {
+                Text("百分号 %")
+                    .font(.system(size: 12))
+                    .help("开启后数字右侧附带紧凑百分号 %，也可随时关闭只显示纯数字")
+                Spacer()
+                Toggle("百分号", isOn: $store.showPercentageSign)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+                    .fixedSize()
+                    .focusEffectDisabled()
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 33)
+
+            Divider().opacity(0.48)
+
+            // 6. Fused Running Logs Footer (融合底座 · 收起态无 hover 杂色)
+            FusedLogsFooterRow(isExpanded: $isLogsExpanded)
         }
         .nativeGlassSurface(cornerRadius: SettingsWindowMetrics.concentricCornerRadius)
     }
 }
 
-// MARK: - Zero-Resize 120Hz Slide-Up Logs Drawer (Exact 14pt Left = Right = Bottom + Concentric R-Corners)
+// MARK: - Fused Logs Footer Row (No Collapsed Hover) & 120Hz Silky Slide-Up Logs Drawer
 
-private struct LogsTriggerBar: View {
+private struct FusedLogsFooterRow: View {
     @ObservedObject var logger = AppLogger.shared
     @Binding var isExpanded: Bool
-    @State private var isHovered = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: SettingsWindowMetrics.concentricCornerRadius, style: .continuous)
-
         Button {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.90)) {
+            withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
                 isExpanded = true
             }
         } label: {
-            HStack(spacing: 6.5) {
+            HStack(alignment: .center, spacing: 6.5) {
                 Image(systemName: "terminal.fill")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -775,17 +1001,11 @@ private struct LogsTriggerBar: View {
                 .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
-            .frame(width: 408, height: 34, alignment: .leading)
+            .frame(width: 408, height: 32, alignment: .leading)
             .contentShape(Rectangle())
-            .background(Color.primary.opacity(isHovered ? 0.08 : 0.055), in: shape)
-            .overlay(
-                shape
-                    .strokeBorder(Color.primary.opacity(isHovered ? 0.15 : 0.10), lineWidth: 0.75)
-            )
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
-        .onHover { isHovered = $0 }
         .help("点击从底部丝滑展开实时运行日志抽屉")
     }
 }
@@ -794,20 +1014,24 @@ private struct LogsSlideUpDrawer: View {
     @ObservedObject var logger = AppLogger.shared
     @Binding var isExpanded: Bool
     @State private var copied = false
+    @State private var hoveredHeaderBtn: String? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let recent = isExpanded ? Array(logger.entries.suffix(80).reversed()) : []
+        let recent = logger.entries.suffix(60).reversed()
         let drawerShape = RoundedRectangle(cornerRadius: SettingsWindowMetrics.concentricCornerRadius, style: .continuous)
+        let surfaceFill = colorScheme == .dark
+            ? Color(red: 0.14, green: 0.15, blue: 0.17).opacity(0.97)
+            : Color(red: 0.968, green: 0.974, blue: 0.985).opacity(0.98)
 
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(alignment: .center, spacing: 7) {
                 Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.92)) {
+                    withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
                         isExpanded = false
                     }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .center, spacing: 6) {
                         Image(systemName: "terminal.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
@@ -825,13 +1049,19 @@ private struct LogsSlideUpDrawer: View {
 
                         Spacer(minLength: 4)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    .frame(height: 26)
+                    .background(
+                        (isExpanded && hoveredHeaderBtn == "title") ? Color.primary.opacity(0.055) : Color.clear,
+                        in: Capsule()
+                    )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
+                .onHover { h in if isExpanded { hoveredHeaderBtn = h ? "title" : (hoveredHeaderBtn == "title" ? nil : hoveredHeaderBtn) } }
 
-                HStack(spacing: 6) {
+                HStack(alignment: .center, spacing: 6) {
                     Button {
                         let text = logger.entries.map {
                             "\($0.timeString) [\($0.category)] \($0.message)"
@@ -849,11 +1079,14 @@ private struct LogsSlideUpDrawer: View {
                         }
                         .padding(.horizontal, 8.5)
                         .frame(height: 22)
-                        .nativeGlassCapsuleButton()
+                        .nativeGlassCapsuleButton(
+                            tint: (isExpanded && hoveredHeaderBtn == "copy") ? Color.primary.opacity(0.12) : nil
+                        )
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .disabled(logger.entries.isEmpty)
+                    .onHover { h in if isExpanded { hoveredHeaderBtn = h ? "copy" : (hoveredHeaderBtn == "copy" ? nil : hoveredHeaderBtn) } }
 
                     Button {
                         logger.clear()
@@ -866,14 +1099,17 @@ private struct LogsSlideUpDrawer: View {
                         }
                         .padding(.horizontal, 8.5)
                         .frame(height: 22)
-                        .nativeGlassCapsuleButton()
+                        .nativeGlassCapsuleButton(
+                            tint: (isExpanded && hoveredHeaderBtn == "clear") ? Color.primary.opacity(0.12) : nil
+                        )
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .disabled(logger.entries.isEmpty)
+                    .onHover { h in if isExpanded { hoveredHeaderBtn = h ? "clear" : (hoveredHeaderBtn == "clear" ? nil : hoveredHeaderBtn) } }
 
                     Button {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.92)) {
+                        withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
                             isExpanded = false
                         }
                     } label: {
@@ -883,22 +1119,25 @@ private struct LogsSlideUpDrawer: View {
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 9.5, weight: .bold))
                         }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
+                        .foregroundStyle(hoveredHeaderBtn == "close" ? .primary : .secondary)
+                        .padding(.horizontal, 8.5)
                         .frame(height: 22)
-                        .nativeGlassCapsuleButton()
+                        .nativeGlassCapsuleButton(
+                            tint: (isExpanded && hoveredHeaderBtn == "close") ? Color.primary.opacity(0.12) : nil
+                        )
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
+                    .onHover { h in if isExpanded { hoveredHeaderBtn = h ? "close" : (hoveredHeaderBtn == "close" ? nil : hoveredHeaderBtn) } }
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .frame(width: 408, height: 38)
 
             Divider().opacity(0.42)
 
             ScrollView(.vertical, showsIndicators: true) {
-                LazyVStack(alignment: .leading, spacing: 5) {
+                LazyVStack(alignment: .leading, spacing: 3) {
                     if recent.isEmpty {
                         Text("暂无运行日志")
                             .font(.system(size: 11))
@@ -906,47 +1145,38 @@ private struct LogsSlideUpDrawer: View {
                             .frame(maxWidth: .infinity, minHeight: 240)
                     } else {
                         ForEach(recent) { entry in
-                            HStack(alignment: .top, spacing: 6) {
-                                Text(entry.timeString)
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(.tertiary)
-                                    .frame(width: 50, alignment: .leading)
-
-                                Text(entry.category)
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(categoryColor(entry.category))
-                                    .padding(.horizontal, 5.5)
-                                    .padding(.vertical, 1)
-                                    .background(categoryColor(entry.category).opacity(0.14), in: Capsule())
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-
-                                Text(entry.message)
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(.primary.opacity(0.88))
-                                    .textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .padding(.vertical, 1)
+                            LogEntryItemRow(
+                                entry: entry,
+                                categoryTint: Self.categoryColor(entry.category),
+                                isDrawerExpanded: isExpanded
+                            )
                         }
                     }
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
             }
-            .frame(width: 408, height: 286)
+            .frame(width: 408, height: 294)
         }
-        .frame(width: 408, height: 325)
-        .background(.thickMaterial, in: drawerShape)
+        .frame(width: 408, height: 333)
+        .background(surfaceFill, in: drawerShape)
         .overlay(
             drawerShape
-                .strokeBorder(Color.primary.opacity(0.13), lineWidth: 0.85)
+                .strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10),
+                    lineWidth: 0.85
+                )
         )
         .clipShape(drawerShape)
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.16), radius: 16, x: 0, y: -3)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 10, x: 0, y: -2)
+        .onChange(of: isExpanded) { _, expanded in
+            if !expanded {
+                hoveredHeaderBtn = nil
+            }
+        }
     }
 
-    private func categoryColor(_ cat: String) -> Color {
+    static func categoryColor(_ cat: String) -> Color {
         switch cat {
         case "Antigravity": return Color(nsColor: AgentID.antigravity.defaultAccentColor)
         case "Cursor": return Color(nsColor: AgentID.cursor.defaultAccentColor)
@@ -954,6 +1184,7 @@ private struct LogsSlideUpDrawer: View {
         case "Claude": return Color(nsColor: AgentID.claude.defaultAccentColor)
         case "WorkBuddy": return Color(nsColor: AgentID.workbuddy.defaultAccentColor)
         case "Grok Bot": return Color(nsColor: AgentID.grokbot.defaultAccentColor)
+        case "Kimi Code": return Color(nsColor: AgentID.kimicode.defaultAccentColor)
         case "Metal", "NativeTile": return Color(nsColor: MineralColorPreset.curated[2].nsColor)
         case "Update": return .accentColor
         default: return .secondary
@@ -961,9 +1192,116 @@ private struct LogsSlideUpDrawer: View {
     }
 }
 
-// MARK: - Refined Compact 52pt Liquid Glass Bento Card (Fits 8 Apps at Once, Zero Truncation)
+private struct LogEntryItemRow: View {
+    let entry: LogEntry
+    let categoryTint: Color
+    let isDrawerExpanded: Bool
 
-private struct AgentBentoCard: View, Equatable {
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(entry.timeString)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .frame(width: 50, alignment: .leading)
+
+            Text(entry.category)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(categoryTint)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 1)
+                .background(categoryTint.opacity(0.14), in: Capsule())
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+            Text(entry.message)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.primary.opacity(0.88))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(
+            (isDrawerExpanded && isHovered) ? Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+        .onHover { h in
+            isHovered = isDrawerExpanded && h
+        }
+        .onChange(of: isDrawerExpanded) { _, expanded in
+            if !expanded && isHovered { isHovered = false }
+        }
+    }
+}
+
+// MARK: - Single-Column Compact Inset-Grouped Row (通栏清册 · 35pt · 博朗刻度 · 居中色环微标 · 苹果液态玻璃开关)
+
+private struct BraunTickMeter: View {
+    let percent: Double
+    let tint: Color
+
+    var body: some View {
+        let clamped = max(0, min(100, percent))
+        let lit = clamped <= 0.05 ? 0 : max(1, Int(round(clamped / 10.0)))
+
+        HStack(spacing: 2) {
+            ForEach(0..<10, id: \.self) { idx in
+                RoundedRectangle(cornerRadius: 1.4, style: .continuous)
+                    .fill(idx < lit ? tint : Color.primary.opacity(0.11))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 6.5)
+            }
+        }
+        .frame(minWidth: 34, idealWidth: 54, maxWidth: 64)
+    }
+}
+
+private struct ColorWheelSwatchDot: View {
+    let accent: Color
+    var isHovered: Bool = false
+
+    private static let wheelGradient = AngularGradient(
+        gradient: Gradient(colors: [
+            Color(red: 0.35, green: 0.48, blue: 0.64),
+            Color(red: 0.28, green: 0.52, blue: 0.47),
+            Color(red: 0.69, green: 0.45, blue: 0.33),
+            Color(red: 0.64, green: 0.42, blue: 0.48),
+            Color(red: 0.45, green: 0.41, blue: 0.65),
+            Color(red: 0.35, green: 0.48, blue: 0.64)
+        ]),
+        center: .center
+    )
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.primary.opacity(isHovered ? 0.09 : 0.0))
+                .frame(width: 21, height: 21)
+
+            Circle()
+                .fill(Self.wheelGradient)
+                .frame(width: 13, height: 13)
+
+            Circle()
+                .fill(accent)
+                .frame(width: 8.6, height: 8.6)
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.90), lineWidth: 0.9)
+                )
+        }
+        .scaleEffect(isHovered ? 1.12 : 1.0)
+        .animation(.easeOut(duration: 0.13), value: isHovered)
+        .frame(width: 22, height: 22, alignment: .center)
+        .contentShape(Circle())
+    }
+}
+
+private struct AgentListRow: View, Equatable {
     @ObservedObject private var codexIcons = CodexDockIcons.shared
     let agentID: AgentID
     let isEnabled: Bool
@@ -980,7 +1318,7 @@ private struct AgentBentoCard: View, Equatable {
     let onOpenColor: () -> Void
     let onColorChange: (String?) -> Void
 
-    nonisolated static func == (lhs: AgentBentoCard, rhs: AgentBentoCard) -> Bool {
+    nonisolated static func == (lhs: AgentListRow, rhs: AgentListRow) -> Bool {
         lhs.agentID == rhs.agentID
             && lhs.isEnabled == rhs.isEnabled
             && lhs.snapshot == rhs.snapshot
@@ -993,81 +1331,177 @@ private struct AgentBentoCard: View, Equatable {
 
     @State private var showColorPopover = false
     @State private var showDetailPopover = false
+    @State private var isRowHovered = false
+    @State private var isColorHovered = false
 
     var body: some View {
         let accent = Color(nsColor: waterColor)
 
-        VStack(alignment: .leading, spacing: 5.5) {
-            // Row 1: Crisp 19pt Icon + App Name + Plan Tier Pill + Theme Dot + Mini Toggle
-            HStack(spacing: 4.5) {
-                Button {
-                    showDetailPopover.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        if let icon = AppIconCache.icon(for: agentID) {
-                            Image(nsImage: icon)
-                                .resizable()
-                                .interpolation(.high)
-                                .frame(width: 19, height: 19)
+        HStack(alignment: .center, spacing: 6) {
+            // Left Column: 18pt Icon + Untruncated Name + Original Solid Plan Pill + Working Dot
+            Button {
+                showDetailPopover.toggle()
+            } label: {
+                HStack(alignment: .center, spacing: 5) {
+                    if let icon = AppIconCache.icon(for: agentID) {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 18, height: 18)
+                    } else {
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .fill(accent.opacity(0.25))
+                            .frame(width: 18, height: 18)
+                    }
+
+                    Text(shortTitle)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+
+                    if let planBadge = snapshot?.compactPlanBadge {
+                        PlanTierBadgePill(text: planBadge, accentColor: waterColor, size: .compact)
+                    }
+
+                    if snapshot?.isWorking == true {
+                        Circle()
+                            .fill(.green)
+                            .frame(width: 5, height: 5)
+                            .help("正在工作中")
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .frame(width: 148, height: 35, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .opacity(isEnabled ? 1.0 : 0.5)
+            .help(cardTooltip)
+            .popover(isPresented: $showDetailPopover, arrowEdge: .bottom) {
+                AgentDetailPopover(
+                    agentID: agentID,
+                    snapshot: snapshot,
+                    showPercentageSign: showPercentageSign,
+                    accent: accent,
+                    waterColor: waterColor,
+                    onRefresh: onRefresh,
+                    onLogin: onLogin
+                )
+            }
+
+            // Middle Column: Braun 10-Cell Precision Ticks + Boxed Countdown OR Error + Capsule Retry
+            ZStack(alignment: .leading) {
+                if !isEnabled {
+                    Button {
+                        showDetailPopover.toggle()
+                    } label: {
+                        Text("已暂停")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                } else if let snap = snapshot, let rem = snap.remainingPercent {
+                    Button {
+                        showDetailPopover.toggle()
+                    } label: {
+                        HStack(alignment: .center, spacing: 5) {
+                            Text(snap.formattedCardValue(showPercentageSign: showPercentageSign))
+                                .font(.system(size: snap.isCreditsBased ? 10.5 : 12.5, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(rem <= 15 ? Color.red : .primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .layoutPriority(1)
+
+                            BraunTickMeter(
+                                percent: rem,
+                                tint: rem <= 15 ? Color.red : (rem <= 30 ? Color.orange : accent)
+                            )
+
+                            Spacer(minLength: 2)
+
+                            TimelineView(.periodic(from: .now, by: 30)) { context in
+                                Text(snap.formattedCountdown(now: context.date))
+                                    .font(.system(size: 9, weight: .medium, design: .monospaced).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .padding(.horizontal, 4.5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                                    )
+                                    .frame(maxWidth: 64, alignment: .trailing)
+                                    .fixedSize(horizontal: snap.resetsAt != nil, vertical: false)
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                } else {
+                    HStack(alignment: .center, spacing: 5) {
+                        let message = QuotaSnapshot.unavailableCardText(for: snapshot, isProbing: isProbing)
+                        Button {
+                            showDetailPopover.toggle()
+                        } label: {
+                            Text(message)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(snapshot?.requiresWebLogin == true ? Color.orange : Color.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .help(message)
+
+                        if snapshot != nil, let url = agentID.webLoginURL {
+                            QuotaConnectionActions(url: url, needsLogin: true, compact: true,
+                                                  onRefresh: onRefresh, onLogin: onLogin)
+                                .font(.system(size: 10, weight: .medium))
                         } else {
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(accent.opacity(0.25))
-                                .frame(width: 19, height: 19)
-                        }
-
-                        Text(shortTitle)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
-
-                        if let planBadge = snapshot?.compactPlanBadge {
-                            PlanTierBadgePill(text: planBadge, accentColor: waterColor, size: .compact)
-                        }
-
-                        if snapshot?.isWorking == true {
-                            Circle()
-                                .fill(.green)
-                                .frame(width: 5, height: 5)
-                                .help("正在工作中")
+                            Button {
+                                onRefresh()
+                            } label: {
+                                HStack(alignment: .center, spacing: 3) {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                    Text("重试")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                }
+                                .padding(.horizontal, 7)
+                                .frame(height: 20)
+                                .interactiveLiquidGlassCapsule()
+                            }
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
+                            .help("重新探测本地服务")
                         }
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .opacity(isEnabled ? 1.0 : 0.5)
-                .help(cardTooltip)
-                .popover(isPresented: $showDetailPopover, arrowEdge: .bottom) {
-                    AgentDetailPopover(
-                        agentID: agentID,
-                        snapshot: snapshot,
-                        showPercentageSign: showPercentageSign,
-                        accent: accent,
-                        waterColor: waterColor,
-                        onRefresh: onRefresh,
-                        onLogin: onLogin
-                    )
-                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
-                Spacer(minLength: 2)
-
+            // Right Column: Centered Color-Wheel Swatch + Genuine Apple Native Switch
+            HStack(alignment: .center, spacing: 5) {
                 Button {
                     onOpenColor()
                     showColorPopover.toggle()
                 } label: {
-                    Circle()
-                        .fill(accent)
-                        .frame(width: 9.5, height: 9.5)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(Color.white.opacity(0.72), lineWidth: 0.9)
-                        )
-                        .shadow(color: accent.opacity(0.42), radius: 1.5, y: 0.5)
-                        .frame(width: 15, height: 15)
-                        .contentShape(Circle())
+                    ColorWheelSwatchDot(accent: accent, isHovered: isColorHovered)
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
+                .onHover { isColorHovered = $0 }
                 .accessibilityLabel("调整" + agentID.shortName + "的水波颜色")
                 .help("水波颜色：\(isCustomColor ? "自定义" : agentID.themeColorName)（点击自定义）")
                 .popover(isPresented: $showColorPopover, arrowEdge: .bottom) {
@@ -1080,94 +1514,19 @@ private struct AgentBentoCard: View, Equatable {
                     )
                 }
 
-                Toggle("", isOn: Binding(get: { isEnabled }, set: { onToggle($0) }))
+                Toggle("启用 \(agentID.shortName) 监控", isOn: Binding(get: { isEnabled }, set: { onToggle($0) }))
                     .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .scaleEffect(0.86)
-                    .frame(width: 28, height: 16)
+                    .controlSize(.small)
                     .labelsHidden()
+                    .fixedSize()
                     .focusEffectDisabled()
             }
-            .frame(height: 19)
-
-            // Row 2: Inline Value + Sleek Capsule Liquid Bar + Reset Countdown (or Login pill)
-            ZStack(alignment: .leading) {
-                if !isEnabled {
-                    Text("已暂停")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                } else if let snap = snapshot, let rem = snap.remainingPercent {
-                    Button {
-                        showDetailPopover.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(snap.formattedCardValue(showPercentageSign: showPercentageSign))
-                                .font(.system(size: snap.isCreditsBased ? 11.5 : 13, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(rem <= 15 ? Color.red : .primary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-
-                            GeometryReader { geo in
-                                let pct = max(0.04, min(1.0, rem / 100.0))
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(Color.primary.opacity(0.09))
-                                    Capsule()
-                                        .fill(rem <= 15 ? Color.red : (rem <= 30 ? Color.orange : accent))
-                                        .frame(width: geo.size.width * pct)
-                                }
-                            }
-                            .frame(height: 4)
-
-                            Text(snap.formattedCountdown())
-                                .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                } else {
-                    HStack(spacing: 4) {
-                        let message = QuotaSnapshot.unavailableCardText(for: snapshot, isProbing: isProbing)
-                        Text(message)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(snapshot?.requiresWebLogin == true ? Color.orange : Color.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .help(message)
-
-                        Spacer()
-
-                        if snapshot != nil, let url = agentID.webLoginURL {
-                            QuotaConnectionActions(url: url, needsLogin: true, compact: true,
-                                                  onRefresh: onRefresh, onLogin: onLogin)
-                                .font(.system(size: 10, weight: .medium))
-                        } else if agentID.webLoginURL == nil {
-                            Button {
-                                onRefresh()
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 9, weight: .medium))
-                                    .foregroundStyle(.primary)
-                                    .frame(width: 20, height: 17)
-                                    .nativeGlassCapsuleButton()
-                            }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                            .help("重新探测本地服务")
-                        }
-                    }
-                }
-            }
-            .frame(height: 17, alignment: .leading)
+            .frame(height: 35, alignment: .center)
         }
-        .padding(.horizontal, 9.5)
-        .padding(.vertical, 6.5)
-        .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52, alignment: .topLeading)
-        .nativeGlassSurface(cornerRadius: 12)
+        .padding(.horizontal, 10)
+        .frame(width: 408, height: 35, alignment: .leading)
+        .background(isRowHovered ? Color.primary.opacity(0.035) : Color.clear)
+        .onHover { isRowHovered = $0 }
     }
 
     private var shortTitle: String {
@@ -1195,7 +1554,7 @@ private struct AgentBentoCard: View, Equatable {
         if let err = snap.errorMessage, !err.isEmpty {
             lines.append("提示：\(err)")
         }
-        lines.append("来源：\(snap.sourceDescription)（点击卡片查看详情）")
+        lines.append("来源：\(snap.sourceDescription)（点击查看详情）")
         return lines.joined(separator: "\n")
     }
 }
@@ -1491,7 +1850,7 @@ private struct AgentColorPopover: View {
                 Spacer(minLength: 4)
             }
 
-            HStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 7.5) {
                 ForEach(MineralColorPreset.curated) { preset in
                     let isSelected = activeHex.caseInsensitiveCompare(preset.hex) == .orderedSame
                     let swatchColor = Color(nsColor: preset.nsColor)
@@ -1506,7 +1865,7 @@ private struct AgentColorPopover: View {
                     } label: {
                         Circle()
                             .fill(swatchColor)
-                            .frame(width: 19, height: 19)
+                            .frame(width: 20, height: 20)
                             .overlay(
                                 Circle()
                                     .strokeBorder(Color.white.opacity(isSelected ? 0.95 : 0.42), lineWidth: isSelected ? 2 : 0.75)
@@ -1518,6 +1877,7 @@ private struct AgentColorPopover: View {
                     .help(preset.name)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .center)
 
             Divider().opacity(0.45)
 
@@ -1765,10 +2125,9 @@ private struct AgentCatalogSheet: View {
                 set: { store.setAgentPinned(agentID, pinned: $0) }
             ))
             .toggleStyle(.switch)
-            .controlSize(.mini)
-            .scaleEffect(0.84)
-            .frame(width: 26, height: 16)
+            .controlSize(.small)
             .labelsHidden()
+            .fixedSize()
             .focusEffectDisabled()
         }
         .padding(.horizontal, 8.5)
@@ -1920,7 +2279,6 @@ private struct BadgeCustomizationSheet: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
                     Slider(value: $previewWaterLevel, in: 8...94)
-                        .controlSize(.small)
                     Text("\(Int(round(previewWaterLevel)))%")
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.primary)
@@ -1939,8 +2297,9 @@ private struct BadgeCustomizationSheet: View {
                     Spacer(minLength: 2)
                     Toggle("", isOn: $store.showDockBadge)
                         .toggleStyle(.switch)
-                        .controlSize(.mini)
+                        .controlSize(.small)
                         .labelsHidden()
+                        .fixedSize()
                         .focusEffectDisabled()
                 }
                 .frame(maxWidth: .infinity)
@@ -1953,8 +2312,9 @@ private struct BadgeCustomizationSheet: View {
                     Spacer(minLength: 2)
                     Toggle("", isOn: $store.showPercentageSign)
                         .toggleStyle(.switch)
-                        .controlSize(.mini)
+                        .controlSize(.small)
                         .labelsHidden()
+                        .fixedSize()
                         .focusEffectDisabled()
                 }
                 .frame(maxWidth: .infinity)
@@ -1970,18 +2330,19 @@ private struct BadgeCustomizationSheet: View {
                         set: { store.setHoverTooltipEnabled($0) }
                     ))
                     .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                     .labelsHidden()
+                    .fixedSize()
                     .focusEffectDisabled()
                 }
                 .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 12)
-            .frame(height: 32)
+            .frame(height: 34)
             .nativeGlassSurface(cornerRadius: 11)
 
-            // Size & Frosted Opacity Sliders (Local @State during drag -> 0ms main-thread overhead!)
-            VStack(spacing: 6) {
+            // Size & Frosted Opacity Sliders (Native macOS 26 Tahoe Liquid Glass NSSlider!)
+            VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     Text("字号与组件大小")
                         .font(.system(size: 11.5, weight: .medium))
@@ -1989,7 +2350,6 @@ private struct BadgeCustomizationSheet: View {
                     Slider(value: $draftScale, in: 0.65...1.80) { editing in
                         if !editing { commitDraftSliders() }
                     }
-                    .controlSize(.small)
                     Text("\(Int(round(draftScale * 100)))%")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .frame(width: 40, alignment: .trailing)
@@ -2003,7 +2363,6 @@ private struct BadgeCustomizationSheet: View {
                     Slider(value: $draftOpacity, in: 0.40...0.98) { editing in
                         if !editing { commitDraftSliders() }
                     }
-                    .controlSize(.small)
                     .disabled(isPureTextStyle)
                     Text("\(Int(round(draftOpacity * 100)))%")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -2012,7 +2371,7 @@ private struct BadgeCustomizationSheet: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
             .nativeGlassSurface(cornerRadius: 11)
             .opacity(store.showDockBadge ? 1.0 : 0.48)
 

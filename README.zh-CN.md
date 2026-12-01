@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v1.3.7-141413?style=flat-square" alt="Release v1.3.7" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v1.4.0-141413?style=flat-square" alt="Release v1.4.0" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-30%2B%20主流大模型与套餐-478577?style=flat-square" alt="30+ 主流大模型与套餐" />
@@ -61,9 +61,10 @@
 
 ---
 
-## v1.3.7 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v1.4.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
-- 仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。 Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。 授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。
+- **新增 Kimi Code 独立适配与通栏博朗刻度设置界面（`v1.4.0`）**：新增 Kimi Code 编程智能体三通道真实额度监测（本地 OAuth 文件锁续期、`KIMI_CODE_API_KEY` 与控制台 `FEATURE_CODING` 同步），与 Moonshot 开放平台余额严格隔离并执行 `min(5h, 7d 周限)` 短板定律；设置窗口升级为 436pt 柔圆通栏单列列表 + 10 格博朗刻度条 + 色环微标 + 底置应用选择栏 + 丝滑运行日志抽屉，并全面启用 macOS 26 Tahoe 原生 Liquid Glass 开关与滑块。
+- **v1.3.7** 仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。 Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。 授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。
 - **v1.3.6** 在终端通过版本管理器安装的 Codex 和 agy 现在可以在 AgentGauge 中读取额度。Codex 的额度和套餐信息使用同一个账号目录。设置卡片在探测失败后显示具体原因，例如找不到可执行文件或需要登录 Codex。Antigravity 会读取 CLI 退出前写入的最后一份额度。
 - **菜单栏套餐矿石铭牌高对比度修复（`v1.3.5`）**：移除 macOS 26 Tahoe 上会剥离胶囊深色背景的 `Menu(.borderlessButton)` 包装，改用原生按钮保留完整矿石阳极氧化铭牌并弹出原生 `NSMenu` 一键切换倍率。
 - **全仓安全、并发与多账号隔离深度加固（`v1.3.4`）**：全链路（OTA / GitHub 回退 / `install.sh`）强制 Ed25519 + SHA-256 验签与内核级 `renamex_np` 原子交换自动回滚；修复 `WebUsageFetcher` 队列卡死、`NativeDockTile.c` bootstrap 端口泄漏并将 Dock IPC 迁出主线程配合失败补偿释放；全面加固 `Cursor ↔ Grok Bot`、Antigravity 缺池、Gemini CLI 缓存与按账号倍率隔离，并将交付 ZIP 内包核验强制接入发布流程。
@@ -84,7 +85,7 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v1.3.7`，`2.9 MB`）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v1.4.0`，`2.9 MB`）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash

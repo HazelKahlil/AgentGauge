@@ -1,16 +1,17 @@
 {
-  "build": 137,
-  "dmgUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
-  "notes": [
-    "仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。",
-    "Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。",
-    "授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。"
+  "build" : 140,
+  "dmgUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
+  "fallbackZipUrl" : "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
+  "notes" : [
+    "新增 Kimi Code 编程智能体独立适配（支持本地 OAuth 自动续期、Coding API Key 与控制台同步），与 Moonshot 开放平台余额严格隔离并执行 5h/周限额短板定律。",
+    "全新 436pt 柔圆通栏清册设置界面：恢复 10 格博朗刻度条，配备色环微标、底置应用选择栏与丝滑运行日志抽屉。",
+    "全面接入 macOS 26 Tahoe 原生 Liquid Glass 胶囊开关、滑块与丝滑滑动分段器。"
   ],
-  "publishedAt": "2026-11-30T13:47:35Z",
-  "sha256": "913a206930d481f866987213897e47621d74b4c17cf472cebe42030d1efa0860",
-  "signature": "leF3MmYNNcJJ/TptsoeVfkpW5awVpa75DLCEeJipSZ4dhQ5jyIzGpStaYunr+W26Szq/5cwbXcF0fy+QzV+HCw==",
-  "title": "v1.3.7 · Codex 内置 CLI、自选图标与辅助功能授权",
-  "urgency": "recommended",
-  "version": "1.3.7",
-  "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
+  "publishedAt" : "2026-12-01T14:30:21Z",
+  "sha256" : "3771cb711794ab7d9cb4083fc76b487deebfd03953a9537a3b9aba0af860105b",
+  "signature" : "cMQH5lE3yLJYRkeaEekfl51pzr0u8d8vxUV0JpZ65yZzCe8zq+QyC7V/EmOJDEBL/PmSyXVznw5v7knX6j6WDA==",
+  "title" : "v1.4.0 · 新增 Kimi Code 独立支持、通栏博朗刻度列表与原生液态玻璃控件",
+  "urgency" : "recommended",
+  "version" : "1.4.0",
+  "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 }

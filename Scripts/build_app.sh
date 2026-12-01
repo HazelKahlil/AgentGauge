@@ -10,11 +10,13 @@ INSTALL_DIR="/Applications"
 APP_BUNDLE="${INSTALL_DIR}/${APP_NAME}.app"
 
 cd "${ROOT_DIR}"
-echo "Building ${APP_NAME} & AgentGaugeCleanup (release)..."
-swift build -c release --product AgentGaugeApp
-swift build -c release --product AgentGaugeCleanup
+export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
+ACTIVE_SDK_VER="$(xcrun --show-sdk-version)"
+echo "Building ${APP_NAME} & AgentGaugeCleanup (release, macOS SDK ${ACTIVE_SDK_VER})..."
+swift build -c release --product AgentGaugeApp -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
+swift build -c release --product AgentGaugeCleanup -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
 
-BIN_DIR="$(swift build -c release --show-bin-path)"
+BIN_DIR="$(swift build -c release --show-bin-path -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}")"
 BIN_PATH="${BIN_DIR}/AgentGaugeApp"
 CLEANUP_PATH="${BIN_DIR}/AgentGaugeCleanup"
 

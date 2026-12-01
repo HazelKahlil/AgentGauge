@@ -7,7 +7,7 @@ public enum AgentCategory: String, CaseIterable, Sendable {
 }
 
 public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
-    // I · Official Coding Agents & AI IDEs with Subscription / Token Plans / Credits (17)
+    // I · Official Coding Agents & AI IDEs with Subscription / Token Plans / Credits (18)
     case codex
     case antigravity
     case claude
@@ -15,6 +15,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
     case grokbot
     case windsurf
     case workbuddy
+    case kimicode
     case trae
     case kiro
     case vscode
@@ -44,7 +45,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var category: AgentCategory {
         switch self {
-        case .codex, .antigravity, .claude, .cursor, .grokbot, .windsurf, .workbuddy,
+        case .codex, .antigravity, .claude, .cursor, .grokbot, .windsurf, .workbuddy, .kimicode,
              .trae, .kiro, .vscode, .qoder, .zed, .warp, .devin, .intellij, .pycharm, .webstorm:
             return .codingAgent
         case .gemini, .grok, .deepseek, .kimi, .chatglm, .qwen, .doubao, .minimax,
@@ -62,6 +63,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .grokbot: return "Grok Bot"
         case .windsurf: return "Windsurf"
         case .workbuddy: return "WorkBuddy"
+        case .kimicode: return "Kimi Code"
         case .trae: return "Trae"
         case .kiro: return "Kiro"
         case .vscode: return "VS Code (Copilot)"
@@ -96,6 +98,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .grokbot: return "Grok Bot"
         case .windsurf: return "Windsurf"
         case .workbuddy: return "WorkBuddy"
+        case .kimicode: return "Kimi Code"
         case .trae: return "Trae"
         case .kiro: return "Kiro"
         case .vscode: return "Copilot"
@@ -131,6 +134,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .grokbot: return ["com.anysphere.sand"]
         case .windsurf: return ["com.exafunction.windsurf"]
         case .workbuddy: return ["com.tencent.workbuddy.mac", "com.tencent.codebuddy"]
+        case .kimicode: return ["com.moonshot.kimi-code", "com.moonshot.kimicode", "com.moonshot.KimiCode", "ai.moonshot.kimi-code", "cn.moonshot.kimi-code", "com.kimi.code"]
         case .trae: return ["com.trae.app", "com.bytedance.trae", "com.trae.cn"]
         case .kiro: return ["dev.kiro.desktop"]
         case .vscode: return ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"]
@@ -174,6 +178,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .grokbot: return "#B37452"       // Terracotta Sandstone
         case .windsurf: return "#428E85"      // Surf Mineral Teal
         case .workbuddy: return "#498596"     // Fjord Teal
+        case .kimicode: return "#4B749F"      // Deep Kimi Cobalt
         case .trae: return "#4C9468"          // Moss Jade
         case .kiro: return "#7C62AD"          // Muted Violet
         case .vscode: return "#4878A8"        // Steel Azure
@@ -245,6 +250,7 @@ extension AgentID {
         case .grokbot: return "Grok Bot 曜橙"
         case .windsurf: return "Windsurf 浪潮青"
         case .workbuddy: return "腾讯云青蓝"
+        case .kimicode: return "Kimi Code 曜蓝"
         case .trae: return "Trae 极光绿"
         case .kiro: return "Kiro 幻紫"
         case .vscode: return "Copilot 钢蓝"
@@ -279,6 +285,7 @@ extension AgentID {
         case .grokbot: return nil
         case .windsurf: return URL(string: "https://windsurf.com/subscription/usage")
         case .workbuddy: return URL(string: "https://www.codebuddy.cn/profile/plan")
+        case .kimicode: return URL(string: "https://www.kimi.com/code/console")
         case .trae: return URL(string: "https://www.trae.ai/account-setting")
         case .kiro: return URL(string: "https://app.kiro.dev")
         case .vscode: return nil
@@ -290,7 +297,7 @@ extension AgentID {
         case .gemini: return URL(string: "https://gemini.google.com/usage")
         case .grok: return URL(string: "https://grok.com/?_s=usage")
         case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
-        case .kimi: return URL(string: "https://www.kimi.com/code")
+        case .kimi: return URL(string: "https://platform.moonshot.cn/console/account")
         case .chatglm: return URL(string: "https://open.bigmodel.cn/usercenter/proj-mgmt/rate-limits")
         case .qwen: return URL(string: "https://bailian.console.aliyun.com/#/efm/coding_plan")
         case .doubao: return URL(string: "https://console.volcengine.com/ark")
@@ -326,6 +333,7 @@ extension AgentID {
         case .cursor, .grokbot: return ["cursor.com", "grok.com", "x.ai"]
         case .windsurf: return ["windsurf.com", "codeium.com"]
         case .workbuddy: return ["codebuddy.cn", "tencent.com", "workbuddy.cn"]
+        case .kimicode: return ["kimi.com", "kimi.ai", "moonshot.cn"]
         case .trae: return ["trae.ai", "trae.cn"]
         case .kiro: return ["kiro.dev"]
         case .vscode: return ["github.com"]
@@ -337,7 +345,7 @@ extension AgentID {
         case .gemini: return ["google.com"]
         case .grok: return ["grok.com", "x.ai"]
         case .deepseek: return ["deepseek.com"]
-        case .kimi: return ["kimi.com", "moonshot.cn"]
+        case .kimi: return ["moonshot.cn", "moonshot.ai"]
         case .chatglm: return ["bigmodel.cn", "chatglm.cn", "z.ai"]
         case .qwen: return ["aliyun.com", "qwen.ai"]
         case .doubao: return ["volcengine.com", "doubao.com"]
@@ -514,12 +522,20 @@ public struct QuotaSnapshot: Sendable, Equatable {
     /// Filters unset Unix epoch sentinels (`0`, `1970-01-01T00:00:00Z`) across all providers so untouched buckets
     /// never display false "即将重置" or repeatedly invalidate caches.
     public static let minimumValidResetEpoch: TimeInterval = 946_684_800
+    public static let maximumValidResetEpoch: TimeInterval = 4_102_444_800 // 2100-01-01T00:00:00Z
 
     public static func sanitizedResetDate(_ date: Date?) -> Date? {
         guard let date else { return nil }
         let ts = date.timeIntervalSince1970
-        guard ts.isFinite, ts >= minimumValidResetEpoch else { return nil }
+        guard ts.isFinite, ts >= minimumValidResetEpoch, ts <= maximumValidResetEpoch else { return nil }
         return date
+    }
+
+    private static func normalizeEpochSeconds(_ rawValue: Double) -> TimeInterval? {
+        guard rawValue.isFinite, rawValue > 0 else { return nil }
+        // Any epoch > 1e11 (~year 5138 in seconds, or 1973-03-03 in milliseconds) is millisecond-denominated.
+        let secs = rawValue > 100_000_000_000 ? (rawValue / 1000.0) : rawValue
+        return secs
     }
 
     /// Shared reset timestamp parser for all providers (Unix seconds, Unix milliseconds, fractional/standard ISO-8601).
@@ -528,9 +544,8 @@ public struct QuotaSnapshot: Sendable, Equatable {
             return sanitizedResetDate(d)
         }
         if let n = raw as? NSNumber {
-            let v = n.doubleValue
-            guard v.isFinite else { return nil }
-            let secs = v > 1_000_000_000_000 ? (v / 1000.0) : v
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
+            guard let secs = normalizeEpochSeconds(n.doubleValue) else { return nil }
             return sanitizedResetDate(Date(timeIntervalSince1970: secs))
         }
         if let s = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
@@ -544,8 +559,7 @@ public struct QuotaSnapshot: Sendable, Equatable {
             if let d = fStd.date(from: s) {
                 return sanitizedResetDate(d)
             }
-            if let v = Double(s), v.isFinite {
-                let secs = v > 1_000_000_000_000 ? (v / 1000.0) : v
+            if let v = Double(s), let secs = normalizeEpochSeconds(v) {
                 return sanitizedResetDate(Date(timeIntervalSince1970: secs))
             }
         }
@@ -617,6 +631,11 @@ public struct QuotaSnapshot: Sendable, Equatable {
         if lower.contains("copilot business") { return "Business" }
         if lower.contains("deepseek api")    { return "API 余额" }
         if lower.contains("kimi api")        { return "API 余额" }
+        if lower.contains("kimi code") {
+            let stripped = raw.replacingOccurrences(of: "Kimi Code", with: "", options: .caseInsensitive)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return withMult(stripped.isEmpty ? "Kimi Code" : stripped)
+        }
         if lower.contains("coding plan")     { return withMult("Coding Plan") }
         if lower.contains("token plan")      { return withMult("Token Plan") }
         if lower.contains("supergrok heavy") { return withMult("Heavy") }
