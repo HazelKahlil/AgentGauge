@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v1.4.0-141413?style=flat-square" alt="Release v1.4.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v1.4.1-141413?style=flat-square" alt="Release v1.4.1" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/engine-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/supported-30%2B%20AI%20Models%20%26%20Plans-478577?style=flat-square" alt="30+ AI Models & Plans" />
@@ -61,7 +61,7 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ---
 
-## What's New in v1.4.0 (See [CHANGELOG.md](./CHANGELOG.md))
+## What's New in v1.4.1 (See [CHANGELOG.md](./CHANGELOG.md))
 
 - **First-Class Kimi Code Support & Compact Braun-Tick Settings (`v1.4.0`)**: Added dedicated Kimi Code coding-agent quota monitoring across local OAuth (with file-locked token refresh), `KIMI_CODE_API_KEY`, and Console sync (`FEATURE_CODING`), strictly isolated from Moonshot Open Platform balances and enforcing `min(5h, 7d weekly)` bottleneck dominance; upgraded Settings to a 436pt soft-rounded inset-grouped list with 10-cell Braun ticks, color-wheel swatches, Liquid Glass sliding segments, native macOS 26 Tahoe switches/sliders, and a smooth Running Logs drawer.
 - **v1.3.7** AgentGauge can read Codex quota through the CLI bundled inside recent ChatGPT.app and Codex.app installations. The Dock overlay, hover card, menu bar and Settings follow the Codex icon selected for the installed app. Dock monitoring starts after you grant Accessibility and stops when you revoke it. Granting access again resumes monitoring without restarting AgentGauge.
@@ -85,7 +85,7 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ### Download Installer (`.dmg`)
 
-- **Official OTA download**: [**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg) (`v1.4.0`, Apple Silicon)
+- **Official OTA download**: [**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg) (`v1.4.1`, Apple Silicon)
 - [Previous GitHub releases](https://github.com/HazelKahlil/AgentGauge/releases)
 
 1. Open `AgentGauge-macOS.dmg` and drag **AgentGauge** into `/Applications` (or double-click `双击一键覆盖旧版.command` when upgrading from `v1.1–v1.2.1`; `v1.3.0+` supports one-click in-app OTA updates).

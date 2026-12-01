@@ -1293,7 +1293,20 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v1.4.0", id: "v1-4-0", date: "2026-12-01", latest: true,
+      ver: "v1.4.1", id: "v1-4-1", date: "2026-12-02", latest: true,
+      title: ["Default-browser login sync, macOS permission auto-resume & environment isolation", "默认浏览器直连登录同步、macOS 权限自动接续与进程环境净化"],
+      summary: ["Syncs signed-in sessions directly from your default browser (Chrome, Safari, Firefox, Arc, Edge, Brave), guides macOS Full Disk Access with automatic post-restart sync, and sanitizes inherited terminal proxy environments.", "支持直接从系统默认浏览器（Chrome、Safari、Firefox、Arc 等）无感同步已登录额度，提供 macOS 完全磁盘访问权限一键引导与重启自动接续，并净化终端遗留代理环境。"],
+      groups: [
+        ["changed", [
+          ["One-click Login & Sync reads active default-browser sessions in an isolated ephemeral store, opens the browser only when signed out, and keeps a permission-free in-app login fallback in the overflow menu.", "「登录同步」在默认浏览器已登录时直接拉取额度，仅在未登录时打开浏览器原生登录，并在 ⋯ 菜单保留免磁盘权限内置登录入口。"],
+        ]],
+        ["fixed", [
+          ["Strips dead sandbox loopback proxies and missing temporary CA bundle paths for Antigravity and Codex CLI probes, preserves existing WorkBuddy sessions, and hardens Gemini /usage redirect hydration.", "自动剥离失效本地代理与临时证书路径以保障 Antigravity 和 Codex 稳定探测，保留 WorkBuddy 既有会话并加固 Gemini 用量页重定向水合解析。"],
+        ]],
+      ],
+    },
+    {
+      ver: "v1.4.0", id: "v1-4-0", date: "2026-12-01",
       title: ["Kimi Code support, compact Braun-tick list UI & native macOS 26 Liquid Glass controls", "新增 Kimi Code 独立适配、通栏博朗刻度列表与原生 macOS 26 液态玻璃控件"],
       summary: ["Adds first-class Kimi Code quota monitoring (OAuth, Coding API key & Console sync) and refines Settings with an inset-grouped Braun-tick list and native macOS 26 Tahoe Liquid Glass switches and sliders.", "新增 Kimi Code 三通道真实额度监测（本地 OAuth、Coding API Key 与控制台同步），并将设置界面升级为柔圆通栏博朗刻度列表与原生 macOS 26 液态玻璃开关及滑块。"],
       groups: [

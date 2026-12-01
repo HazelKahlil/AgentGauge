@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.4.1] - 2026-12-02
+
+### Changed / 优化
+
+- **Direct Default-Browser Session Sync & Full Disk Access Auto-Resume**: Clicking "Login & Sync" now pulls signed-in sessions directly from the system default browser (Chrome, Arc, Edge, Brave, Firefox, Zen, Safari) in an isolated ephemeral WebKit container without opening redundant tabs when already logged in; detects macOS browser-directory System Policy blocks with one-click Full Disk Access guidance + automatic post-restart quota sync, while offering a permission-free in-app login fallback in the `⋯` menu.  
+  **默认浏览器直连同步与磁盘权限自动接续**：点击「登录同步」若默认浏览器已登录则直接无痕拉取额度而无需多余跳出网页，未登录时再跳转默认浏览器原生登录；自动识别 macOS 浏览器目录权限拦截并一键引导「完全磁盘访问权限」（授权重启后自动接续同步），同时在 `⋯` 菜单提供免权限内置登录入口。
+
+### Fixed / 修复
+
+- **Subprocess & Launch Environment Sanitizer (`SubprocessEnvSanitizer`)**: Automatically strips dead terminal-sandbox loopback proxies, deleted temporary CA bundle paths, and host IDE bootstrap variables so `Antigravity` (`agy`), `Codex` (`codex app-server`), and WebKit probes always run reliably regardless of how `AgentGauge.app` was launched; preserves existing native WebKit sessions (such as `WorkBuddy`) across refreshes and broadens `Gemini` `/usage` hydration & redirect handling.  
+  **子进程与启动环境自动净化**：自动剥离终端沙盒遗留的失效本地代理、临时证书路径与宿主环境变量，确保 `Antigravity`、`Codex` 与网页探针稳定运行；保留 `WorkBuddy` 等既有会话，并加固 `Gemini` 用量页重定向与多语言水合解析。
+
+---
+
 ## [1.4.0] - 2026-12-01
 
 ### Added / 新增

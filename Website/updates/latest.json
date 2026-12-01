@@ -1,17 +1,17 @@
 {
-  "build" : 140,
+  "build" : 141,
   "dmgUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
   "fallbackZipUrl" : "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
   "notes" : [
-    "新增 Kimi Code 编程智能体独立适配（支持本地 OAuth 自动续期、Coding API Key 与控制台同步），与 Moonshot 开放平台余额严格隔离并执行 5h/周限额短板定律。",
-    "全新 436pt 柔圆通栏清册设置界面：恢复 10 格博朗刻度条，配备色环微标、底置应用选择栏与丝滑运行日志抽屉。",
-    "全面接入 macOS 26 Tahoe 原生 Liquid Glass 胶囊开关、滑块与丝滑滑动分段器。"
+    "「登录同步」支持直接拉取系统默认浏览器（Chrome / Safari / Firefox / Arc 等）已登录状态，支持 macOS 磁盘权限一键引导与重启后自动接续同步，并在 ⋯ 菜单保留免权限内置登录。",
+    "自动净化启动与子进程代理/证书环境变量，保障 Antigravity、Codex、Gemini 与 WorkBuddy 全场景稳定读取。",
+    "包含 v1.4.0 全部特性：新增 Kimi Code 独立适配、436pt 柔圆通栏博朗刻度列表与原生 macOS 26 液态玻璃控件。"
   ],
-  "publishedAt" : "2026-12-01T23:23:13Z",
-  "sha256" : "10b92244108dafed0f5390a903bdbaecc25f7bd9c3334a0c26594899002545b7",
-  "signature" : "8MGG3ALOOjIZ2tsgjbOQW3K08Jujgm5lC9laM9+p4HAmKgGzZE/rqBUtnpptiNftQegdkUR/c2zl9wXw4c7MAQ==",
-  "title" : "v1.4.0 · 新增 Kimi Code、默认浏览器自动同步登录态与原生液态玻璃设置页",
+  "publishedAt" : "2026-12-01T23:33:52Z",
+  "sha256" : "f1c0c5b1fb73fbd0d7dc79197e04af717d19fb1cec45d8750c8073644ae38f4b",
+  "signature" : "gRZiQjwVvPvX8vEtWQLCbsnpMhg6Z35gM66OFW+sq4SyZH47/WIPs5V5JWu5/4GuC7s/BivrcjDps8g9T5AlAw==",
+  "title" : "v1.4.1 · 新增 Kimi Code、默认浏览器自动同步登录态与原生液态玻璃设置页",
   "urgency" : "recommended",
-  "version" : "1.4.0",
+  "version" : "1.4.1",
   "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 }

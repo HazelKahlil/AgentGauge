@@ -170,9 +170,9 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "新增 Kimi Code 编程智能体独立适配（支持本地 OAuth 自动续期、Coding API Key 与控制台同步），与 Moonshot 开放平台余额严格隔离并执行 5h/周限额短板定律。",
-        "全新 436pt 柔圆通栏清册设置界面：恢复 10 格博朗刻度条，配备色环微标、底置应用选择栏与丝滑运行日志抽屉。",
-        "全面接入 macOS 26 Tahoe 原生 Liquid Glass 胶囊开关、滑块与丝滑滑动分段器。"
+        "「登录同步」支持直接拉取系统默认浏览器（Chrome / Safari / Firefox / Arc 等）已登录状态，支持 macOS 磁盘权限一键引导与重启后自动接续同步，并在 ⋯ 菜单保留免权限内置登录。",
+        "自动净化启动与子进程代理/证书环境变量，保障 Antigravity、Codex、Gemini 与 WorkBuddy 全场景稳定读取。",
+        "包含 v1.4.0 全部特性：新增 Kimi Code 独立适配、436pt 柔圆通栏博朗刻度列表与原生 macOS 26 液态玻璃控件。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",

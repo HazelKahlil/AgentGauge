@@ -363,7 +363,10 @@ final class BrowserCookieImporterTests: XCTestCase {
         )
 
         // Wait for initial polling loop to exhaust while browser sync is `.unavailable`
-        try await Task.sleep(for: .milliseconds(120))
+        for _ in 0..<120 where openedURLs.isEmpty {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try await Task.sleep(for: .milliseconds(80))
         XCTAssertEqual(openedURLs, [try XCTUnwrap(AgentID.gemini.webLoginURL)])
         XCTAssertEqual(readPageCalls, 0, "When browser cookie sync is .unavailable, must NOT read stale WebKit cookies")
         XCTAssertNil(store.snapshots[.gemini]?.remainingPercent)
@@ -507,7 +510,9 @@ final class BrowserCookieImporterTests: XCTestCase {
             sessionStamp: { _ in 901 }
         )
 
-        try await Task.sleep(for: .milliseconds(120))
+        for _ in 0..<120 where store.snapshots[.gemini]?.remainingPercent == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         XCTAssertTrue(openedURLs.isEmpty, "When default browser already has a valid signed-in session, must sync directly without bouncing out to browser")
         XCTAssertEqual(store.snapshots[.gemini]?.remainingPercent ?? -1, 99.0, accuracy: 0.001)
         XCTAssertEqual(store.snapshots[.gemini]?.planTier, "Google AI Ultra")
