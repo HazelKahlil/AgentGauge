@@ -66,7 +66,7 @@ public struct GenericWebUsageProvider: UsageProvider {
         await fetchSnapshot(readPage: WebUsageFetcher.readQuotaPage)
     }
 
-    func fetchSnapshot(readPage: QuotaPageReader) async -> QuotaSnapshot {
+    func fetchSnapshot(readPage: QuotaPageReader, useCache: Bool = true) async -> QuotaSnapshot {
         let isRunning = await MainActor.run {
             agentID.bundleIdentifiers.contains { bid in
                 !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty
@@ -74,7 +74,7 @@ public struct GenericWebUsageProvider: UsageProvider {
         }
 
         let ttl: TimeInterval = isRunning ? 150.0 : 360.0
-        if let cached = GenericWebSnapshotCache.shared.get(for: agentID, maxAge: ttl, isWorking: isRunning) {
+        if useCache, let cached = GenericWebSnapshotCache.shared.get(for: agentID, maxAge: ttl, isWorking: isRunning) {
             return cached
         }
 
@@ -94,6 +94,12 @@ public struct GenericWebUsageProvider: UsageProvider {
           const isLoginRedirect = /\\/(login|signin|sign-in|sso|oauth|auth|passport)/i.test(href);
           if (isLoginRedirect) return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
 
+          if (location.protocol !== 'https:' || location.hostname.replace(/^www[.]/, '') !== '\(url.host ?? "")'.replace(/^www[.]/, '')) {
+            return JSON.stringify({ loggedIn:false });
+          }
+          const signIn = Array.from(document.querySelectorAll('a,button')).some(el =>
+            /^(?:log in|sign in|登录|登入)$/i.test(el.textContent.trim()) && el.getClientRects().length > 0);
+          if (signIn) return JSON.stringify({ loggedIn:false, isLoginRedirect:true });
           const grokConsumer = \(agentID == .grok ? "true" : "false");
           if (grokConsumer && (location.origin !== 'https://grok.com' ||
               !/^\\/(?:$|(?:settings|account|usage)(?:\\/|$))/.test(location.pathname))) {
@@ -112,7 +118,7 @@ public struct GenericWebUsageProvider: UsageProvider {
               scope = clone.querySelector('[data-testid="usage-limits"], [aria-label="Usage limits"], [aria-label="用量限额"]');
               if (!scope) {
                 const title = Array.from(clone.querySelectorAll('h1,h2,h3,[role="heading"]')).find(el =>
-                  /^(?:your usage|usage limits?|rate limits?|当前用量|用量限额)$/i.test(el.textContent.trim())
+                  /^(?:your usage|usage limits?|rate limits?|当前用量|用量限额|weekly supergrok limit)$/i.test(el.textContent.trim())
                 );
                 scope = title?.closest('section,article,[role="dialog"]');
               }
@@ -230,7 +236,7 @@ public struct GenericWebUsageProvider: UsageProvider {
                 isWorking: isRunning,
                 sourceDescription: "\(agentID.shortName) Web",
                 requiresWebLogin: false,
-                errorMessage: "网页响应较慢（已保留上次状态）"
+                errorMessage: "网页响应较慢，请重试"
             )
         case .payload(let resultData):
             guard let result = try? JSONSerialization.jsonObject(with: resultData) as? [String: Any],
@@ -267,7 +273,7 @@ public struct GenericWebUsageProvider: UsageProvider {
                 isWorking: isRunning,
                 sourceDescription: "\(agentID.shortName) Web"
             )
-            GenericWebSnapshotCache.shared.set(snap, for: agentID)
+            if useCache { GenericWebSnapshotCache.shared.set(snap, for: agentID) }
             return snap
         }
     }

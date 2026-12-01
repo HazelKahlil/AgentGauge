@@ -94,30 +94,92 @@ final class WebQuotaConnectionTests: XCTestCase {
         XCTAssertFalse(AgentGaugeStore.shouldPreservePreviousQuota(previous: previous, fresh: timeout, checkingLogin: true))
     }
 
-    func testPeriodicRefreshCannotDisplaceLoginCheckOrValidateOldCache() async {
-        let store = AgentGaugeStore.shared
+    private func isolatedStore() -> AgentGaugeStore {
+        let name = "AgentGaugeTests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return AgentGaugeStore(defaults: defaults)
+    }
+
+    private func cursorWeb(_ store: AgentGaugeStore, stamp: Int?, outcome: WebFetchOutcome,
+                           checking: Bool = true) async -> QuotaSnapshot? {
+        let provider = FixtureProvider {
+            XCTFail("Web checks cannot read desktop credentials")
+            return QuotaSnapshot(agentID: .cursor, remainingPercent: 36, sourceDescription: "local A")
+        }
+        return await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: checking,
+            readPage: { _, _, _ in outcome }, sessionStamp: { _ in stamp })
+    }
+
+    func testWebCheckAndLaterRefreshStayOnSelectedAccount() async {
+        let store = isolatedStore()
+        let quota = WebFetchOutcome.payload(Data(#"{"loggedIn":true,"windows":[{"label":"Web","remaining":21}],"email":"b@example.invalid"}"#.utf8))
+        let first = await cursorWeb(store, stamp: 1, outcome: quota)
+        XCTAssertEqual(first?.accountEmail, "b@example.invalid")
+        XCTAssertEqual(first?.remainingPercent, 21)
+        let same = await cursorWeb(store, stamp: 1, outcome: .transientFailure)
+        XCTAssertNil(same?.remainingPercent)
+        XCTAssertEqual(store.snapshots[.cursor]?.remainingPercent, 21)
+        let changed = await cursorWeb(store, stamp: 2, outcome: .transientFailure, checking: false)
+        XCTAssertNil(changed?.remainingPercent)
+        XCTAssertNil(store.snapshots[.cursor]?.remainingPercent)
+        let logout = await cursorWeb(store, stamp: nil, outcome: .missingCookies, checking: false)
+        XCTAssertEqual(logout?.requiresWebLogin, true)
+    }
+
+    func testLoginCheckWinsOverPollingAndCancelledCheckCannotWrite() async {
+        let store = isolatedStore()
         let started = AsyncStream.makeStream(of: Void.self)
         let release = AsyncStream.makeStream(of: Void.self)
-        let cached = QuotaSnapshot(agentID: .cursor, remainingPercent: 89, sourceDescription: "fixture",
-                                   updatedAt: .distantPast)
+        let provider = FixtureProvider { XCTFail("Unexpected local check"); return nil }
         let check = Task {
-            let provider = FixtureProvider {
+            await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true, readPage: { _,_,_ in
                 started.continuation.finish()
                 for await _ in release.stream {}
-                return cached
-            }
-            return await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true)
+                return .missingCookies
+            }, sessionStamp: { _ in 1 })
         }
         for await _ in started.stream {}
-        let periodic = FixtureProvider {
-            XCTFail("A periodic probe displaced the user-initiated check")
-            return cached
-        }
-        let skipped = await store.refreshProvider(periodic, forceWebProbe: false)
+        let skipped = await store.refreshProvider(provider, forceWebProbe: false)
         XCTAssertNil(skipped)
+        store.cancelLoginCheck(for: .cursor)
+        let fresh = await cursorWeb(store, stamp: 2, outcome: .payload(Data(#"{"loggedIn":true,"windows":[{"label":"B","remaining":42}]}"#.utf8)))
+        XCTAssertEqual(fresh?.remainingPercent, 42)
         release.continuation.finish()
-        let result = await check.value
-        XCTAssertNil(result, "The previous account's cached percentage cannot validate this check")
+        let obsolete = await check.value
+        XCTAssertNil(obsolete)
+        XCTAssertEqual(store.snapshots[.cursor]?.remainingPercent, 42)
+    }
+
+    func testGeminiExpiryStopsPassiveReadsButExplicitRetryReadsAgain() async {
+        let store = isolatedStore()
+        let provider = GeminiProvider()
+        let ok = WebFetchOutcome.payload(Data(#"{"loggedIn":true,"windows":[{"label":"Consumer","remaining":50}]}"#.utf8))
+        _ = await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true,
+            readPage: { _,_,_ in ok }, sessionStamp: { _ in 2 })
+        let expired = await store.refreshProvider(provider, forceWebProbe: false,
+            readPage: { _,_,_ in .missingCookies }, sessionStamp: { _ in nil })
+        XCTAssertEqual(expired?.requiresWebLogin, true)
+        _ = await store.refreshProvider(provider, forceWebProbe: false, readPage: { _,_,_ in
+            XCTFail("Expired web connection polled the shared Google session"); return ok
+        })
+        let retry = await store.refreshProvider(provider, forceWebProbe: true, readPage: { _,_,_ in ok }, sessionStamp: { _ in 3 })
+        XCTAssertEqual(retry?.remainingPercent, 50)
+    }
+
+    func testGrokLandingPagePromptsLoginAndAnonymousPollsStop() async throws {
+        let store = isolatedStore()
+        let grok = GrokDesktopProvider()
+        let url = try XCTUnwrap(AgentID.grok.webLoginURL)
+        XCTAssertEqual(url.query, "_s=usage")
+        let first = await store.refreshProvider(grok, forceWebProbe: false, readPage:
+            reader(html: "<button>Sign in</button><p>90% remaining</p>", finalURL: url, expected: .grok),
+            sessionStamp: { _ in nil })
+        XCTAssertEqual(first?.requiresWebLogin, true)
+        XCTAssertNil(first?.remainingPercent)
+        _ = await store.refreshProvider(grok, forceWebProbe: false, readPage: { _,_,_ in
+            XCTFail("Anonymous landing page was probed again"); return .missingCookies
+        })
     }
 
     func testCommandPasteUsesFocusedEditorAndRespectsModifiers() throws {
@@ -141,6 +203,18 @@ final class WebQuotaConnectionTests: XCTestCase {
         XCTAssertEqual(field.string, "quota-fixture")
         _ = window.performKeyEquivalent(with: try key([.command, .option]))
         XCTAssertEqual(field.string, "quota-fixture")
+    }
+
+    func testDismissingIdleLoginWindowDoesNotProbe() async throws {
+        _ = NSApplication.shared
+        var checks = 0
+        let controller = WebQuotaLoginController(agentID: .cursor, url: try XCTUnwrap(URL(string: "about:blank"))) {
+            checks += 1
+            return nil
+        } onClose: {}
+        controller.close()
+        await Task.yield()
+        XCTAssertEqual(checks, 0)
     }
 
     func testWindowRetriesAndShowsFreshSourceBeforeClosingOnce() async throws {
@@ -173,6 +247,110 @@ final class WebQuotaConnectionTests: XCTestCase {
         XCTAssertEqual(dismissals, 1)
         XCTAssertEqual(checks, 2)
     }
+    func testReopeningFinishedWindowStartsANewSessionAndCancelsInFlightWorkOnClose() async throws {
+        _ = NSApplication.shared
+        let url = try XCTUnwrap(URL(string: "about:blank"))
+        let fetcher = WebUsageFetcher.shared
+        let first = fetcher.presentLoginWindow(for: .cursor, url: url, check: {
+            QuotaSnapshot(agentID: .cursor, remainingPercent: 5, sourceDescription: "fixture")
+        })
+        func button(_ controller: WebQuotaLoginController) throws -> NSButton {
+            let bar = try XCTUnwrap(controller.window?.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
+            return try XCTUnwrap(bar.views.compactMap { $0 as? NSButton }.first)
+        }
+        try button(first).performClick(nil)
+        try await waitUntil { first.finished }
+        var started = false
+        var cancelled = false
+        let next = fetcher.presentLoginWindow(for: .cursor, url: url, check: {
+            started = true
+            do { try await Task.sleep(for: .seconds(5)) } catch { cancelled = Task.isCancelled }
+            return nil
+        })
+        defer { next.close() }
+        XCTAssertFalse(first === next)
+        XCTAssertEqual((next.window as? WebQuotaLoginWindow)?.editingView?.isHidden, false)
+        try button(next).performClick(nil)
+        try await waitUntil { started }
+        next.close()
+        try await waitUntil { cancelled }
+    }
+
+    func testOnlyProductSessionCookiesIdentifyAnExistingReading() throws {
+        let url = try XCTUnwrap(AgentID.cursor.webLoginURL)
+        func stamp(_ name: String, _ value: String, domain: String = ".cursor.com") throws -> Int? {
+            let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain: domain, .path: "/", .name: name, .value: value]))
+            return WebUsageFetcher.sessionStamp(cookies: [cookie], url: url)
+        }
+        XCTAssertNil(try stamp("_ga", "anonymous"))
+        XCTAssertNil(try stamp("session", "A", domain: ".other.invalid"))
+        XCTAssertNotEqual(try XCTUnwrap(stamp("session", "A")), try XCTUnwrap(stamp("session", "B")))
+    }
+
+    func testChangedSessionDuringReadCannotVerifyQuota() async {
+        let store = isolatedStore()
+        var generation = 0
+        let provider = FixtureProvider { XCTFail("Unexpected local check"); return nil }
+        let result = await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true,
+            readPage: { _,_,_ in .payload(Data(#"{"loggedIn":true,"windows":[{"label":"A","remaining":91}]}"#.utf8)) },
+            sessionStamp: { _ in generation += 1; return generation })
+        XCTAssertNil(result?.remainingPercent)
+        XCTAssertNil(store.snapshots[.cursor]?.remainingPercent)
+    }
+
+    func testRealWebKitEditorAndPopupShareTheParentLifecycle() async throws {
+        _ = NSApplication.shared
+        var closed = 0
+        let controller = WebQuotaLoginController(agentID: .cursor, url: try XCTUnwrap(URL(string: "about:blank")),
+                                                check: nil, onClose: { closed += 1 })
+        let window = try XCTUnwrap(controller.window as? WebQuotaLoginWindow)
+        let web = try XCTUnwrap(window.editingView as? WKWebView)
+        web.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        window.orderFront(nil)
+        defer { controller.close() }
+        let ready = NavigationFinished()
+        web.navigationDelegate = ready
+        ready.navigation = web.loadHTMLString("<input id='entry' type='password' value='fixture'>", baseURL: nil)
+        try await waitUntil { ready.finished }
+        web.navigationDelegate = controller
+
+        _ = try await pageJS(web, "entry.focus(); entry.setSelectionRange(2,2); return true")
+        XCTAssertTrue(window.makeFirstResponder(web))
+        let select = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "a",
+            charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+        XCTAssertTrue(window.performKeyEquivalent(with: select))
+
+        let selection = try await pageJS(web, "return entry.selectionEnd - entry.selectionStart") as? Int
+        XCTAssertEqual(selection, 7)
+        // Exercise actual WebKit paste dispatch without reading or replacing the owner's clipboard.
+
+        _ = try await pageJS(web, "window.didPaste=false; entry.onpaste=e=>{e.preventDefault();window.didPaste=true}; return true")
+        let paste = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "v",
+            charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9))
+        XCTAssertTrue(window.performKeyEquivalent(with: paste))
+
+        let pasted = try await pageJS(web, "return window.didPaste") as? Bool
+        XCTAssertEqual(pasted, true)
+
+        let opened = try await pageJS(web, "window.child = window.open('about:blank'); return !!window.child") as? Bool
+        XCTAssertEqual(opened, true)
+        try await waitUntil { window.childWindows?.count == 1 }
+        let child = try XCTUnwrap(window.childWindows?.first?.contentView as? WKWebView)
+
+        let opener = try await pageJS(child, "return window.opener !== null") as? Bool
+        XCTAssertEqual(opener, true)
+
+        _ = try await pageJS(web, "window.child.close(); return true")
+        try await waitUntil { window.childWindows?.isEmpty != false }
+        XCTAssertEqual(closed, 0)
+    }
+
+    private func pageJS(_ web: WKWebView, _ script: String) async throws -> Any? {
+        try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+    }
+
     private func waitUntil(_ condition: () -> Bool) async throws {
         let limit = ContinuousClock.now + .seconds(2)
         while !condition() && ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(5)) }
@@ -189,8 +367,17 @@ private final class FixtureEditor: NSTextView {
     }
 }
 
-private struct FixtureProvider: UsageProvider {
+private struct FixtureProvider: LocalQuotaSource {
     let agentID = AgentID.cursor
-    let fetch: @Sendable () async -> QuotaSnapshot
-    func fetchSnapshot() async -> QuotaSnapshot { await fetch() }
+    let fetch: @Sendable () async -> QuotaSnapshot?
+    func fetchLocalQuota() async -> QuotaSnapshot? { await fetch() }
+}
+
+@MainActor
+private final class NavigationFinished: NSObject, WKNavigationDelegate {
+    var navigation: WKNavigation?
+    var finished = false
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if self.navigation === navigation { finished = true }
+    }
 }

@@ -83,7 +83,7 @@ private final class LockedDataBox: @unchecked Sendable {
     func get() -> Data { lock.lock(); defer { lock.unlock() }; return data }
 }
 
-public struct ClaudeProvider: UsageProvider {
+public struct ClaudeProvider: LocalQuotaSource {
     public let agentID: AgentID = .claude
 
     public init() {}
@@ -92,7 +92,7 @@ public struct ClaudeProvider: UsageProvider {
         ClaudeKeychainCache.shared.invalidate()
     }
 
-    public func fetchSnapshot() async -> QuotaSnapshot {
+    func fetchLocalQuota() async -> QuotaSnapshot? {
         let isWorking = Self.checkIsWorking()
         let localMeta = await Task.detached(priority: .utility) {
             Self.readLocalClaudeMetadata()
@@ -109,13 +109,14 @@ public struct ClaudeProvider: UsageProvider {
             return localOAuthSnap
         }
 
-        // 2. Web path: claude.ai/api/organizations/{uuid}/usage + bootstrap account/plan
+        return nil
+    }
+
+    func fetchWebQuota(isWorking: Bool, readPage: QuotaPageReader) async -> QuotaSnapshot {
         guard let url = agentID.webLoginURL else {
             return QuotaSnapshot(
                 agentID: .claude,
                 remainingPercent: nil,
-                accountEmail: localMeta.email,
-                planTier: localMeta.planTier,
                 isWorking: isWorking,
                 sourceDescription: "Claude"
             )
@@ -128,6 +129,8 @@ public struct ClaudeProvider: UsageProvider {
           if (/\\/(login|signin|auth)/i.test(href)) {
             return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
           }
+
+          if (location.origin !== 'https://claude.ai' || !location.pathname.startsWith('/settings/usage')) return JSON.stringify({loggedIn:false});
 
           let email = null;
           let planRaw = null;
@@ -228,35 +231,25 @@ public struct ClaudeProvider: UsageProvider {
         })()
         """
 
-        let outcome = await WebUsageFetcher.shared.evaluatePageOutcome(
-            url: url,
-            script: script,
-            requireExistingCookiesFor: agentID.cookieDomainSuffixes
-        )
+        let outcome = await readPage(url, script, agentID.cookieDomainSuffixes)
         switch outcome {
         case .missingCookies:
             return QuotaSnapshot(
                 agentID: .claude,
                 remainingPercent: nil,
-                accountEmail: localMeta.email,
-                planTier: localMeta.planTier,
                 isWorking: isWorking,
                 sourceDescription: "Claude 未连接",
                 requiresWebLogin: true,
-                errorMessage: localMeta.planTier != nil
-                    ? "检测到 \(localMeta.planTier!) · 登录凭证已过期，请点击「登录」"
-                    : "可在终端运行 claude login 或点击「登录」"
+                errorMessage: "请在同步窗口登录 Claude"
             )
         case .transientFailure:
             return QuotaSnapshot(
                 agentID: .claude,
                 remainingPercent: nil,
-                accountEmail: localMeta.email,
-                planTier: localMeta.planTier,
                 isWorking: isWorking,
                 sourceDescription: "Claude",
                 requiresWebLogin: false,
-                errorMessage: "Claude 网页响应超时（已保留上次状态）"
+                errorMessage: "Claude 网页响应超时，请重试"
             )
         case .payload(let resultData):
             guard let result = try? JSONSerialization.jsonObject(with: resultData) as? [String: Any],
@@ -266,8 +259,6 @@ public struct ClaudeProvider: UsageProvider {
                 return QuotaSnapshot(
                     agentID: .claude,
                     remainingPercent: nil,
-                    accountEmail: localMeta.email,
-                    planTier: localMeta.planTier,
                     isWorking: isWorking,
                     sourceDescription: "Claude 未连接",
                     requiresWebLogin: redirected,
@@ -338,11 +329,11 @@ public struct ClaudeProvider: UsageProvider {
                 subNotes.append("\(mw.label)仅剩 \(QuotaSnapshot.displayPercentInt(mw.remaining))%")
             }
 
-            let resolvedEmail = (result["email"] as? String)?.nilIfEmpty ?? localMeta.email
+            let resolvedEmail = (result["email"] as? String)?.nilIfEmpty
             let resolvedPlan = Self.formatClaudePlan(
                 subscriptionType: result["planRaw"] as? String,
                 rateLimitTier: result["rateTier"] as? String
-            ) ?? localMeta.planTier
+            )
 
             let source = (result["source"] as? String) ?? "Claude"
             return QuotaSnapshot(
@@ -544,7 +535,7 @@ public struct ClaudeProvider: UsageProvider {
         }
     }
 
-    private static func checkIsWorking() -> Bool {
+    static func checkIsWorking() -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let paths = [
             "\(home)/.claude/history.jsonl",

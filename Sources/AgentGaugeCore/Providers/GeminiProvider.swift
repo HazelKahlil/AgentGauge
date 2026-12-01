@@ -21,7 +21,7 @@ final class GeminiSnapshotCache: @unchecked Sendable {
         lock.unlock()
     }
 
-    func get(maxAge: TimeInterval, isWorking: Bool, allowDeveloperCLI: Bool) -> QuotaSnapshot? {
+    func get(maxAge: TimeInterval, isWorking: Bool, allowDeveloperCLI: Bool, requiredSource: GeminiSnapshotSource? = nil) -> QuotaSnapshot? {
         lock.lock()
         defer { lock.unlock() }
         guard let c = cached, Date().timeIntervalSince(cachedAt) <= maxAge else {
@@ -34,6 +34,7 @@ final class GeminiSnapshotCache: @unchecked Sendable {
             cachedAt = .distantPast
             return nil
         }
+        if let requiredSource, cachedSource != requiredSource { return nil }
         return QuotaSnapshot(
             agentID: .gemini,
             remainingPercent: c.remainingPercent,
@@ -63,7 +64,7 @@ final class GeminiSnapshotCache: @unchecked Sendable {
 /// - NEVER borrows from `Antigravity` (`Antigravity.app` has a completely separate developer quota pool & reset schedule!).
 /// - Parses Consumer Gemini's official `用量限额 / Usage limits` (`当前用量` + `每周限额`) via `gemini.google.com/usage`.
 /// - Only falls back to `Gemini CLI` (`cloudcode-pa.googleapis.com`) when `Gemini.app` is not installed on this Mac.
-public struct GeminiProvider: UsageProvider {
+public struct GeminiProvider: LocalQuotaSource {
     public let agentID: AgentID = .gemini
 
     public init() {}
@@ -72,47 +73,22 @@ public struct GeminiProvider: UsageProvider {
         GeminiSnapshotCache.shared.invalidate()
     }
 
+    func fetchLocalQuota() async -> QuotaSnapshot? {
+        guard !AgentID.gemini.isInstalledOnMac else { return nil }
+        let isRunning = await CopilotProvider.isAppRunning(.gemini)
+        if let recent = GeminiSnapshotCache.shared.get(maxAge: 300, isWorking: isRunning, allowDeveloperCLI: true,
+                                                      requiredSource: .developerCLI) { return recent }
+        if let cli = await fetchFromGeminiCLIOAuth(isWorking: isRunning) {
+            GeminiSnapshotCache.shared.set(cli, source: .developerCLI)
+            return cli
+        }
+        return nil
+    }
+
     public func fetchSnapshot() async -> QuotaSnapshot {
-        let isRunning = await MainActor.run {
-            !NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.GeminiMacOS").isEmpty
-        }
-        let isDesktopInstalled = AgentID.gemini.isInstalledOnMac
-
-        if let recent = GeminiSnapshotCache.shared.get(
-            maxAge: 300.0,
-            isWorking: isRunning,
-            allowDeveloperCLI: !isDesktopInstalled
-        ) {
-            return recent
-        }
-
-        // 1. Consumer Gemini Web / Desktop Usage Limits (`https://gemini.google.com/usage`)
         let verified = UserDefaults.standard.stringArray(forKey: "AgentGauge.webAuthVerified") ?? []
-        // A shared Google sign-in alone should not trigger passive consumer probes on every refresh.
-        let suffixes = verified.contains(agentID.rawValue) || !isDesktopInstalled
-            ? agentID.cookieDomainSuffixes : ["gemini.google.com"]
-        var webFailure: QuotaSnapshot?
-        if await WebUsageFetcher.shared.hasCookies(matchingDomainSuffixes: suffixes) {
-            let web = await fetchConsumerQuota(isWorking: isRunning)
-            if web.remainingPercent != nil || isDesktopInstalled { return web }
-            webFailure = web
-        }
-
-        // 2. Only if standalone `Gemini.app` is NOT installed, allow Gemini CLI (`~/.gemini/oauth_creds.json`)
-        if !isDesktopInstalled, let cliSnap = await fetchFromGeminiCLIOAuth(isWorking: isRunning) {
-            GeminiSnapshotCache.shared.set(cliSnap, source: .developerCLI)
-            return cliSnap
-        }
-
-        if let webFailure { return webFailure }
-        return QuotaSnapshot(
-            agentID: .gemini,
-            remainingPercent: nil,
-            isWorking: isRunning,
-            sourceDescription: "Gemini 未连接",
-            requiresWebLogin: true,
-            errorMessage: "点击「登录」同步 Gemini 独立用量限额（与 Antigravity 独立计费）"
-        )
+        if !verified.contains(agentID.rawValue), let local = await fetchLocalQuota() { return local }
+        return await WebSessionQuota.fetch(agentID)
     }
 
     func fetchConsumerQuota(isWorking: Bool, readPage: QuotaPageReader = WebUsageFetcher.readQuotaPage) async -> QuotaSnapshot {
@@ -274,7 +250,6 @@ public struct GeminiProvider: UsageProvider {
             isWorking: isWorking,
             sourceDescription: "Gemini 用量限额"
         )
-        GeminiSnapshotCache.shared.set(snapshot, source: .consumerWeb)
         return snapshot
     }
 

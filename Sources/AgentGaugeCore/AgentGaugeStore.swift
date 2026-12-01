@@ -292,7 +292,7 @@ public final class AgentGaugeStore: ObservableObject {
 
     private var webAuthVerified: Set<AgentID> {
         didSet {
-            UserDefaults.standard.set(webAuthVerified.map(\.rawValue), forKey: "AgentGauge.webAuthVerified")
+            defaults.set(webAuthVerified.map(\.rawValue), forKey: "AgentGauge.webAuthVerified")
         }
     }
 
@@ -304,8 +304,11 @@ public final class AgentGaugeStore: ObservableObject {
     private var isSystemSleeping: Bool = false
     private var lastFastWakeSyncAt: Date = .distantPast
 
-    private init() {
-        let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.preferredWeb = Set((defaults.stringArray(forKey: "AgentGauge.preferredWeb") ?? []).compactMap(AgentID.init(rawValue:)))
         if defaults.object(forKey: "AgentGauge.masterEnabled") != nil {
             self.isMasterEnabled = defaults.bool(forKey: "AgentGauge.masterEnabled")
         } else {
@@ -648,11 +651,22 @@ public final class AgentGaugeStore: ObservableObject {
 
     public func openWebLogin(for agentID: AgentID) {
         guard agentID.usesWebKitSessionForQuota, let url = agentID.webLoginURL else { return }
-        WebUsageFetcher.shared.presentLoginWindow(for: agentID, url: url, check: { [weak self] in
+        let useLocal: (@MainActor () -> Void)?
+        if preferredWeb.contains(agentID) {
+            useLocal = { [weak self] in
+                guard let self else { return }
+                preferredWeb.remove(agentID)
+                webAuthVerified.remove(agentID)
+                lastWebStamp[agentID] = nil
+                Task { await self.refresh(agentID: agentID, forceWebProbe: true) }
+            }
+        } else { useLocal = nil }
+        WebUsageFetcher.shared.presentLoginWindow(for: agentID, url: url, useLocal: useLocal, check: { [weak self] in
             guard let self, let provider = providers.first(where: { $0.agentID == agentID }) else { return nil }
             WebUsageFetcher.shared.invalidateCookieCache()
-            ProviderRegistry.invalidateCaches(for: agentID)
             return await refreshProvider(provider, forceWebProbe: true, checkingLogin: true)
+        }, onClose: { [weak self] in
+            self?.cancelLoginCheck(for: agentID)
         })
     }
 
@@ -737,16 +751,24 @@ public final class AgentGaugeStore: ObservableObject {
         await refreshProvider(provider, forceWebProbe: forceWebProbe)
     }
 
-    private static let nativeLocalAgents: Set<AgentID> = [
-        .codex, .antigravity, .cursor, .grokbot, .claude, .gemini,
-        .vscode, .windsurf, .deepseek, .kimi, .grok
-    ]
-
+    private var attemptedWebDiscovery: Set<AgentID> = []
+    private var displayedWebReadings: Set<AgentID> = []
+    private var lastWebStamp: [AgentID: Int] = [:]
+    // An explicit source choice survives logout; a periodic refresh must not switch accounts.
+    private var preferredWeb: Set<AgentID> {
+        didSet { defaults.set(preferredWeb.map(\.rawValue), forKey: "AgentGauge.preferredWeb") }
+    }
     private var loginCheckGeneration: [AgentID: UInt64] = [:]
+
+    func cancelLoginCheck(for id: AgentID) {
+        if loginCheckGeneration.removeValue(forKey: id) != nil { refreshGeneration[id, default: 0] &+= 1 }
+    }
 
     @discardableResult
     func refreshProvider(_ provider: any UsageProvider, forceWebProbe: Bool,
-                         checkingLogin: Bool = false) async -> QuotaSnapshot? {
+                         checkingLogin: Bool = false,
+                         readPage: @escaping QuotaPageReader = WebUsageFetcher.readQuotaPage,
+                         sessionStamp: @escaping @MainActor (AgentID) async -> Int? = WebUsageFetcher.sessionStamp) async -> QuotaSnapshot? {
         let id = provider.agentID
         guard !promoFrozen, checkingLogin || loginCheckGeneration[id] == nil else { return nil }
         let nextGen = (refreshGeneration[id] ?? 0) &+ 1
@@ -764,52 +786,89 @@ public final class AgentGaugeStore: ObservableObject {
             }
         }
 
-        // Only skip WorkBuddy WebView probing when neither verified nor cookies exist unless forceWebProbe is true.
-        if id == .workbuddy && !forceWebProbe && !webAuthVerified.contains(id) {
-            let hasSavedCookies = await WebUsageFetcher.shared.hasCookies(matchingDomainSuffixes: id.cookieDomainSuffixes)
-            guard !promoFrozen, refreshGeneration[id] == nextGen else { return nil }
-            if !hasSavedCookies {
-                let idleSnap = QuotaSnapshot(
-                    agentID: id,
-                    remainingPercent: nil,
-                    sourceDescription: "\(id.shortName) 未连接",
-                    requiresWebLogin: true,
-                    errorMessage: nil
-                )
-                if snapshots[id]?.hasMeaningfulChange(from: idleSnap) != false {
-                    snapshots[id] = idleSnap
-                    overlayManager.updateSnapshots(snapshots)
-                }
-                return idleSnap
-            }
+        func isCurrent() -> Bool {
+            !Task.isCancelled && !promoFrozen && refreshGeneration[id] == nextGen
         }
 
-        // Run provider fetch strictly off @MainActor so SQLite / File I/O / JSON parsing never blocks UI clicks!
-        let checkStarted = Date()
-        let freshRaw = await Task.detached(priority: .utility) {
-            if checkingLogin, let gemini = provider as? GeminiProvider {
-                // A developer CLI quota cannot verify the consumer account in the login window.
-                let running = await MainActor.run {
-                    !NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.GeminiMacOS").isEmpty
-                }
-                return await gemini.fetchConsumerQuota(isWorking: running)
-            }
-            return await provider.fetchSnapshot()
-        }.value
-        guard !promoFrozen, refreshGeneration[id] == nextGen else { return nil }
-
-        // Cached or preserved display data cannot confirm a new login.
-        guard !checkingLogin || freshRaw.updatedAt >= checkStarted else { return nil }
         let previous = snapshots[id]
+        let previouslyWeb = displayedWebReadings.contains(id)
+        var freshRaw: QuotaSnapshot
+        var sameWebSession = false
+        var fromWeb = false
+        let local = provider as? any LocalQuotaSource
+        // A manual Gemini consumer probe may use the shared Google session; a passive
+        // developer CLI refresh must never treat that cookie as a connected consumer account.
+        let manualGemini = id == .gemini && forceWebProbe
+        let useWeb = checkingLogin || preferredWeb.contains(id) || (id == .gemini && webAuthVerified.contains(id))
+        var native: QuotaSnapshot?
+        if !id.usesWebKitSessionForQuota {
+            native = await provider.fetchSnapshot()
+        } else if !useWeb, !manualGemini, let local {
+            native = await local.fetchLocalQuota()
+        }
+        guard isCurrent() else { return nil }
+        if let native {
+            freshRaw = native
+            lastWebStamp[id] = nil
+        } else {
+            let verified = webAuthVerified.contains(id)
+            let mayDiscover = id != .gemini && !attemptedWebDiscovery.contains(id)
+            if !forceWebProbe && !verified && !mayDiscover {
+                // Preserve the first actionable failure until a deliberate retry.
+                if let previous, previous.remainingPercent == nil { return previous }
+                freshRaw = QuotaSnapshot(agentID: id, remainingPercent: nil, sourceDescription: id.shortName,
+                                         requiresWebLogin: true, errorMessage: "请在同步窗口登录并检查额度")
+            } else {
+                let before = await sessionStamp(id)
+                guard isCurrent() else { return nil }
+                if !forceWebProbe, let before, before == lastWebStamp[id], let previous,
+                   previous.remainingPercent != nil, previous.errorMessage == nil,
+                   Date().timeIntervalSince(previous.updatedAt) < 120,
+                   previous.resetsAt.map({ $0 > Date() }) ?? true { return previous }
+                freshRaw = await WebSessionQuota.fetch(id, readPage: readPage)
+                let after = await sessionStamp(id)
+                guard isCurrent() else { return nil }
+                if before != after {
+                    freshRaw = QuotaSnapshot(agentID: id, remainingPercent: nil, sourceDescription: id.shortName,
+                                             errorMessage: "网页登录状态已变化，请重新检查额度")
+                }
+                fromWeb = true
+                sameWebSession = after != nil && before == after && after == lastWebStamp[id]
+                if manualGemini, !useWeb, freshRaw.remainingPercent == nil, let local,
+                   let cli = await local.fetchLocalQuota() {
+                    guard isCurrent() else { return nil }
+                    freshRaw = cli
+                    fromWeb = false
+                }
+                attemptedWebDiscovery.insert(id)
+                if fromWeb, freshRaw.remainingPercent != nil {
+                    lastWebStamp[id] = after
+                    if !verified { webAuthVerified.insert(id) }
+                    if checkingLogin, local != nil, !preferredWeb.contains(id) { preferredWeb.insert(id) }
+                } else if fromWeb && freshRaw.requiresWebLogin && verified {
+                    webAuthVerified.remove(id)
+                }
+                if !fromWeb || (freshRaw.remainingPercent == nil && (!sameWebSession || freshRaw.requiresWebLogin)) {
+                    lastWebStamp[id] = nil
+                }
+            }
+        }
+        guard isCurrent() else { return nil }
         let fresh = applySavedPlanMultiplier(to: freshRaw)
-
-        let tracksWebSession = !Self.nativeLocalAgents.contains(id) || (id == .gemini && checkingLogin)
-        if fresh.requiresWebLogin && tracksWebSession {
-            webAuthVerified.remove(id)
-        } else if fresh.remainingPercent != nil && tracksWebSession {
-            webAuthVerified.insert(id)
+        let preserve: Bool
+        if fromWeb {
+            // A timeout usually carries no email. Only a previously successful read from
+            // this same product session can be retained for display. Return fresh to the window.
+            preserve = sameWebSession && previous?.remainingPercent != nil && fresh.remainingPercent == nil
+                && !fresh.requiresWebLogin && (fresh.accountEmail == nil || fresh.accountEmail == previous?.accountEmail)
+        } else {
+            preserve = !previouslyWeb && (previous.map { Self.shouldPreservePreviousQuota(previous: $0, fresh: fresh) } ?? false)
         }
 
+        if !preserve {
+            if fromWeb && fresh.remainingPercent != nil { displayedWebReadings.insert(id) }
+            else { displayedWebReadings.remove(id) }
+        }
         if fresh.remainingPercent != nil {
             rawSnapshots[id] = freshRaw
             snapshots[id] = fresh
@@ -818,7 +877,7 @@ public final class AgentGaugeStore: ObservableObject {
                 let tierTag = fresh.compactPlanBadge.map { " [\($0)]" } ?? ""
                 AppLogger.shared.log(id.displayName, "\(valDesc)\(tierTag) · 重置: \(fresh.formattedCountdown()) · 来源: \(fresh.sourceDescription)")
             }
-        } else if let prev = previous, Self.shouldPreservePreviousQuota(previous: prev, fresh: fresh, checkingLogin: checkingLogin) {
+        } else if let prev = previous, preserve {
             let preserved = QuotaSnapshot(
                 agentID: id,
                 remainingPercent: prev.remainingPercent,

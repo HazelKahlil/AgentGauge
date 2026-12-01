@@ -260,7 +260,7 @@ public struct CopilotProvider: UsageProvider {
         )
     }
 
-    fileprivate static func isAppRunning(_ id: AgentID) async -> Bool {
+    static func isAppRunning(_ id: AgentID) async -> Bool {
         await MainActor.run {
             id.bundleIdentifiers.contains { bid in
                 !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty
@@ -294,12 +294,12 @@ public struct CopilotProvider: UsageProvider {
 
 // MARK: - 2. Codeium Windsurf Native Provider (Local Language Server RPC + Web Token Plan)
 
-public struct WindsurfProvider: UsageProvider {
+public struct WindsurfProvider: LocalQuotaSource {
     public let agentID: AgentID = .windsurf
 
     public init() {}
 
-    public func fetchSnapshot() async -> QuotaSnapshot {
+    func fetchLocalQuota() async -> QuotaSnapshot? {
         let isRunning = await CopilotProvider.isAppRunning(.windsurf)
         if isRunning,
            let server = await Task.detached(priority: .utility, operation: { Self.discoverWindsurfServer() }).value {
@@ -312,7 +312,7 @@ public struct WindsurfProvider: UsageProvider {
         } else if let cached = EcosystemSnapshotCache.shared.snapshot(for: .windsurf, maxAge: 900.0) {
             return CopilotProvider.withWorking(cached, isWorking: false)
         }
-        return await VendorTokenPlanProvider(agentID: .windsurf).fetchSnapshot()
+        return nil
     }
 
     private struct ServerEndpoint {
@@ -423,12 +423,12 @@ public struct WindsurfProvider: UsageProvider {
 
 // MARK: - 3. DeepSeek Official Balance API & Platform Provider
 
-public struct DeepSeekProvider: UsageProvider {
+public struct DeepSeekProvider: LocalQuotaSource {
     public let agentID: AgentID = .deepseek
 
     public init() {}
 
-    public func fetchSnapshot() async -> QuotaSnapshot {
+    func fetchLocalQuota() async -> QuotaSnapshot? {
         let isRunning = await CopilotProvider.isAppRunning(.deepseek)
         let isWorking = Self.checkDeepSeekWorking()
 
@@ -441,7 +441,7 @@ public struct DeepSeekProvider: UsageProvider {
             return CopilotProvider.withWorking(cached, isWorking: isWorking)
         }
 
-        return await VendorTokenPlanProvider(agentID: .deepseek).fetchSnapshot()
+        return nil
     }
 
     private static func resolveDeepSeekAPIKey() -> String? {
@@ -524,18 +524,18 @@ public struct DeepSeekProvider: UsageProvider {
 
 // MARK: - 4. Moonshot Kimi Provider (`api.moonshot.cn` Balance + Kimi Code Token Plan)
 
-public struct KimiProvider: UsageProvider {
+public struct KimiProvider: LocalQuotaSource {
     public let agentID: AgentID = .kimi
 
     public init() {}
 
-    public func fetchSnapshot() async -> QuotaSnapshot {
+    func fetchLocalQuota() async -> QuotaSnapshot? {
         let isRunning = await CopilotProvider.isAppRunning(.kimi)
         if let apiKey = Self.resolveMoonshotAPIKey(),
            let snap = await Self.fetchMoonshotBalance(apiKey: apiKey, isWorking: isRunning) {
             return snap
         }
-        return await VendorTokenPlanProvider(agentID: .kimi).fetchSnapshot()
+        return nil
     }
 
     private static func resolveMoonshotAPIKey() -> String? {

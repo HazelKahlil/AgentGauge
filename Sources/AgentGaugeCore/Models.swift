@@ -288,7 +288,7 @@ extension AgentID {
         case .devin: return URL(string: "https://app.devin.ai/settings/billing")
         case .intellij, .pycharm, .webstorm: return URL(string: "https://account.jetbrains.com")
         case .gemini: return URL(string: "https://gemini.google.com/usage")
-        case .grok: return URL(string: "https://grok.com")
+        case .grok: return URL(string: "https://grok.com/?_s=usage")
         case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
         case .kimi: return URL(string: "https://www.kimi.com/code")
         case .chatglm: return URL(string: "https://open.bigmodel.cn/usercenter/proj-mgmt/rate-limits")

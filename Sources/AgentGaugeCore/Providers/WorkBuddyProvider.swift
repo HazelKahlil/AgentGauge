@@ -60,6 +60,12 @@ public struct WorkBuddyProvider: UsageProvider {
             return recent
         }
 
+        let snap = await fetchWebQuota(isWorking: isWorking, readPage: WebUsageFetcher.readQuotaPage)
+        if snap.remainingPercent != nil { WorkBuddySnapshotCache.shared.store(snap) }
+        return snap
+    }
+
+    func fetchWebQuota(isWorking: Bool, readPage: QuotaPageReader) async -> QuotaSnapshot {
         guard let url = agentID.webLoginURL else {
             return QuotaSnapshot(agentID: .workbuddy, remainingPercent: nil, isWorking: isWorking, sourceDescription: "WorkBuddy")
         }
@@ -70,6 +76,9 @@ public struct WorkBuddyProvider: UsageProvider {
           const href = location.href || '';
           const isLoginRedirect = /\\/(login|signin|sign-in|sso|auth)/i.test(href);
           if (isLoginRedirect) return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
+
+          if (!['https://www.codebuddy.cn','https://codebuddy.cn'].includes(location.origin) ||
+              !location.pathname.startsWith('/profile/plan')) return JSON.stringify({loggedIn:false});
 
           let remainingPct = null;
           let creditsRem = null;
@@ -195,20 +204,14 @@ public struct WorkBuddyProvider: UsageProvider {
         })()
         """
 
-        let outcome = await WebUsageFetcher.shared.evaluatePageOutcome(
-            url: url,
-            script: script,
-            requireExistingCookiesFor: ["codebuddy.cn", "tencent.com", "workbuddy.cn"]
-        )
+        let outcome = await readPage(url, script, agentID.cookieDomainSuffixes)
 
-        let localUID = Self.readLocalWorkBuddyUID()
 
         switch outcome {
         case .missingCookies:
             return QuotaSnapshot(
                 agentID: .workbuddy,
                 remainingPercent: nil,
-                accountEmail: localUID,
                 isWorking: isWorking,
                 sourceDescription: "WorkBuddy Web",
                 requiresWebLogin: true,
@@ -219,11 +222,10 @@ public struct WorkBuddyProvider: UsageProvider {
             return QuotaSnapshot(
                 agentID: .workbuddy,
                 remainingPercent: nil,
-                accountEmail: localUID,
                 isWorking: isWorking,
                 sourceDescription: "CodeBuddy 积分",
                 requiresWebLogin: false,
-                errorMessage: "CodeBuddy 页面响应较慢（已保留上次积分）"
+                errorMessage: "CodeBuddy 页面响应较慢，请重试"
             )
         case .payload(let resultData):
             guard let result = try? JSONSerialization.jsonObject(with: resultData) as? [String: Any],
@@ -233,17 +235,16 @@ public struct WorkBuddyProvider: UsageProvider {
                 return QuotaSnapshot(
                     agentID: .workbuddy,
                     remainingPercent: nil,
-                    accountEmail: localUID,
-                    isWorking: isWorking,
+                        isWorking: isWorking,
                     sourceDescription: "WorkBuddy",
                     requiresWebLogin: isRedirect,
-                    errorMessage: isRedirect ? "登录态已过期，请点击「登录」" : "页面加载未完成（已保留上次积分）"
+                    errorMessage: isRedirect ? "登录态已过期，请点击「登录」" : "页面加载未完成，请重试"
                 )
             }
 
             let creditsRem = result["creditsRem"] as? Int
             let creditsTot = result["creditsTot"] as? Int
-            let acct = (result["accountLabel"] as? String)?.nilIfEmpty ?? localUID
+            let acct = (result["accountLabel"] as? String)?.nilIfEmpty
             let plan = (result["planTier"] as? String)?.nilIfEmpty
             let subtitle = result["subtitle"] as? String
             let resetText = result["resetText"] as? String
@@ -274,24 +275,11 @@ public struct WorkBuddyProvider: UsageProvider {
                 isWorking: isWorking,
                 sourceDescription: "CodeBuddy 积分"
             )
-            WorkBuddySnapshotCache.shared.store(snap)
             return snap
         }
     }
 
-    private static func readLocalWorkBuddyUID() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let settingsPath = "\(home)/.workbuddy/settings.json"
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: settingsPath)),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let claw = json["claw"] as? [String: Any],
-           let uid = (claw["legacyOwnerUid"] as? String)?.nilIfEmpty {
-            return "UID:\(uid.prefix(8))"
-        }
-        return nil
-    }
-
-    private static func checkIsWorking() -> Bool {
+    static func checkIsWorking() -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let paths = [
             "\(home)/.workbuddy/app/sessions.json",

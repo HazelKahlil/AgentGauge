@@ -21,7 +21,7 @@ final class WebQuotaLoginWindow: NSWindow {
 }
 
 @MainActor
-final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
+final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private let agentID: AgentID
     private let webView: WKWebView
     private let status = NSTextField(wrappingLabelWithString: "在此窗口登录后，点击“检查额度”。")
@@ -30,9 +30,14 @@ final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNav
     private let onClose: @MainActor () -> Void
     private enum CheckState { case idle, checking, finished, closed }
     private var state: CheckState = .idle
+    private var checkTask: Task<Void, Never>?
+    private var popupWindows: [ObjectIdentifier: WebQuotaLoginWindow] = [:]
+    private let useLocal: (@MainActor () -> Void)?
+    var finished: Bool { state == .finished }
 
-    init(agentID: AgentID, url: URL, check: (@MainActor () async -> QuotaSnapshot?)?,
+    init(agentID: AgentID, url: URL, useLocal: (@MainActor () -> Void)? = nil, check: (@MainActor () async -> QuotaSnapshot?)?,
          onClose: @escaping @MainActor () -> Void) {
+        self.useLocal = useLocal
         self.agentID = agentID
         self.check = check
         self.onClose = onClose
@@ -57,6 +62,9 @@ final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNav
         checkButton.action = #selector(checkQuota)
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         let bar = NSStackView(views: [status, checkButton])
+        if useLocal != nil {
+            bar.addArrangedSubview(NSButton(title: "恢复自动检测", target: self, action: #selector(restoreAutomatic)))
+        }
         bar.orientation = .horizontal
         bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         status.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -79,12 +87,18 @@ final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNav
         window.makeFirstResponder(webView)
         window.center()
         webView.customUserAgent = WebUsageFetcher.quotaUserAgent
+        webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.load(URLRequest(url: url))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func restoreAutomatic() {
+        close()
+        useLocal?()
+    }
 
     @objc private func checkQuota() {
         if state == .finished {
@@ -95,9 +109,10 @@ final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNav
         state = .checking
         checkButton.isEnabled = false
         status.stringValue = "正在读取 \(agentID.shortName) 额度…"
-        Task {
+        checkTask = Task {
             let snapshot = await check()
-            guard state == .checking else { return }
+            guard !Task.isCancelled, state == .checking else { return }
+            checkTask = nil
             if let snapshot, snapshot.remainingPercent != nil {
                 state = .finished
                 let account = snapshot.accountEmail.map { " · \($0)" } ?? ""
@@ -116,20 +131,52 @@ final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNav
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing !== window {
+            popupWindows.removeValue(forKey: ObjectIdentifier(closing))
+            return
+        }
         guard state != .closed else { return }
-        let refreshOnClose = state == .idle
         state = .closed
+        checkTask?.cancel()
+        checkTask = nil
+        for popup in Array(popupWindows.values) { popup.close() }
         webView.stopLoading()
         onClose()
-        // Preserve refresh-on-close for users who dismiss the form after signing in.
-        if let check, refreshOnClose {
-            Task { _ = await check() }
-        }
+    }
+
+    // Use WebKit's supplied configuration so opener, postMessage and window.close
+    // work for OAuth popups. Closing a child must never dismiss its login session.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let url = navigationAction.request.url
+        guard navigationAction.targetFrame == nil, state != .closed,
+              url == nil || url?.scheme == "https" || url?.absoluteString == "about:blank" else { return nil }
+        let popup = WebQuotaLoginWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 620),
+                                        styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.customUserAgent = webView.customUserAgent
+        view.uiDelegate = self
+        view.navigationDelegate = self
+        popup.isReleasedWhenClosed = false
+        popup.delegate = self
+        popup.contentView = view
+        popup.editingView = view
+        popup.title = "\(agentID.shortName) · 登录验证"
+        popupWindows[ObjectIdentifier(popup)] = popup
+        window?.addChildWindow(popup, ordered: .above)
+        popup.center()
+        popup.makeFirstResponder(view)
+        popup.makeKeyAndOrderFront(nil)
+        return view
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        if let popup = webView.window, popupWindows[ObjectIdentifier(popup)] != nil { popup.close() }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if let host = webView.url?.host {
-            window?.title = "\(host) · \(agentID.shortName) 网页同步"
+            webView.window?.title = "\(host) · \(agentID.shortName) 网页同步"
         }
     }
 }

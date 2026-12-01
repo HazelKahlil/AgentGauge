@@ -41,6 +41,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             store.enablePromoDemoMode()
         }
 
+        NotificationCenter.default.publisher(for: WebUsageFetcher.loginWindowsDidChange)
+            .sink { [weak self] _ in self?.updateWindowActivation() }
+            .store(in: &cancellables)
+
         setupPopover()
         setupStatusItem()
         setupSignalHandlers()
@@ -70,6 +74,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if WebUsageFetcher.shared.hasOpenLoginWindows { return true }
         openSettingsWindow()
         return true
     }
@@ -196,6 +201,14 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         return img
     }
 
+    private func updateWindowActivation() {
+        if WebUsageFetcher.shared.hasOpenLoginWindows || settingsWindow?.isVisible == true {
+            NSApp.setActivationPolicy(.regular)
+        } else if AgentGaugeStore.shared.accessibilityTrusted {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
     @objc private func openSettingsWindow() {
         NSApp.setActivationPolicy(.regular)
 
@@ -247,12 +260,8 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWindow.willCloseNotification,
             object: window,
             queue: .main
-        ) { _ in
-            Task { @MainActor in
-                if AgentGaugeStore.shared.accessibilityTrusted {
-                    NSApp.setActivationPolicy(.accessory)
-                }
-            }
+        ) { [weak self] _ in
+            Task { @MainActor in self?.updateWindowActivation() }
         }
 
         self.settingsWindow = window

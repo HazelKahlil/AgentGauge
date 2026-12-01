@@ -81,7 +81,7 @@ private actor CursorAPISingleFlight {
     }
 }
 
-public struct CursorProvider: UsageProvider {
+public struct CursorProvider: LocalQuotaSource {
     public let agentID: AgentID = .cursor
 
     public init() {}
@@ -90,7 +90,7 @@ public struct CursorProvider: UsageProvider {
         CursorSnapshotCache.shared.invalidate()
     }
 
-    public func fetchSnapshot() async -> QuotaSnapshot {
+    func fetchLocalQuota() async -> QuotaSnapshot? {
         let isWorking = Self.checkIsWorking()
         let isAppRunning = await MainActor.run {
             AgentID.cursor.bundleIdentifiers.contains { bid in
@@ -149,7 +149,10 @@ public struct CursorProvider: UsageProvider {
             )
         }
 
-        // 2. Fallback path: WKWebView dashboard ONLY if no local Cursor desktop token exists
+        return nil
+    }
+
+    func fetchWebQuota(isWorking: Bool, readPage: QuotaPageReader) async -> QuotaSnapshot {
         guard let url = agentID.webLoginURL else {
             return QuotaSnapshot(agentID: .cursor, remainingPercent: nil, isWorking: isWorking, sourceDescription: "Cursor")
         }
@@ -160,6 +163,8 @@ public struct CursorProvider: UsageProvider {
           const href = location.href || '';
           const isLogin = href.includes('authenticator') || href.includes('login') || href.includes('sign-in');
           if (isLogin) return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
+
+          if (!['https://cursor.com','https://www.cursor.com'].includes(location.origin) || !/^\\/dashboard(?:\\/|$)/.test(location.pathname)) return JSON.stringify({loggedIn:false});
 
           const windows = [];
           const patterns = [
@@ -194,17 +199,12 @@ public struct CursorProvider: UsageProvider {
         })()
         """
 
-        let outcome = await WebUsageFetcher.shared.evaluatePageOutcome(
-            url: url,
-            script: script,
-            requireExistingCookiesFor: ["cursor.com"]
-        )
+        let outcome = await readPage(url, script, ["cursor.com"])
         switch outcome {
         case .missingCookies:
             return QuotaSnapshot(
                 agentID: .cursor,
                 remainingPercent: nil,
-                accountEmail: localAuth.email,
                 isWorking: isWorking,
                 sourceDescription: "Cursor 未登录",
                 requiresWebLogin: true,
@@ -214,11 +214,10 @@ public struct CursorProvider: UsageProvider {
             return QuotaSnapshot(
                 agentID: .cursor,
                 remainingPercent: nil,
-                accountEmail: localAuth.email,
                 isWorking: isWorking,
                 sourceDescription: "Cursor Dashboard",
                 requiresWebLogin: false,
-                errorMessage: "网页响应超时（已保留上次状态）"
+                errorMessage: "网页响应超时，请重试"
             )
         case .payload(let resultData):
             guard let result = try? JSONSerialization.jsonObject(with: resultData) as? [String: Any],
@@ -228,7 +227,6 @@ public struct CursorProvider: UsageProvider {
                 return QuotaSnapshot(
                     agentID: .cursor,
                     remainingPercent: nil,
-                    accountEmail: localAuth.email,
                     isWorking: isWorking,
                     sourceDescription: "Cursor 未登录",
                     requiresWebLogin: redirected,
@@ -237,7 +235,7 @@ public struct CursorProvider: UsageProvider {
             }
 
             let resetText = result["resetText"] as? String
-            let email = (result["email"] as? String) ?? localAuth.email
+            let email = (result["email"] as? String)
             let plan = Self.formatCursorPlan(rawPlan: result["plan"] as? String, isMergedGrok: false)
             let windows: [QuotaWindow] = rawWindows.compactMap { item in
                 guard let label = item["label"] as? String,
@@ -505,7 +503,7 @@ public struct CursorProvider: UsageProvider {
         return map
     }
 
-    private static func checkIsWorking() -> Bool {
+    static func checkIsWorking() -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let dbPath = "\(home)/Library/Application Support/Cursor/User/globalStorage/conversation-search.db"
         if let attrs = try? FileManager.default.attributesOfItem(atPath: dbPath),
