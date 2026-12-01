@@ -370,9 +370,9 @@ struct MenuBarPopoverView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 10)
 
-                            if let url = agentID.webLoginURL {
+                            if let snap, let url = agentID.webLoginURL {
                                 QuotaConnectionActions(
-                                    url: url, needsLogin: snap?.requiresWebLogin == true,
+                                    url: url, needsLogin: snap.remainingPercent == nil,
                                     onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true) } },
                                     onLogin: { onOpenLogin(agentID) }
                                 )

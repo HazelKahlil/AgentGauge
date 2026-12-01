@@ -191,6 +191,8 @@ enum SettingsWindowMetrics {
     static let width: CGFloat = 436
     static let outerMargin: CGFloat = 14
     static let concentricCornerRadius: CGFloat = 13
+    static let headerActionsWidth: CGFloat = 108
+    static let preferenceControlWidth: CGFloat = 186
     static let baseHeight: CGFloat = 528
     static let permissionExtraHeight: CGFloat = 45
 
@@ -207,6 +209,7 @@ struct SettingsWindowView: View {
     @ObservedObject var store = AgentGaugeStore.shared
     @ObservedObject var updater = UpdateManager.shared
     @State private var isLogsExpanded = false
+    @AppStorage("AgentGauge.didOpenWaterColorPicker") private var didOpenWaterColorPicker = false
     @State private var showCatalog = false
     @State private var showBadgeStudio = false
     @State private var showUpdatePopover = false
@@ -244,7 +247,12 @@ struct SettingsWindowView: View {
                 }
 
                 // Compact section bar with one-click 32-agent catalog manager
-                HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 25)
+                        .accessibilityHidden(true)
                     Text("监控应用")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -256,20 +264,23 @@ struct SettingsWindowView: View {
                         .padding(.vertical, 1)
                         .background(Color.primary.opacity(0.065), in: Capsule())
 
-                    Spacer()
+                    if !didOpenWaterColorPicker && store.customWaterColors.isEmpty && !store.pinnedAgents.isEmpty {
+                        Text("点彩色圆点可换色")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
 
                     Button {
                         showCatalog = true
                     } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "square.grid.2x2.fill")
-                                .font(.system(size: 9.5, weight: .semibold))
-                            Text("选择应用")
-                                .font(.system(size: 10.5, weight: .medium))
-                        }
+                        Text("选择应用")
+                            .font(.system(size: 11, weight: .medium))
+                            .frame(width: SettingsWindowMetrics.headerActionsWidth, height: 22)
+                            .nativeGlassCapsuleButton()
                     }
-                    .controlSize(.small)
-                    .appleNativeGlassButton()
+                    .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .help("从 \(AgentID.allCases.count) 款主流 AI / Coding Agent 中自由勾选需要 Dock 液态玻璃效果的应用")
                 }
@@ -388,6 +399,7 @@ struct SettingsWindowView: View {
             onLogin: {
                 store.openWebLogin(for: agentID)
             },
+            onOpenColor: { didOpenWaterColorPicker = true },
             onColorChange: { hex in
                 store.setCustomWaterColor(hex, for: agentID)
             }
@@ -399,7 +411,7 @@ struct SettingsWindowView: View {
 
     private var titlebarHeader: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(nsImage: Bundle.main.image(forResource: "AppIcon") ?? NSApp.applicationIconImage ?? NSImage())
                     .resizable()
                     .interpolation(.high)
@@ -426,9 +438,10 @@ struct SettingsWindowView: View {
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(store.isMasterEnabled ? Color.primary : Color.secondary)
                     }
+                    .frame(width: SettingsWindowMetrics.headerActionsWidth - 36, height: 22)
+                    .nativeGlassCapsuleButton()
                 }
-                .controlSize(.small)
-                .appleNativeGlassButton()
+                .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help(statusHelpText)
 
@@ -444,10 +457,10 @@ struct SettingsWindowView: View {
                                 .controlSize(.mini)
                         }
                     }
-                    .frame(width: 14, height: 14)
+                    .frame(width: 30, height: 22)
+                    .nativeGlassCapsuleButton()
                 }
-                .controlSize(.small)
-                .appleNativeGlassButton()
+                .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .disabled(store.isRefreshing)
                 .help("立即刷新全部额度")
@@ -595,7 +608,7 @@ struct SettingsWindowView: View {
                         .init(title: "关闭", value: TooltipDetailMode.off)
                     ],
                     selection: $store.tooltipDetailMode,
-                    width: 186,
+                    width: SettingsWindowMetrics.preferenceControlWidth,
                     height: 24
                 )
             }
@@ -610,33 +623,32 @@ struct SettingsWindowView: View {
                     .help("开关 Dock 图标内部的余量展示，点击右侧胶囊可自由切换 11 种水波、光学仪表与微岛样式")
                 Spacer()
 
-                Button {
-                    showBadgeStudio = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Text("\(store.badgeStyle.shortTitle) · \(store.numberColorMode.title) · \(Int(round(store.badgeScale * 100)))%")
-                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(store.showDockBadge ? .primary : .secondary)
+                HStack(spacing: 6) {
+                    let summary = "\(store.badgeStyle.shortTitle) · \(store.numberColorMode.title) · \(Int(round(store.badgeScale * 100)))%"
+                    Button {
+                        showBadgeStudio = true
+                    } label: {
+                        Text(summary)
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .lineLimit(1)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .minimumScaleFactor(0.88)
+                            .foregroundStyle(store.showDockBadge ? .primary : .secondary)
+                            .padding(.horizontal, 4)
+                            .frame(maxWidth: .infinity, minHeight: 21)
+                            .nativeGlassCapsuleButton()
                     }
-                }
-                .controlSize(.small)
-                .appleNativeGlassButton()
-                .focusEffectDisabled()
-                .help("打开图标余量自定义工作台：实时调节大小、衬底浓度、色调与 11 款精选展示样式")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("调整图标余量，" + summary)
+                    .help("调整图标余量：" + summary)
 
-                Toggle("", isOn: $store.showDockBadge)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
-                    .focusEffectDisabled()
-                    .help("开启或关闭在 Dock 图标内部显示数字百分比/余量")
+                    Toggle("显示图标余量", isOn: $store.showDockBadge)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .fixedSize()
+                        .help("开启或关闭 Dock 图标内的余量展示")
+                }
+                .frame(width: SettingsWindowMetrics.preferenceControlWidth)
             }
             .padding(.horizontal, 12)
             .frame(height: 33)
@@ -956,6 +968,7 @@ private struct AgentBentoCard: View, Equatable {
     let onToggle: (Bool) -> Void
     let onRefresh: () -> Void
     let onLogin: () -> Void
+    let onOpenColor: () -> Void
     let onColorChange: (String?) -> Void
 
     nonisolated static func == (lhs: AgentBentoCard, rhs: AgentBentoCard) -> Bool {
@@ -1014,6 +1027,7 @@ private struct AgentBentoCard: View, Equatable {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .opacity(isEnabled ? 1.0 : 0.5)
+                .help(cardTooltip)
                 .popover(isPresented: $showDetailPopover, arrowEdge: .bottom) {
                     AgentDetailPopover(
                         agentID: agentID,
@@ -1029,6 +1043,7 @@ private struct AgentBentoCard: View, Equatable {
                 Spacer(minLength: 2)
 
                 Button {
+                    onOpenColor()
                     showColorPopover.toggle()
                 } label: {
                     Circle()
@@ -1044,6 +1059,7 @@ private struct AgentBentoCard: View, Equatable {
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
+                .accessibilityLabel("调整" + agentID.shortName + "的水波颜色")
                 .help("水波颜色：\(isCustomColor ? "自定义" : agentID.themeColorName)（点击自定义）")
                 .popover(isPresented: $showColorPopover, arrowEdge: .bottom) {
                     AgentColorPopover(
@@ -1116,11 +1132,11 @@ private struct AgentBentoCard: View, Equatable {
 
                         Spacer()
 
-                        if let url = agentID.webLoginURL {
-                            QuotaConnectionActions(url: url, needsLogin: snapshot?.requiresWebLogin == true,
+                        if snapshot != nil, let url = agentID.webLoginURL {
+                            QuotaConnectionActions(url: url, needsLogin: true, compact: true,
                                                   onRefresh: onRefresh, onLogin: onLogin)
                                 .font(.system(size: 10, weight: .medium))
-                        } else {
+                        } else if agentID.webLoginURL == nil {
                             Button {
                                 onRefresh()
                             } label: {
@@ -1143,7 +1159,6 @@ private struct AgentBentoCard: View, Equatable {
         .padding(.vertical, 6.5)
         .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52, alignment: .topLeading)
         .nativeGlassSurface(cornerRadius: 12)
-        .help(cardTooltip)
     }
 
     private var shortTitle: String {
@@ -1378,9 +1393,9 @@ private struct AgentDetailPopover: View {
 
                 Spacer()
 
-                if let url = agentID.webLoginURL {
-                    QuotaConnectionActions(url: url, needsLogin: liveSnap?.requiresWebLogin == true,
-                                          onRefresh: onRefresh, onLogin: onLogin)
+                if let liveSnap, let url = agentID.webLoginURL {
+                    QuotaConnectionActions(url: url, needsLogin: liveSnap.remainingPercent == nil,
+                                          onRefresh: nil, onLogin: onLogin)
                         .font(.system(size: 11, weight: .medium))
                 }
             }

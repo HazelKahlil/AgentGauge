@@ -4,39 +4,57 @@ import SwiftUI
 struct QuotaConnectionActions: View {
     let url: URL
     let needsLogin: Bool
-    let onRefresh: () -> Void
+    var compact = false
+    let onRefresh: (() -> Void)?
     let onLogin: () -> Void
 
     @State private var browserError: String?
 
     var body: some View {
-        HStack(spacing: 7) {
-            Button("查看官网") {
-                Task {
-                    do { try await openWebsite() }
-                    catch { browserError = error.localizedDescription }
+        Group {
+            if compact {
+                Menu {
+                    Button("登录同步…", action: onLogin)
+                    if let onRefresh { Button("重新检测额度", action: onRefresh) }
+                    websiteButton
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
-            .help("用默认浏览器查看，沿用浏览器的登录状态")
-            if needsLogin {
-                Button("登录同步", action: onLogin)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                    .help("在 AgentGauge 内登录，以便后台读取额度")
-            } else {
-                Menu("同步") {
-                    Button("重新检测额度", action: onRefresh)
-                    Button("在 AgentGauge 内登录…", action: onLogin)
-                }
+                .accessibilityLabel("额度连接操作")
+                .help("查看官网、登录同步或重新检测")
                 .menuStyle(.borderlessButton)
+            } else {
+                HStack(spacing: 7) {
+                    websiteButton
+                    if needsLogin || onRefresh == nil {
+                        Button(needsLogin ? "登录同步" : "在 App 内登录…", action: onLogin)
+                            .help("在 AgentGauge 内验证网页登录和额度")
+                    } else {
+                        Menu("同步") {
+                            if let onRefresh { Button("重新检测额度", action: onRefresh) }
+                            Button("在 AgentGauge 内登录…", action: onLogin)
+                        }
+                        .menuStyle(.borderlessButton)
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
             }
         }
         .fixedSize()
         .alert("无法打开默认浏览器", isPresented: Binding(
             get: { browserError != nil }, set: { if !$0 { browserError = nil } }
         )) { Button("好") {} } message: { Text(browserError ?? "") }
+    }
+
+    private var websiteButton: some View {
+        Button("查看官网") {
+            Task {
+                do { try await openWebsite() }
+                catch { browserError = error.localizedDescription }
+            }
+        }
+        .help("用默认浏览器查看，沿用浏览器的登录状态")
     }
 
     private func openWebsite() async throws {
