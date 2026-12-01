@@ -624,28 +624,31 @@ struct SettingsWindowView: View {
                 Spacer()
 
                 HStack(spacing: 6) {
-                    let appearance = "\(store.numberColorMode.title) · \(Int(round(store.badgeScale * 100)))%"
-                    let summary = "\(store.badgeStyle.shortTitle) · \(appearance)"
+                    let style = store.badgeStyle
+                    let summary = "\(style.shortTitle) · \(store.numberColorMode.title) · \(Int(round(store.badgeScale * 100)))%"
                     Button {
                         showBadgeStudio = true
                     } label: {
-                        ViewThatFits(in: .horizontal) {
-                            Text(summary).fixedSize()
-                            VStack(spacing: 0) {
-                                Text(store.badgeStyle.shortTitle)
-                                Text(appearance)
-                            }
-                            .fixedSize()
+                        HStack(spacing: 4) {
+                            Text(style == .braunAnalogNeedle ? "圆弧指针" : style.shortTitle)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(store.showDockBadge ? .primary : .secondary)
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity, minHeight: 23)
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .frame(height: 20)
                         .nativeGlassCapsuleButton()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("调整图标余量，" + summary)
                     .help("调整图标余量：" + summary)
+
+                    Spacer(minLength: 0)
 
                     Toggle("显示图标余量", isOn: $store.showDockBadge)
                         .toggleStyle(.switch)
