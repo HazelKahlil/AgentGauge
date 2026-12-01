@@ -194,13 +194,13 @@ public struct GeminiProvider: LocalQuotaSource {
         let outcome = await readPage(url, script, agentID.cookieDomainSuffixes)
         let data: Data
         switch outcome {
-        case .missingCookies: return unavailable("请先在同步窗口登录 Gemini", needsLogin: true)
+        case .missingCookies: return unavailable("请点击「登录同步」在默认浏览器登录", needsLogin: true)
         case .transientFailure: return unavailable("Gemini 用量页未响应，请重试")
         case .payload(let payload): data = payload
         }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         if json?["isLoginRedirect"] as? Bool == true {
-            return unavailable("Gemini 登录已过期，请在同步窗口登录", needsLogin: true)
+            return unavailable("Gemini 登录已过期，请点击「登录同步」", needsLogin: true)
         }
         guard let json,
               (json["loggedIn"] as? Bool) == true,

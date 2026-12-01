@@ -373,8 +373,11 @@ struct MenuBarPopoverView: View {
                             if let snap, let url = agentID.webLoginURL {
                                 QuotaConnectionActions(
                                     url: url, needsLogin: snap.remainingPercent == nil,
-                                    onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true) } },
-                                    onLogin: { onOpenLogin(agentID) }
+                                    onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) } },
+                                    onLogin: { onOpenLogin(agentID) },
+                                    onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
+                                        store.restoreLocalAutoDetection(for: agentID)
+                                    } : nil
                                 )
                                 .font(.system(size: 11, weight: .semibold))
                             } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity {

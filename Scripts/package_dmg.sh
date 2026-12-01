@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 新增 Kimi Code 独立支持、通栏博朗刻度列表与原生液态玻璃控件}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 新增 Kimi Code、默认浏览器自动同步登录态与原生液态玻璃设置页}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \

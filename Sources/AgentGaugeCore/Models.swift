@@ -327,16 +327,14 @@ extension AgentID {
 
     public var cookieDomainSuffixes: [String] {
         switch self {
-        case .codex: return ["chatgpt.com", "openai.com"]
-        case .antigravity: return []
-        case .claude: return ["claude.ai", "anthropic.com"]
-        case .cursor, .grokbot: return ["cursor.com", "grok.com", "x.ai"]
+        case .codex, .antigravity, .grokbot, .vscode: return []
+        case .claude: return ["claude.ai"]
+        case .cursor: return ["cursor.com"]
         case .windsurf: return ["windsurf.com", "codeium.com"]
-        case .workbuddy: return ["codebuddy.cn", "tencent.com", "workbuddy.cn"]
-        case .kimicode: return ["kimi.com", "kimi.ai", "moonshot.cn"]
-        case .trae: return ["trae.ai", "trae.cn"]
+        case .workbuddy: return ["codebuddy.cn"]
+        case .kimicode: return ["kimi.com", "kimi.ai"]
+        case .trae: return ["trae.ai"]
         case .kiro: return ["kiro.dev"]
-        case .vscode: return ["github.com"]
         case .qoder: return ["qoder.com"]
         case .zed: return ["zed.dev"]
         case .warp: return ["warp.dev"]
@@ -346,14 +344,34 @@ extension AgentID {
         case .grok: return ["grok.com", "x.ai"]
         case .deepseek: return ["deepseek.com"]
         case .kimi: return ["moonshot.cn", "moonshot.ai"]
-        case .chatglm: return ["bigmodel.cn", "chatglm.cn", "z.ai"]
-        case .qwen: return ["aliyun.com", "qwen.ai"]
-        case .doubao: return ["volcengine.com", "doubao.com"]
-        case .minimax: return ["minimaxi.com", "hailuoai.com", "minimax.io"]
+        case .chatglm: return ["bigmodel.cn"]
+        case .qwen: return ["aliyun.com"]
+        case .doubao: return ["volcengine.com"]
+        case .minimax: return ["minimaxi.com"]
         case .perplexity: return ["perplexity.ai"]
         case .lechat: return ["mistral.ai"]
         case .manus: return ["manus.im"]
         case .poe: return ["poe.com"]
+        }
+    }
+
+    /// Exact HTTPS request hosts whose host-only and parent-domain cookies may be imported for this product.
+    /// Prevents sibling subdomains (e.g. `mail.google.com`, `docs.google.com`) from ever being read or deleted.
+    public var allowedCookieRequestHosts: [String] {
+        guard let host = webLoginURL?.host?.lowercased() else { return [] }
+        switch self {
+        case .gemini:
+            return [host, "accounts.google.com"]
+        case .kimicode:
+            return [host, "kimi.com", "auth.kimi.com"]
+        case .cursor:
+            return [host, "www.cursor.com"]
+        case .grok:
+            return [host, "accounts.x.ai"]
+        case .windsurf:
+            return [host, "codeium.com"]
+        default:
+            return [host]
         }
     }
 }

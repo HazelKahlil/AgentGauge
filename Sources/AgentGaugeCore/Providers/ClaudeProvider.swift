@@ -240,7 +240,7 @@ public struct ClaudeProvider: LocalQuotaSource {
                 isWorking: isWorking,
                 sourceDescription: "Claude 未连接",
                 requiresWebLogin: true,
-                errorMessage: "请在同步窗口登录 Claude"
+                errorMessage: "请点击「登录同步」在默认浏览器登录 Claude"
             )
         case .transientFailure:
             return QuotaSnapshot(
@@ -262,7 +262,7 @@ public struct ClaudeProvider: LocalQuotaSource {
                     isWorking: isWorking,
                     sourceDescription: "Claude 未连接",
                     requiresWebLogin: redirected,
-                    errorMessage: redirected ? "请在同步窗口登录 Claude" : "Claude 页面尚未返回用量"
+                    errorMessage: redirected ? "请点击「登录同步」在默认浏览器登录 Claude" : "Claude 页面尚未返回用量"
                 )
             }
 

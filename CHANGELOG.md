@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed / 优化
 
+- **Default-Browser Login & Automatic Session Sync**: Clicking "Login & Sync" now opens the user's system default browser (e.g. Google Chrome) directly and automatically imports domain-scoped browser cookies (Chrome `v10`/130+ WAL, Arc, Edge, Brave, Firefox, Safari) to pull quotas without re-entering credentials in an embedded WebView.  
+  **默认浏览器一键跳转与登录态自动拉取**：「登录同步」直接跳转系统默认浏览器（如 Chrome 走原生 Google 登录），并按域自动同步浏览器登录态拉取额度，无需在内置窗口重复输密码；同时修复重定向中断导致的误超时。
 - **Refined Compact Single-Column Settings & Native macOS 26 Tahoe Liquid Glass Controls**: Upgraded Settings to a 436pt soft-rounded inset-grouped list with 10-cell Braun precision quota ticks, color-wheel water-tint swatches, Liquid Glass sliding segmented controls, native macOS 26 Tahoe switches & sliders, bottom app selector bar, and a zero-stall slide-up Running Logs drawer.  
   **全新通栏清册设置界面与原生 macOS 26 Tahoe 液态玻璃控件**：设置窗口升级为 18pt 柔圆通栏单列列表 + 10 格博朗刻度条 + 色环换色微标 + 底置应用选择栏 + 融合运行日志抽屉，全面启用原生 macOS 26 Liquid Glass 胶囊开关、滑块与丝滑拖拽分段器。
 

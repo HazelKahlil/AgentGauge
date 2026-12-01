@@ -227,7 +227,7 @@ public struct GenericWebUsageProvider: UsageProvider {
                 isWorking: isRunning,
                 sourceDescription: "\(agentID.shortName) 未连接",
                 requiresWebLogin: true,
-                errorMessage: "点击「登录」连接 \(agentID.shortName)"
+                errorMessage: "请点击「登录同步」连接 \(agentID.shortName)"
             )
         case .transientFailure:
             return QuotaSnapshot(
@@ -249,7 +249,7 @@ public struct GenericWebUsageProvider: UsageProvider {
                     isWorking: isRunning,
                     sourceDescription: "\(agentID.shortName) 未连接",
                     requiresWebLogin: redirected,
-                    errorMessage: redirected ? "请在同步窗口登录 \(agentID.shortName)" : "官网页面未显示可识别的额度"
+                    errorMessage: redirected ? "请点击「登录同步」在默认浏览器登录 \(agentID.shortName)" : "官网页面未显示可识别的额度"
                 )
             }
 

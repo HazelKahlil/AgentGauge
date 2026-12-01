@@ -71,15 +71,41 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
     // Ephemeral equality token, scoped to cookies that can reach this exact product URL.
     // Never persisted or logged. Do not compare anonymous/empty stores as proof of identity.
     static func sessionStamp(for id: AgentID) async -> Int? {
-        guard let url = id.webLoginURL else { return nil }
-        let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
-        return sessionStamp(cookies: cookies, url: url)
+        await sessionStamp(for: id, in: .default())
     }
 
-    static func sessionStamp(cookies: [HTTPCookie], url: URL) -> Int? {
+    static func sessionStamp(for id: AgentID, in dataStore: WKWebsiteDataStore) async -> Int? {
+        guard let url = id.webLoginURL else { return nil }
+        let cookies = await dataStore.httpCookieStore.allCookies()
+        return sessionStamp(cookies: cookies, url: url, now: Date())
+    }
+
+    static func makeEphemeralSessionContext(
+        seededWith records: [ImportedCookieRecord]
+    ) async -> (readPage: QuotaPageReader, sessionStamp: @MainActor (AgentID) async -> Int?) {
+        let store = WKWebsiteDataStore.nonPersistent()
+        for record in records {
+            if let cookie = record.toHTTPCookie() {
+                await store.httpCookieStore.setCookie(cookie)
+            }
+        }
+        let reader: QuotaPageReader = { url, script, suffixes in
+            await WebUsageFetcher.shared.evaluatePageOutcome(
+                url: url,
+                script: script,
+                requireExistingCookiesFor: suffixes,
+                dataStore: store
+            )
+        }
+        let stampReader: @MainActor (AgentID) async -> Int? = { id in
+            await WebUsageFetcher.sessionStamp(for: id, in: store)
+        }
+        return (reader, stampReader)
+    }
+
+    nonisolated static func sessionStamp(cookies: [HTTPCookie], url: URL, now: Date = Date()) -> Int? {
         guard let host = url.host?.lowercased() else { return nil }
         let requestPath = url.path.isEmpty ? "/" : url.path
-        let now = Date()
         let relevant = cookies.filter {
             let path = $0.path
             guard requestPath == path || (requestPath.hasPrefix(path) && (path.hasSuffix("/") || requestPath.dropFirst(path.count).first == "/")),
@@ -93,7 +119,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
             let name = $0.name.lowercased()
             guard !name.contains("csrf"), !name.contains("xsrf") else { return false }
             return name.contains("session") || name.contains("auth") || name.contains("token")
-                || ["sid", "ssid", "hsid", "sso", "sso-rw", "__secure-1psid", "__secure-3psid"].contains(name)
+                || ["sid", "ssid", "hsid", "sapisid", "apisid", "sso", "sso-rw", "skey", "p_skey", "jwt", "__secure-1psid", "__secure-3psid"].contains(name)
         }
         guard !sessionCookies.isEmpty else { return nil }
         var hash = Hasher()
@@ -112,19 +138,21 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
         lastCookieFetch = .distantPast
     }
 
-    public func hasCookies(matchingDomainSuffixes suffixes: [String]) async -> Bool {
+    public func hasCookies(matchingDomainSuffixes suffixes: [String], in dataStore: WKWebsiteDataStore = .default()) async -> Bool {
         guard !suffixes.isEmpty else { return false }
         let now = Date()
         let domains: [String]
-        if let cached = cachedCookieDomains, now.timeIntervalSince(lastCookieFetch) < 30.0 {
+        if dataStore === WKWebsiteDataStore.default(),
+           let cached = cachedCookieDomains,
+           now.timeIntervalSince(lastCookieFetch) < 30.0 {
             domains = cached
         } else {
             let generation = cookieGeneration
-            let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+            let cookies = await dataStore.httpCookieStore.allCookies()
             domains = Array(Set(cookies.map {
                 $0.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
             }))
-            if cookieGeneration == generation {
+            if dataStore === WKWebsiteDataStore.default(), cookieGeneration == generation {
                 cachedCookieDomains = domains
                 lastCookieFetch = Date()
             }
@@ -182,9 +210,10 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
     public func evaluatePageOutcome(
         url: URL,
         script: String,
-        requireExistingCookiesFor suffixes: [String]? = nil
+        requireExistingCookiesFor suffixes: [String]? = nil,
+        dataStore: WKWebsiteDataStore = .default()
     ) async -> WebFetchOutcome {
-        if let suffixes, !(await hasCookies(matchingDomainSuffixes: suffixes)) {
+        if let suffixes, !(await hasCookies(matchingDomainSuffixes: suffixes, in: dataStore)) {
             return .missingCookies
         }
 
@@ -203,7 +232,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
                 self.pendingScript = script
 
                 let config = WKWebViewConfiguration()
-                config.websiteDataStore = .default()
+                config.websiteDataStore = dataStore
                 config.suppressesIncrementalRendering = true
                 if let ruleList {
                     config.userContentController.add(ruleList)
@@ -217,7 +246,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
                 self.timeoutTask?.cancel()
                 self.timeoutTask = Task { @MainActor [weak self] in
                     do {
-                        try await Task.sleep(nanoseconds: 10_500_000_000)
+                        try await Task.sleep(nanoseconds: 14_000_000_000)
                     } catch {
                         // Cancelled cleanly — never finish a newer or already-settled request!
                         return
@@ -327,16 +356,28 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
         }
     }
 
-    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if webView === hiddenWebView {
-            finishPending(requestID: activeRequestID, result: .transientFailure)
+    nonisolated public static func isBenignRedirectInterruption(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            return true
         }
+        // WebKitErrorDomain 102 = Frame load interrupted (normal during HTTP/OAuth/SPA client redirects)
+        if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 {
+            return true
+        }
+        return false
+    }
+
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard webView === hiddenWebView else { return }
+        if Self.isBenignRedirectInterruption(error) { return }
+        finishPending(requestID: activeRequestID, result: .transientFailure)
     }
 
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if webView === hiddenWebView {
-            finishPending(requestID: activeRequestID, result: .transientFailure)
-        }
+        guard webView === hiddenWebView else { return }
+        if Self.isBenignRedirectInterruption(error) { return }
+        finishPending(requestID: activeRequestID, result: .transientFailure)
     }
 
     private func finishPending(requestID: UInt64, result: WebFetchOutcome) {

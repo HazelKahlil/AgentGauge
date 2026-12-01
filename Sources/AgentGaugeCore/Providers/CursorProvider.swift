@@ -208,7 +208,7 @@ public struct CursorProvider: LocalQuotaSource {
                 isWorking: isWorking,
                 sourceDescription: "Cursor 未登录",
                 requiresWebLogin: true,
-                errorMessage: "请在 Cursor 客户端或点击「登录」连接账号"
+                errorMessage: "请在 Cursor 客户端或点击「登录同步」连接账号"
             )
         case .transientFailure:
             return QuotaSnapshot(
@@ -230,7 +230,7 @@ public struct CursorProvider: LocalQuotaSource {
                     isWorking: isWorking,
                     sourceDescription: "Cursor 未登录",
                     requiresWebLogin: redirected,
-                    errorMessage: redirected ? "请在同步窗口登录 Cursor" : "Cursor 页面尚未显示用量"
+                    errorMessage: redirected ? "请点击「登录同步」在默认浏览器登录 Cursor" : "Cursor 页面尚未显示用量"
                 )
             }
 

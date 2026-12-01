@@ -215,7 +215,7 @@ public struct WorkBuddyProvider: UsageProvider {
                 isWorking: isWorking,
                 sourceDescription: "WorkBuddy Web",
                 requiresWebLogin: true,
-                errorMessage: "请点击「登录」同步 CodeBuddy 积分"
+                errorMessage: "请点击「登录同步」连接 CodeBuddy 积分"
             )
         case .transientFailure:
             // CRITICAL: Timeout / slow SPA load is NOT a logout — preserve cached 3177/6068 credits!

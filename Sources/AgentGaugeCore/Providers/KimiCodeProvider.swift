@@ -471,11 +471,6 @@ public struct KimiCodeProvider: LocalQuotaSource {
         const cookieMatch = (document.cookie || '').match(/(?:^|;\\s*)kimi-auth=([^;]+)/);
         if (cookieMatch && cookieMatch[1]) bearer = decodeURIComponent(cookieMatch[1]);
       } catch (e) {}
-      if (!bearer) {
-        try {
-          bearer = localStorage.getItem('access_token') || localStorage.getItem('kimi-auth') || null;
-        } catch (e) {}
-      }
 
       // Extract email strictly from account/profile/header nodes (never arbitrary article/code body text)
       let email = null;
@@ -777,7 +772,7 @@ public struct KimiCodeProvider: LocalQuotaSource {
                 isWorking: isWorking,
                 sourceDescription: "Kimi Code 未连接",
                 requiresWebLogin: redirected,
-                errorMessage: redirected ? "请在同步窗口登录 Kimi Code" : "控制台页面未显示可识别的额度"
+                errorMessage: redirected ? "请点击「登录同步」在默认浏览器登录 Kimi Code" : "控制台页面未显示可识别的额度"
             )
         }
     }

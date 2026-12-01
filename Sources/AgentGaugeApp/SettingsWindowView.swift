@@ -617,16 +617,20 @@ struct SettingsWindowView: View {
             waterColor: wc,
             waterColorHex: wc.srgbHexString,
             isCustomColor: store.customWaterColors[agentID] != nil,
+            hasPreferredWeb: store.hasPreferredWebOverride(for: agentID),
             numberColorMode: store.numberColorMode,
             onToggle: { enabled in
                 store.toggleAgent(agentID, enabled: enabled)
             },
             onRefresh: {
-                Task { await store.refresh(agentID: agentID, forceWebProbe: true) }
+                Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) }
             },
             onLogin: {
                 store.openWebLogin(for: agentID)
             },
+            onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
+                store.restoreLocalAutoDetection(for: agentID)
+            } : nil,
             onOpenColor: {
                 if !didUseColorWheel {
                     DispatchQueue.main.async {
@@ -1311,10 +1315,12 @@ private struct AgentListRow: View, Equatable {
     let waterColor: NSColor
     let waterColorHex: String
     let isCustomColor: Bool
+    let hasPreferredWeb: Bool
     let numberColorMode: NumberColorMode
     let onToggle: (Bool) -> Void
     let onRefresh: () -> Void
     let onLogin: () -> Void
+    let onRestoreLocal: (() -> Void)?
     let onOpenColor: () -> Void
     let onColorChange: (String?) -> Void
 
@@ -1326,6 +1332,7 @@ private struct AgentListRow: View, Equatable {
             && lhs.showPercentageSign == rhs.showPercentageSign
             && lhs.waterColorHex == rhs.waterColorHex
             && lhs.isCustomColor == rhs.isCustomColor
+            && lhs.hasPreferredWeb == rhs.hasPreferredWeb
             && lhs.numberColorMode == rhs.numberColorMode
     }
 
@@ -1465,9 +1472,15 @@ private struct AgentListRow: View, Equatable {
                         .help(message)
 
                         if snapshot != nil, let url = agentID.webLoginURL {
-                            QuotaConnectionActions(url: url, needsLogin: true, compact: true,
-                                                  onRefresh: onRefresh, onLogin: onLogin)
-                                .font(.system(size: 10, weight: .medium))
+                            QuotaConnectionActions(
+                                url: url,
+                                needsLogin: snapshot?.requiresWebLogin == true,
+                                compact: true,
+                                onRefresh: onRefresh,
+                                onLogin: onLogin,
+                                onRestoreLocal: onRestoreLocal
+                            )
+                            .font(.system(size: 10, weight: .medium))
                         } else {
                             Button {
                                 onRefresh()
@@ -1762,9 +1775,16 @@ private struct AgentDetailPopover: View {
                 Spacer()
 
                 if let liveSnap, let url = agentID.webLoginURL {
-                    QuotaConnectionActions(url: url, needsLogin: liveSnap.remainingPercent == nil,
-                                          onRefresh: nil, onLogin: onLogin)
-                        .font(.system(size: 11, weight: .medium))
+                    QuotaConnectionActions(
+                        url: url,
+                        needsLogin: liveSnap.remainingPercent == nil,
+                        onRefresh: nil,
+                        onLogin: onLogin,
+                        onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
+                            store.restoreLocalAutoDetection(for: agentID)
+                        } : nil
+                    )
+                    .font(.system(size: 11, weight: .medium))
                 }
             }
         }

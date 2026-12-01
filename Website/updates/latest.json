@@ -7,10 +7,10 @@
     "全新 436pt 柔圆通栏清册设置界面：恢复 10 格博朗刻度条，配备色环微标、底置应用选择栏与丝滑运行日志抽屉。",
     "全面接入 macOS 26 Tahoe 原生 Liquid Glass 胶囊开关、滑块与丝滑滑动分段器。"
   ],
-  "publishedAt" : "2026-12-01T14:30:21Z",
-  "sha256" : "3771cb711794ab7d9cb4083fc76b487deebfd03953a9537a3b9aba0af860105b",
-  "signature" : "cMQH5lE3yLJYRkeaEekfl51pzr0u8d8vxUV0JpZ65yZzCe8zq+QyC7V/EmOJDEBL/PmSyXVznw5v7knX6j6WDA==",
-  "title" : "v1.4.0 · 新增 Kimi Code 独立支持、通栏博朗刻度列表与原生液态玻璃控件",
+  "publishedAt" : "2026-12-01T22:23:08Z",
+  "sha256" : "e3febd73bcd42865dc55f96f7dadc420055453d9e2cbf7ac80a256b9f7176267",
+  "signature" : "QrfCJeDkJiZK9STjUoUc6C7xnyY6r6dhop+q9ltLoQP6gfJCok74D0k48UmvX4bkmGGEPX51Fp7ooThc+hLKDQ==",
+  "title" : "v1.4.0 · 新增 Kimi Code、默认浏览器自动同步登录态与原生液态玻璃设置页",
   "urgency" : "recommended",
   "version" : "1.4.0",
   "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"

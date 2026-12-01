@@ -667,7 +667,7 @@ public struct VendorTokenPlanProvider: UsageProvider {
             isWorking: isRunning,
             sourceDescription: webFailure?.sourceDescription ?? "\(agentID.shortName) 未连接",
             requiresWebLogin: webFailure?.requiresWebLogin ?? (agentID.webLoginURL != nil),
-            errorMessage: webFailure?.errorMessage ?? (agentID.localAuthGuidance ?? "请在同步窗口登录 \(agentID.shortName)")
+            errorMessage: webFailure?.errorMessage ?? (agentID.localAuthGuidance ?? "请点击「登录同步」在默认浏览器登录 \(agentID.shortName)")
         )
     }
 
