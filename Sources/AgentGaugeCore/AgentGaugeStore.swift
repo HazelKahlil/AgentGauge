@@ -302,6 +302,12 @@ public final class AgentGaugeStore: ObservableObject {
         }
     }
 
+    private var pendingFDAAutoSyncAgents: Set<AgentID> {
+        didSet {
+            defaults.set(pendingFDAAutoSyncAgents.map(\.rawValue), forKey: "AgentGauge.pendingFDAAutoSync")
+        }
+    }
+
     private let overlayManager = OverlayManager()
     private let providers: [any UsageProvider] = ProviderRegistry.allProviders()
     private var refreshTimer: Timer?
@@ -501,6 +507,12 @@ public final class AgentGaugeStore: ObservableObject {
             self.browserSyncedAgents = []
         }
 
+        if let savedPendingFDA = defaults.stringArray(forKey: "AgentGauge.pendingFDAAutoSync") {
+            self.pendingFDAAutoSyncAgents = Set(savedPendingFDA.compactMap(AgentID.init(rawValue:)))
+        } else {
+            self.pendingFDAAutoSyncAgents = []
+        }
+
         self.accessibilityTrusted = overlayManager.isAccessibilityTrusted
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
     }
@@ -540,6 +552,15 @@ public final class AgentGaugeStore: ObservableObject {
 
         Task {
             await refreshAll()
+            let resumeIDs = pendingFDAAutoSyncAgents.filter { enabledAgents.contains($0) }
+            if !resumeIDs.isEmpty, Self.blockedDefaultBrowserDataStoreName() == nil {
+                for id in resumeIDs {
+                    await refresh(agentID: id, forceWebProbe: true, allowKeychainPrompt: true)
+                    if snapshots[id]?.remainingPercent != nil {
+                        pendingFDAAutoSyncAgents.remove(id)
+                    }
+                }
+            }
         }
     }
 
@@ -755,9 +776,128 @@ public final class AgentGaugeStore: ObservableObject {
     }
 
     /// Syncs session directly from the system default browser if already signed in there;
-    /// only opens the default browser login page when no active logged-in session is available yet.
+    /// guides Full Disk Access if macOS blocks reading the browser directory, or opens the browser when logged out.
     public func openWebLogin(for agentID: AgentID) {
-        startBrowserLoginSync(for: agentID, useEphemeralBrowserStore: true)
+        startBrowserLoginSync(
+            for: agentID,
+            useEphemeralBrowserStore: true,
+            checkDiskPermissionBlock: { Self.blockedDefaultBrowserDataStoreName() },
+            openPrivacySettings: Self.openFullDiskAccessSettings
+        )
+    }
+
+    /// Optional in-app WebKit login window (requires zero Full Disk Access or Keychain permissions).
+    public func openEmbeddedWebLogin(for agentID: AgentID) {
+        guard agentID.usesWebKitSessionForQuota, let url = agentID.webLoginURL else { return }
+        cancelBrowserLoginSync(for: agentID)
+        browserSyncedAgents.remove(agentID)
+        pendingFDAAutoSyncAgents.remove(agentID)
+        guard let provider = providers.first(where: { $0.agentID == agentID }) else { return }
+        let canRestoreLocal = (provider is any LocalQuotaSource) && hasPreferredWebOverride(for: agentID)
+        let restoreAction: (@MainActor () -> Void)? = canRestoreLocal ? { @MainActor [weak self] in
+            self?.restoreLocalAutoDetection(for: agentID)
+        } : nil
+        WebUsageFetcher.shared.presentLoginWindow(
+            for: agentID,
+            url: url,
+            useLocal: restoreAction,
+            check: { @MainActor [weak self] () async -> QuotaSnapshot? in
+                guard let self else { return nil }
+                return await self.refreshProvider(
+                    provider,
+                    forceWebProbe: true,
+                    checkingLogin: true,
+                    requireBrowserCookieSync: false,
+                    useEphemeralBrowserStore: false,
+                    allowInteractiveKeychain: false
+                )
+            },
+            onClose: { @MainActor [weak self] in
+                self?.cancelLoginCheck(for: agentID)
+            }
+        )
+    }
+
+    nonisolated public static func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Detects whether macOS System Policy (`EPERM` / `NSFileReadNoPermissionError`) is blocking read access
+    /// to the user's active default browser data directory (e.g. `~/Library/Application Support/Google/Chrome` on macOS 15.4+/26+).
+    nonisolated public static func blockedDefaultBrowserDataStoreName(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        defaultBundleID: String? = nil
+    ) -> String? {
+        let resolvedBundle: String?
+        if let defaultBundleID {
+            resolvedBundle = defaultBundleID
+        } else {
+            guard let appURL = DefaultBrowserLauncher.defaultBrowserApplicationURL() else { return nil }
+            resolvedBundle = Bundle(url: appURL)?.bundleIdentifier
+        }
+        guard let bid = resolvedBundle?.lowercased(), !bid.isEmpty,
+              let source = BrowserCookieImporter.standardSources.first(where: { src in
+                  src.bundleIDs.contains { $0.lowercased() == bid }
+              }) else {
+            return nil
+        }
+
+        func isPermissionError(_ error: Error) -> Bool {
+            let ns = error as NSError
+            if ns.domain == NSCocoaErrorDomain && ns.code == NSFileReadNoPermissionError { return true }
+            if ns.domain == NSPOSIXErrorDomain && (ns.code == Int(EPERM) || ns.code == Int(EACCES)) { return true }
+            if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+                if underlying.domain == NSPOSIXErrorDomain && (underlying.code == Int(EPERM) || underlying.code == Int(EACCES)) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        let fm = FileManager.default
+        switch source {
+        case .chromium(let name, _, let relPath, _):
+            let dir = homeDirectory.appendingPathComponent(relPath, isDirectory: true)
+            let localState = dir.appendingPathComponent("Local State")
+            if fm.fileExists(atPath: localState.path) {
+                do {
+                    let fh = try FileHandle(forReadingFrom: localState)
+                    try? fh.close()
+                } catch where isPermissionError(error) {
+                    return name
+                } catch {}
+            } else if fm.fileExists(atPath: dir.path) {
+                do {
+                    _ = try fm.contentsOfDirectory(atPath: dir.path)
+                } catch where isPermissionError(error) {
+                    return name
+                } catch {}
+            }
+        case .firefox(let name, _, let relPath):
+            let dir = homeDirectory.appendingPathComponent(relPath, isDirectory: true)
+            if fm.fileExists(atPath: dir.path) {
+                do {
+                    _ = try fm.contentsOfDirectory(atPath: dir.path)
+                } catch where isPermissionError(error) {
+                    return name
+                } catch {}
+            }
+        case .safari(let name, _, let relFiles):
+            for rel in relFiles {
+                let file = homeDirectory.appendingPathComponent(rel)
+                if fm.fileExists(atPath: file.path) {
+                    do {
+                        let fh = try FileHandle(forReadingFrom: file)
+                        try? fh.close()
+                    } catch where isPermissionError(error) {
+                        return name
+                    } catch {}
+                }
+            }
+        }
+        return nil
     }
 
     @MainActor
@@ -820,6 +960,8 @@ public final class AgentGaugeStore: ObservableObject {
     func startBrowserLoginSync(
         for agentID: AgentID,
         useEphemeralBrowserStore: Bool = false,
+        checkDiskPermissionBlock: @escaping @Sendable () -> String? = { nil },
+        openPrivacySettings: @escaping @Sendable () -> Void = {},
         openBrowser: @escaping @Sendable (URL) async throws -> Void = { try await DefaultBrowserLauncher.openInDefaultBrowser($0) },
         syncCookies: @escaping BrowserCookieSyncer = AgentGaugeStore.liveBrowserCookieSync,
         readPage: @escaping QuotaPageReader = WebUsageFetcher.readQuotaPage,
@@ -830,6 +972,32 @@ public final class AgentGaugeStore: ObservableObject {
         cancelBrowserLoginSync(for: agentID)
 
         guard let provider = providers.first(where: { $0.agentID == agentID }) else { return }
+
+        // Check upfront if macOS System Policy (`com.apple.macl`) is blocking read access to the default browser folder
+        if let blockedBrowser = checkDiskPermissionBlock() {
+            pendingFDAAutoSyncAgents.insert(agentID)
+            pendingBrowserLoginParams[agentID] = (
+                useEphemeralStore: useEphemeralBrowserStore,
+                syncCookies: syncCookies,
+                readPage: readPage,
+                sessionStamp: sessionStamp
+            )
+            let msg = "请在「完全磁盘访问权限」勾选 AgentGauge 以同步 \(blockedBrowser)（或点 ⋯ 内置登录）"
+            let blockedSnap = QuotaSnapshot(
+                agentID: agentID,
+                remainingPercent: nil,
+                isWorking: snapshots[agentID]?.isWorking ?? false,
+                sourceDescription: agentID.shortName,
+                requiresWebLogin: true,
+                errorMessage: msg
+            )
+            rawSnapshots[agentID] = blockedSnap
+            snapshots[agentID] = blockedSnap
+            overlayManager.updateSnapshots(snapshots)
+            AppLogger.shared.log(agentID.displayName, "macOS 拦截读取 \(blockedBrowser) 目录，已打开「完全磁盘访问权限」（勾选重启后自动同步，或点 ⋯ 用内置网页登录）")
+            openPrivacySettings()
+            return
+        }
         let syncToken = UUID()
         browserLoginSyncTokens[agentID] = syncToken
         pendingBrowserLoginParams[agentID] = (

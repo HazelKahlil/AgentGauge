@@ -375,6 +375,7 @@ struct MenuBarPopoverView: View {
                                     url: url, needsLogin: snap.remainingPercent == nil,
                                     onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) } },
                                     onLogin: { onOpenLogin(agentID) },
+                                    onEmbeddedLogin: { store.openEmbeddedWebLogin(for: agentID) },
                                     onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
                                         store.restoreLocalAutoDetection(for: agentID)
                                     } : nil

@@ -609,4 +609,32 @@ final class BrowserCookieImporterTests: XCTestCase {
         XCTAssertNil(cleaned["ANTIGRAVITY_AGENT"])
         XCTAssertEqual(cleaned["HOME"], "/Users/tester")
     }
+
+    @MainActor
+    func testDiskPermissionBlockOpensFullDiskAccessInsteadOfBouncingToBrowser() async throws {
+        let suiteName = "AgentGaugeFDABlockTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let store = AgentGaugeStore(defaults: defaults)
+        store.enabledAgents.insert(.gemini)
+
+        var openedURLs: [URL] = []
+        var openedPrivacySettings = false
+
+        store.startBrowserLoginSync(
+            for: .gemini,
+            checkDiskPermissionBlock: { "Google Chrome" },
+            openPrivacySettings: {
+                MainActor.assumeIsolated { openedPrivacySettings = true }
+            },
+            openBrowser: { url in
+                await MainActor.run { openedURLs.append(url) }
+            }
+        )
+
+        XCTAssertTrue(openedPrivacySettings, "Must open Full Disk Access settings when macOS blocks reading Chrome folder")
+        XCTAssertTrue(openedURLs.isEmpty, "Must NOT bounce user out to browser page when disk permission is blocked")
+        XCTAssertEqual(defaults.stringArray(forKey: "AgentGauge.pendingFDAAutoSync"), [AgentID.gemini.rawValue])
+        XCTAssertTrue(store.snapshots[.gemini]?.errorMessage?.contains("完全磁盘访问权限") == true)
+    }
 }

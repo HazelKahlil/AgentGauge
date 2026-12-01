@@ -8,6 +8,7 @@ struct QuotaConnectionActions: View {
     var compact = false
     let onRefresh: (() -> Void)?
     let onLogin: () -> Void
+    var onEmbeddedLogin: (() -> Void)? = nil
     var onRestoreLocal: (() -> Void)? = nil
 
     @State private var browserError: String?
@@ -52,6 +53,9 @@ struct QuotaConnectionActions: View {
 
                     Menu {
                         Button("浏览器登录同步", action: onLogin)
+                        if let onEmbeddedLogin {
+                            Button("应用内网页登录（免磁盘权限）", action: onEmbeddedLogin)
+                        }
                         if let onRefresh {
                             Button("重新检测额度", action: onRefresh)
                         }

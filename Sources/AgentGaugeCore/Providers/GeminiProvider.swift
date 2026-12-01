@@ -120,8 +120,9 @@ public struct GeminiProvider: LocalQuotaSource {
           let text = readText();
 
           // Only click sidebar Settings -> Usage limits if Gemini redirected away from `/usage` (e.g. `/app`);
-          // when already on `/usage`, let Angular finish hydrating without prematurely toggling menus.
-          if (!location.pathname.startsWith('/usage') && !/(?:当前用量|每周限额|Current\\s*usage|Weekly\\s*limit)/i.test(text)) {
+          // when already on `/usage` or `/u/0/usage`, let Angular finish hydrating without prematurely toggling menus.
+          const isUsagePath = /\\/usage(?:\\/|$)/i.test(location.pathname || '');
+          if (!isUsagePath && !/(?:当前用量|当前使用量|当前使用情况|目前用量|每周限额|每周上限|每週限額|Current\\s*usage|Weekly\\s*limit)/i.test(text)) {
             const clickByText = (re) => {
               const els = document.querySelectorAll('button, a, [role="menuitem"], [role="tab"], mat-list-item');
               for (const el of els) {
@@ -130,10 +131,10 @@ public struct GeminiProvider: LocalQuotaSource {
               }
               return false;
             };
-            if (!clickByText(/(?:用量限额|Usage\\s*limits)/i)) {
-              if (clickByText(/(?:设置和帮助|设置|Settings)/i)) {
+            if (!clickByText(/(?:用量限额|用量上限|使用限额|Usage\\s*limits)/i)) {
+              if (clickByText(/(?:设置和帮助|设置|設定|Settings)/i)) {
                 await new Promise(r => setTimeout(r, 450));
-                clickByText(/(?:用量限额|Usage\\s*limits)/i);
+                clickByText(/(?:用量限额|用量上限|使用限额|Usage\\s*limits)/i);
               }
             }
             await new Promise(r => setTimeout(r, 650));
@@ -142,8 +143,8 @@ public struct GeminiProvider: LocalQuotaSource {
 
           const windows = [];
 
-          // 1. Match "当前用量 / Current usage ... 已使用 X% / X% used ... 重置时间：..."
-          const curBlock = text.match(/(?:当前用量|Current\\s*usage)[\\s\\S]{0,160}?(?:(?:已使用|已用)\\s*(\\d+(?:\\.\\d+)?)\\s*%|(\\d+(?:\\.\\d+)?)\\s*%\\s*used)(?:[\\s\\S]{0,90}?(?:重置时间|Resets?\\s*(?:at|in|on)?)[：:\\s]*([^\\n]+))?/i);
+          // 1. Match "当前用量 / 当前使用量 / Current usage ... 已使用 X% / X% used ... 重置时间：..."
+          const curBlock = text.match(/(?:当前用量|当前使用量|当前使用情况|目前用量|目前使用量|Current\\s*usage)[\\s\\S]{0,180}?(?:(?:已使用|已用)\\s*(\\d+(?:\\.\\d+)?)\\s*%|(\\d+(?:\\.\\d+)?)\\s*%\\s*(?:used|已使用|已用))(?:[\\s\\S]{0,100}?(?:重置时间|將於|将于|Resets?\\s*(?:at|in|on)?)[：:\\s]*([^\\n]+))?/i);
           if (curBlock) {
             const used = parseFloat(curBlock[1] ?? curBlock[2]);
             if (!isNaN(used)) {
@@ -156,15 +157,15 @@ public struct GeminiProvider: LocalQuotaSource {
             }
           }
 
-          // 2. Match "每周限额 / Weekly limit ... 已使用 Y% / Y% used ... 重置时间：..."
-          const wkBlock = text.match(/(?:每周限额|Weekly\\s*limit)[\\s\\S]{0,160}?(?:(?:已使用|已用)\\s*(\\d+(?:\\.\\d+)?)\\s*%|(\\d+(?:\\.\\d+)?)\\s*%\\s*used)(?:[\\s\\S]{0,90}?(?:重置时间|Resets?\\s*(?:at|in|on)?)[：:\\s]*([^\\n]+))?/i);
+          // 2. Match "每周限额 / 每周上限 / Weekly limit ... 已使用 Y% / Y% used ... 重置时间：..."
+          const wkBlock = text.match(/(?:每周限额|每周上限|每週限額|每週上限|周限额|Weekly\\s*limit)[\\s\\S]{0,180}?(?:(?:已使用|已用)\\s*(\\d+(?:\\.\\d+)?)\\s*%|(\\d+(?:\\.\\d+)?)\\s*%\\s*(?:used|已使用|已用))(?:[\\s\\S]{0,100}?(?:重置时间|將於|将于|Resets?\\s*(?:at|in|on)?)[：:\\s]*([^\\n]+))?/i);
           if (wkBlock) {
             const used = parseFloat(wkBlock[1] ?? wkBlock[2]);
             if (!isNaN(used)) {
               // Note: in Gemini UI, reset line can appear right BEFORE "已使用 0%" inside the Weekly row!
               let rText = wkBlock[3] ? wkBlock[3].trim() : null;
               if (!rText) {
-                const preReset = wkBlock[0].match(/(?:重置时间|Resets?\\s*(?:at|in|on)?)[：:\\s]*([^\\n]+?)(?:\\s*(?:已使用|已用|\\d+%))/i);
+                const preReset = wkBlock[0].match(/(?:重置时间|將於|将于|Resets?\\s*(?:at|in|on)?)[：:\\s]*([^\\n]+?)(?:\\s*(?:已使用|已用|\\d+%))/i);
                 if (preReset) rText = preReset[1].trim();
               }
               windows.push({
@@ -198,9 +199,11 @@ public struct GeminiProvider: LocalQuotaSource {
             planTier = 'Google AI Pro';
           }
 
+          const hasSignInGate = windows.length === 0 && !!document.querySelector('a[href*="accounts.google.com/ServiceLogin"], a[href*="accounts.google.com/v3/signin"]');
+
           return JSON.stringify({
             loggedIn: windows.length > 0,
-            isLoginRedirect: false,
+            isLoginRedirect: hasSignInGate,
             windows,
             email,
             planTier,

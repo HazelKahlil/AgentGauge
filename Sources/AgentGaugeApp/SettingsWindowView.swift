@@ -1478,6 +1478,7 @@ private struct AgentListRow: View, Equatable {
                                 compact: true,
                                 onRefresh: onRefresh,
                                 onLogin: onLogin,
+                                onEmbeddedLogin: { AgentGaugeStore.shared.openEmbeddedWebLogin(for: agentID) },
                                 onRestoreLocal: onRestoreLocal
                             )
                             .font(.system(size: 10, weight: .medium))
@@ -1780,6 +1781,7 @@ private struct AgentDetailPopover: View {
                         needsLogin: liveSnap.remainingPercent == nil,
                         onRefresh: nil,
                         onLogin: onLogin,
+                        onEmbeddedLogin: { store.openEmbeddedWebLogin(for: agentID) },
                         onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
                             store.restoreLocalAutoDetection(for: agentID)
                         } : nil
