@@ -624,18 +624,24 @@ struct SettingsWindowView: View {
                 Spacer()
 
                 HStack(spacing: 6) {
-                    let summary = "\(store.badgeStyle.shortTitle) · \(store.numberColorMode.title) · \(Int(round(store.badgeScale * 100)))%"
+                    let appearance = "\(store.numberColorMode.title) · \(Int(round(store.badgeScale * 100)))%"
+                    let summary = "\(store.badgeStyle.shortTitle) · \(appearance)"
                     Button {
                         showBadgeStudio = true
                     } label: {
-                        Text(summary)
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.88)
-                            .foregroundStyle(store.showDockBadge ? .primary : .secondary)
-                            .padding(.horizontal, 4)
-                            .frame(maxWidth: .infinity, minHeight: 21)
-                            .nativeGlassCapsuleButton()
+                        ViewThatFits(in: .horizontal) {
+                            Text(summary).fixedSize()
+                            VStack(spacing: 0) {
+                                Text(store.badgeStyle.shortTitle)
+                                Text(appearance)
+                            }
+                            .fixedSize()
+                        }
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(store.showDockBadge ? .primary : .secondary)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, minHeight: 23)
+                        .nativeGlassCapsuleButton()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("调整图标余量，" + summary)
