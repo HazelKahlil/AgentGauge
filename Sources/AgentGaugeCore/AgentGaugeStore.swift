@@ -826,14 +826,33 @@ public final class AgentGaugeStore: ObservableObject {
                    Date().timeIntervalSince(previous.updatedAt) < 120,
                    previous.resetsAt.map({ $0 > Date() }) ?? true { return previous }
                 freshRaw = await WebSessionQuota.fetch(id, readPage: readPage)
-                let after = await sessionStamp(id)
+                var after = await sessionStamp(id)
                 guard isCurrent() else { return nil }
-                if before != after {
-                    freshRaw = QuotaSnapshot(agentID: id, remainingPercent: nil, sourceDescription: id.shortName,
-                                             errorMessage: "网页登录状态已变化，请重新检查额度")
+                let sessionUnchanged = before == after
+                var cacheableStamp = after
+                if !sessionUnchanged, freshRaw.remainingPercent != nil {
+                    // A quota request can itself issue or renew a login cookie. Read once
+                    // under the new cookie, discarding the first response across the boundary.
+                    let firstEmail = freshRaw.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let retryStamp = after
+                    freshRaw = await WebSessionQuota.fetch(id, readPage: readPage)
+                    after = await sessionStamp(id)
+                    guard isCurrent() else { return nil }
+                    cacheableStamp = retryStamp == after ? after : nil
+                    if retryStamp != after, freshRaw.remainingPercent != nil {
+                        let retryEmail = freshRaw.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let sameAccount = firstEmail?.isEmpty == false && firstEmail == retryEmail
+                        // Without a stable cookie, never cache or preserve this reading.
+                        // An interactive account switch needs positive account continuity.
+                        let interactive = checkingLogin || WebUsageFetcher.shared.hasOpenLoginWindows
+                        if after == nil || (interactive && !sameAccount) {
+                            freshRaw = QuotaSnapshot(agentID: id, remainingPercent: nil, sourceDescription: id.shortName,
+                                                     errorMessage: "网页登录状态已变化，请重新检查额度")
+                        }
+                    }
                 }
                 fromWeb = true
-                sameWebSession = after != nil && before == after && after == lastWebStamp[id]
+                sameWebSession = sessionUnchanged && after != nil && after == lastWebStamp[id]
                 if manualGemini, !useWeb, freshRaw.remainingPercent == nil, let local,
                    let cli = await local.fetchLocalQuota() {
                     guard isCurrent() else { return nil }
@@ -842,7 +861,7 @@ public final class AgentGaugeStore: ObservableObject {
                 }
                 attemptedWebDiscovery.insert(id)
                 if fromWeb, freshRaw.remainingPercent != nil {
-                    lastWebStamp[id] = after
+                    lastWebStamp[id] = cacheableStamp
                     if !verified { webAuthVerified.insert(id) }
                     if checkingLogin, local != nil, !preferredWeb.contains(id) { preferredWeb.insert(id) }
                 } else if fromWeb && freshRaw.requiresWebLogin && verified {
@@ -855,6 +874,12 @@ public final class AgentGaugeStore: ObservableObject {
         }
         guard isCurrent() else { return nil }
         let fresh = applySavedPlanMultiplier(to: freshRaw)
+        // Checking a candidate web account commits a source switch only on success.
+        // The window still gets its fresh error while the working native source stays visible.
+        if checkingLogin, fresh.remainingPercent == nil, local != nil, !previouslyWeb,
+           !preferredWeb.contains(id), previous?.remainingPercent != nil {
+            return fresh
+        }
         let preserve: Bool
         if fromWeb {
             // A timeout usually carries no email. Only a previously successful read from

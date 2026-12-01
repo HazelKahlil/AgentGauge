@@ -78,7 +78,12 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
 
     static func sessionStamp(cookies: [HTTPCookie], url: URL) -> Int? {
         guard let host = url.host?.lowercased() else { return nil }
+        let requestPath = url.path.isEmpty ? "/" : url.path
+        let now = Date()
         let relevant = cookies.filter {
+            let path = $0.path
+            guard requestPath == path || (requestPath.hasPrefix(path) && (path.hasSuffix("/") || requestPath.dropFirst(path.count).first == "/")),
+                  $0.expiresDate.map({ $0 > now }) ?? true else { return false }
             let domain = $0.domain.lowercased()
             return domain == host || (domain.hasPrefix(".") && (host == domain.dropFirst() || host.hasSuffix(domain)))
         }.sorted { ($0.domain, $0.path, $0.name) < ($1.domain, $1.path, $1.name) }
@@ -86,6 +91,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
         // recognizable session cookie a fresh reading is usable, but cannot protect stale data.
         let sessionCookies = relevant.filter {
             let name = $0.name.lowercased()
+            guard !name.contains("csrf"), !name.contains("xsrf") else { return false }
             return name.contains("session") || name.contains("auth") || name.contains("token")
                 || ["sid", "ssid", "hsid", "sso", "sso-rw", "__secure-1psid", "__secure-3psid"].contains(name)
         }

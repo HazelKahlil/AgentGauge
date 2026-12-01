@@ -150,7 +150,7 @@ final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNav
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         let url = navigationAction.request.url
         guard navigationAction.targetFrame == nil, state != .closed,
-              url == nil || url?.scheme == "https" || url?.absoluteString == "about:blank" else { return nil }
+              (url?.absoluteString.isEmpty ?? true) || url?.scheme == "https" || url?.absoluteString == "about:blank" else { return nil }
         let popup = WebQuotaLoginWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 620),
                                         styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         let view = WKWebView(frame: .zero, configuration: configuration)

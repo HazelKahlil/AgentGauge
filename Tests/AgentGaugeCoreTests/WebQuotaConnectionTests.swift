@@ -282,9 +282,59 @@ final class WebQuotaConnectionTests: XCTestCase {
             let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain: domain, .path: "/", .name: name, .value: value]))
             return WebUsageFetcher.sessionStamp(cookies: [cookie], url: url)
         }
+        let root = try XCTUnwrap(URL(string: "https://app.kiro.dev"))
+        let rootCookie = try XCTUnwrap(HTTPCookie(properties: [.domain: "app.kiro.dev", .path: "/", .name: "session", .value: "A"]))
+        XCTAssertNotNil(WebUsageFetcher.sessionStamp(cookies: [rootCookie], url: root))
+        let otherPath = try XCTUnwrap(HTTPCookie(properties: [.domain: url.host!, .path: "/admin", .name: "session", .value: "A"]))
+        XCTAssertNil(WebUsageFetcher.sessionStamp(cookies: [otherPath], url: url))
         XCTAssertNil(try stamp("_ga", "anonymous"))
+        XCTAssertNil(try stamp("XSRF-TOKEN", "nonce"))
+        XCTAssertNil(try stamp("csrf_session_token", "nonce"))
         XCTAssertNil(try stamp("session", "A", domain: ".other.invalid"))
         XCTAssertNotEqual(try XCTUnwrap(stamp("session", "A")), try XCTUnwrap(stamp("session", "B")))
+    }
+
+    func testFailedCandidateWebSourceLeavesNativeSnapshotIntact() async {
+        let store = isolatedStore()
+        let local = FixtureProvider {
+            QuotaSnapshot(agentID: .cursor, remainingPercent: 36, accountEmail: "a@example.invalid",
+                          sourceDescription: "native A")
+        }
+        _ = await store.refreshProvider(local, forceWebProbe: false)
+        let native = store.snapshots[.cursor]
+        for failure in [WebFetchOutcome.missingCookies, .transientFailure] {
+            let result = await cursorWeb(store, stamp: nil, outcome: failure)
+            XCTAssertNil(result?.remainingPercent)
+            XCTAssertNotNil(result?.errorMessage)
+            XCTAssertEqual(store.snapshots[.cursor]?.remainingPercent, 36)
+            XCTAssertEqual(store.snapshots[.cursor]?.sourceDescription, "native A")
+            XCTAssertEqual(store.snapshots[.cursor]?.updatedAt, native?.updatedAt)
+        }
+    }
+
+    func testCookieIssuedDuringCheckVerifiesTheCurrentAccountWithOneReread() async {
+        let store = isolatedStore()
+        var stamps: [Int?] = [nil, 9, 9]
+        let provider = FixtureProvider { XCTFail("Unexpected local check"); return nil }
+        let pages = CursorQuotaPages([("a@example.invalid", 70), ("b@example.invalid", 35)])
+        let result = await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true,
+            readPage: { _,_,_ in await pages.next() }, sessionStamp: { _ in stamps.removeFirst() })
+        XCTAssertTrue(stamps.isEmpty)
+        XCTAssertEqual(result?.accountEmail, "b@example.invalid")
+        XCTAssertEqual(store.snapshots[.cursor]?.remainingPercent, 35)
+    }
+
+    func testRollingCookiesReturnFreshAccountReadingWithoutCachingIt() async {
+        let store = isolatedStore()
+        var stamp = 0
+        let provider = FixtureProvider { XCTFail("Unexpected local check"); return nil }
+        let pages = CursorQuotaPages([("b@example.invalid", 40), ("b@example.invalid", 38)])
+        let result = await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true,
+            readPage: { _,_,_ in await pages.next() }, sessionStamp: { _ in stamp += 1; return stamp })
+        XCTAssertEqual(result?.remainingPercent, 38)
+        _ = await store.refreshProvider(provider, forceWebProbe: false,
+            readPage: { _,_,_ in .transientFailure }, sessionStamp: { _ in stamp })
+        XCTAssertNil(store.snapshots[.cursor]?.remainingPercent)
     }
 
     func testChangedSessionDuringReadCannotVerifyQuota() async {
@@ -364,6 +414,19 @@ private final class FixtureEditor: NSTextView {
     var fixtureBoard: NSPasteboard?
     override func paste(_ sender: Any?) {
         if let fixtureBoard, let value = fixtureBoard.string(forType: .string) { insertText(value, replacementRange: selectedRange()) }
+    }
+}
+
+private actor CursorQuotaPages {
+    private var readings: [(String, Int)]
+    init(_ readings: [(String, Int)]) { self.readings = readings }
+
+    func next() -> WebFetchOutcome {
+        guard !readings.isEmpty else { XCTFail("Unexpected extra page read"); return .transientFailure }
+        let (email, remaining) = readings.removeFirst()
+        let payload: [String: Any] = ["loggedIn": true, "email": email,
+                                      "windows": [["label": "Web", "remaining": remaining]]]
+        return .payload(try! JSONSerialization.data(withJSONObject: payload))
     }
 }
 
