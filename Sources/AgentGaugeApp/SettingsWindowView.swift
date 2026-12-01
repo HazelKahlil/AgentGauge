@@ -1116,20 +1116,10 @@ private struct AgentBentoCard: View, Equatable {
 
                         Spacer()
 
-                        if agentID.webLoginURL != nil {
-                            Button {
-                                onLogin()
-                            } label: {
-                                Text("登录")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(Color.accentColor)
-                                    .padding(.horizontal, 8)
-                                    .frame(height: 17)
-                                    .nativeGlassCapsuleButton(tint: Color.accentColor.opacity(0.16))
-                            }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                            .help("登录一次即可同步订阅等级与实时额度")
+                        if let url = agentID.webLoginURL {
+                            QuotaConnectionActions(url: url, needsLogin: snapshot?.requiresWebLogin == true,
+                                                  onRefresh: onRefresh, onLogin: onLogin)
+                                .font(.system(size: 10, weight: .medium))
                         } else {
                             Button {
                                 onRefresh()
@@ -1388,19 +1378,10 @@ private struct AgentDetailPopover: View {
 
                 Spacer()
 
-                if agentID.webLoginURL != nil {
-                    Button {
-                        onLogin()
-                    } label: {
-                        Text(snapshot?.remainingPercent == nil ? "立即登录" : "切换/重新登录")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 9)
-                            .frame(height: 23)
-                            .nativeGlassCapsuleButton(tint: Color.accentColor.opacity(0.15))
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+                if let url = agentID.webLoginURL {
+                    QuotaConnectionActions(url: url, needsLogin: liveSnap?.requiresWebLogin == true,
+                                          onRefresh: onRefresh, onLogin: onLogin)
+                        .font(.system(size: 11, weight: .medium))
                 }
             }
         }

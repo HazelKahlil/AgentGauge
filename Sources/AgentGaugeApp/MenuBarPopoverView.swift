@@ -364,20 +364,19 @@ struct MenuBarPopoverView: View {
                                 .font(.system(size: 22, weight: .light))
                                 .foregroundStyle(.tertiary)
 
-                            Text(snap?.errorMessage ?? agentID.localAuthGuidance ?? (snap?.requiresWebLogin == true ? "尚未连接 \(agentID.shortName) 账号" : "正在探测本地状态…"))
+                            Text(QuotaSnapshot.unavailableCardText(for: snap, isProbing: store.isFetchingFirstSnapshot(for: agentID)))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 10)
 
-                            if agentID.usesWebKitSessionForQuota {
-                                popoverGlassCapsuleButton(prominent: true) {
-                                    onOpenLogin(agentID)
-                                } label: {
-                                    Text("立即登录连接")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .padding(.horizontal, 6)
-                                }
+                            if let url = agentID.webLoginURL {
+                                QuotaConnectionActions(
+                                    url: url, needsLogin: snap?.requiresWebLogin == true,
+                                    onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true) } },
+                                    onLogin: { onOpenLogin(agentID) }
+                                )
+                                .font(.system(size: 11, weight: .semibold))
                             } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity {
                                 popoverGlassCapsuleButton(prominent: true) {
                                     NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
