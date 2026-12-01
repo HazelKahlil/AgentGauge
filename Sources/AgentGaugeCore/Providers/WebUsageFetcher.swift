@@ -246,7 +246,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
                 self.timeoutTask?.cancel()
                 self.timeoutTask = Task { @MainActor [weak self] in
                     do {
-                        try await Task.sleep(nanoseconds: 14_000_000_000)
+                        try await Task.sleep(nanoseconds: 18_000_000_000)
                     } catch {
                         // Cancelled cleanly — never finish a newer or already-settled request!
                         return
@@ -256,7 +256,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
                 }
 
                 // Keep JS/CSS bundles cached so SPA pages hydrate in <1s without main-thread stalls!
-                wv.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 10))
+                wv.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 15))
             }
         } onCancel: {
             Task { @MainActor in self.finishPending(requestID: reqID, result: .transientFailure) }
@@ -285,7 +285,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
         guard reqID == activeRequestID, let script = pendingScript else { return }
         pollTask?.cancel()
         pollTask = Task { @MainActor [weak self] in
-            let delays: [UInt64] = [initialDelayNs, 1_100_000_000, 1_400_000_000, 1_800_000_000]
+            let delays: [UInt64] = [initialDelayNs, 1_000_000_000, 1_300_000_000, 1_600_000_000, 2_000_000_000, 2_400_000_000]
             var lastData: Data? = nil
             for (idx, delay) in delays.enumerated() {
                 do {

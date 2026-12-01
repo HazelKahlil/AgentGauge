@@ -102,7 +102,15 @@ public struct GeminiProvider: LocalQuotaSource {
         (async function() {
           const href = location.href || '';
           if (/accounts\\.google\\.com\\/(?:v3\\/)?signin|ServiceLogin/i.test(href)) {
-            return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
+            const isPassiveHandshake = /[?&]passive=(?:true|1209600)\\b/i.test(href) || /CheckCookie|RotateCookies/i.test(href);
+            const hasInteractivePrompt = !!document.querySelector('input[type="email"], input[type="password"], [data-identifier]');
+            if (isPassiveHandshake && !hasInteractivePrompt && document.readyState !== 'complete') {
+              return JSON.stringify({ loggedIn: false, isLoginRedirect: false, href });
+            }
+            if (!isPassiveHandshake || hasInteractivePrompt) {
+              return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
+            }
+            return JSON.stringify({ loggedIn: false, isLoginRedirect: false, href });
           }
 
           if (location.origin !== 'https://gemini.google.com') {
@@ -111,8 +119,9 @@ public struct GeminiProvider: LocalQuotaSource {
           const readText = () => (document.body ? document.body.innerText : '');
           let text = readText();
 
-          // If `/usage` landed on the main Gemini shell without opening the Usage Limits view yet, try clicking Settings -> Usage limits
-          if (!/(?:当前用量|每周限额|Current\\s*usage|Weekly\\s*limit)/i.test(text)) {
+          // Only click sidebar Settings -> Usage limits if Gemini redirected away from `/usage` (e.g. `/app`);
+          // when already on `/usage`, let Angular finish hydrating without prematurely toggling menus.
+          if (!location.pathname.startsWith('/usage') && !/(?:当前用量|每周限额|Current\\s*usage|Weekly\\s*limit)/i.test(text)) {
             const clickByText = (re) => {
               const els = document.querySelectorAll('button, a, [role="menuitem"], [role="tab"], mat-list-item');
               for (const el of els) {
@@ -169,7 +178,16 @@ public struct GeminiProvider: LocalQuotaSource {
 
           let email = null;
           const em = text.match(/[\\w.+-]+@[\\w-]+\\.[\\w.-]+/);
-          if (em) email = em[0];
+          if (em) {
+            email = em[0];
+          } else {
+            const ariaNodes = document.querySelectorAll('[aria-label*="@"]');
+            for (const node of ariaNodes) {
+              const label = node.getAttribute('aria-label') || '';
+              const m = label.match(/[\\w.+-]+@[\\w-]+\\.[\\w.-]+/);
+              if (m) { email = m[0]; break; }
+            }
+          }
 
           let planTier = null;
           if (/\\bGoogle\\s*AI\\s*Ultra\\b|\\bUltra\\b/i.test(text)) {

@@ -1,6 +1,130 @@
 import Darwin
 import Foundation
 
+public enum SubprocessEnvSanitizer {
+    private static let certFileEnvKeys: Set<String> = [
+        "SSL_CERT_FILE",
+        "CURL_CA_BUNDLE",
+        "NODE_EXTRA_CA_CERTS",
+        "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
+        "REQUESTS_CA_BUNDLE",
+        "PIP_CERT",
+        "AWS_CA_BUNDLE",
+        "GIT_SSL_CAINFO",
+        "npm_config_cafile"
+    ]
+
+    private static let proxyEnvKeys: Set<String> = [
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+        "http_proxy", "https_proxy", "all_proxy"
+    ]
+
+    /// Strips dead terminal-sandbox loopback proxies, deleted temporary CA bundle paths, and parent AI-IDE
+    /// internal bootstrap variables from the current `AgentGauge.app` process before WebKit or CLI probes start.
+    public static func sanitizeCurrentProcessEnvironment() {
+        let current = ProcessInfo.processInfo.environment
+        let cleaned = sanitizedEnvironment(from: current, stripAntigravityHostVars: true)
+        for key in current.keys where cleaned[key] == nil {
+            unsetenv(key)
+        }
+    }
+
+    /// Produces a clean child-process environment so `agy`, `codex app-server`, and login-shell lookups
+    /// never fail when `AgentGauge.app` was launched from inside an AI IDE terminal with an ephemeral proxy.
+    public static func sanitizedEnvironment(
+        from base: [String: String],
+        stripAntigravityHostVars: Bool = true
+    ) -> [String: String] {
+        var result: [String: String] = [:]
+        var loopbackPortReachability: [UInt16: Bool] = [:]
+
+        for (key, value) in base {
+            if stripAntigravityHostVars {
+                let upper = key.uppercased()
+                if upper.hasPrefix("ANTIGRAVITY_") || upper.hasPrefix("AGY_") {
+                    continue
+                }
+            }
+
+            if certFileEnvKeys.contains(key) {
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty || !FileManager.default.fileExists(atPath: trimmed) {
+                    continue
+                }
+            }
+
+            if proxyEnvKeys.contains(key) {
+                if let port = extractLoopbackPort(fromProxyURLString: value) {
+                    let reachable: Bool
+                    if let cached = loopbackPortReachability[port] {
+                        reachable = cached
+                    } else {
+                        let probed = isLocalTCPPortListening(port)
+                        loopbackPortReachability[port] = probed
+                        reachable = probed
+                    }
+                    if !reachable {
+                        continue
+                    }
+                }
+            }
+
+            result[key] = value
+        }
+        return result
+    }
+
+    static func extractLoopbackPort(fromProxyURLString raw: String) -> UInt16? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let candidate = trimmed.contains("://") ? trimmed : "http://\(trimmed)"
+        guard let comps = URLComponents(string: candidate),
+              let host = comps.host?.lowercased(),
+              let portInt = comps.port,
+              (1...65535).contains(portInt) else {
+            return nil
+        }
+        guard host == "127.0.0.1" || host == "localhost" || host == "::1" else {
+            return nil
+        }
+        return UInt16(portInt)
+    }
+
+    static func isLocalTCPPortListening(_ port: UInt16) -> Bool {
+        let sock = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard sock >= 0 else { return false }
+        defer { Darwin.close(sock) }
+
+        let flags = fcntl(sock, F_GETFL, 0)
+        if flags >= 0 {
+            _ = fcntl(sock, F_SETFL, flags | O_NONBLOCK)
+        }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+
+        let rc = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if rc == 0 { return true }
+        guard errno == EINPROGRESS else { return false }
+
+        var pfd = pollfd(fd: sock, events: Int16(POLLOUT), revents: 0)
+        let pollRC = Darwin.poll(&pfd, 1, 80)
+        guard pollRC > 0, (pfd.revents & Int16(POLLOUT)) != 0 else { return false }
+
+        var soError: Int32 = 0
+        var len = socklen_t(MemoryLayout<Int32>.size)
+        guard getsockopt(sock, SOL_SOCKET, SO_ERROR, &soError, &len) == 0 else { return false }
+        return soError == 0
+    }
+}
+
 enum QuotaCLI: String, CaseIterable {
     case codex, agy
 
@@ -72,7 +196,7 @@ final class LocalCLIResolver: @unchecked Sendable {
     private var cached: (result: Result<ResolvedCLI?, ShellLookupError>, expires: TimeInterval)?
 
     init(_ tool: QuotaCLI, home: String = FileManager.default.homeDirectoryForCurrentUser.path,
-         environment: [String: String] = ProcessInfo.processInfo.environment,
+         environment: [String: String] = SubprocessEnvSanitizer.sanitizedEnvironment(from: ProcessInfo.processInfo.environment),
          applicationsDirectory: String = "/Applications", legacyPaths: [String]? = nil, shells: [String]? = nil,
          shellDeadline: @escaping @Sendable (Process) -> DispatchTime = { _ in .now() + 2 }) {
         self.tool = tool

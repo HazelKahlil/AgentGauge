@@ -477,4 +477,136 @@ final class BrowserCookieImporterTests: XCTestCase {
         XCTAssertTrue(WebUsageFetcher.isBenignRedirectInterruption(wkInterrupted))
         XCTAssertFalse(WebUsageFetcher.isBenignRedirectInterruption(realTimeout))
     }
+
+    // MARK: - 7. Immediate Sync Without Redundant Browser Launch, Existing WebKit Session Preservation & Env Sanitizer
+
+    @MainActor
+    func testBrowserLoginSyncPullsImmediatelyWithoutOpeningBrowserWhenAlreadySignedIn() async throws {
+        let suiteName = "AgentGaugeImmediateSyncTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let store = AgentGaugeStore(defaults: defaults)
+        store.enabledAgents.insert(.gemini)
+
+        var openedURLs: [URL] = []
+        store.startBrowserLoginSync(
+            for: .gemini,
+            useEphemeralBrowserStore: false,
+            openBrowser: { url in
+                await MainActor.run { openedURLs.append(url) }
+            },
+            syncCookies: { _, _, _, _ in
+                .syncedSession(browserName: "Google Chrome", cookies: [
+                    ImportedCookieRecord(domain: ".google.com", path: "/", name: "__Secure-1PSID", value: "tok", expiresAt: nil, isSecure: true, isHTTPOnly: true)
+                ])
+            },
+            readPage: { _, _, _ in
+                let ok = #"{"loggedIn":true,"isLoginRedirect":false,"email":"ultra@example.invalid","planTier":"Google AI Ultra","windows":[{"key":"current","label":"当前用量窗口","remaining":99,"resetText":"8:42 AM"}]}"#
+                return .payload(Data(ok.utf8))
+            },
+            sessionStamp: { _ in 901 }
+        )
+
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertTrue(openedURLs.isEmpty, "When default browser already has a valid signed-in session, must sync directly without bouncing out to browser")
+        XCTAssertEqual(store.snapshots[.gemini]?.remainingPercent ?? -1, 99.0, accuracy: 0.001)
+        XCTAssertEqual(store.snapshots[.gemini]?.planTier, "Google AI Ultra")
+    }
+
+    @MainActor
+    func testExistingNativeWebSessionPreservedWhenBrowserHasNoCookieForProduct() async throws {
+        let suiteName = "AgentGaugeWorkBuddyPreserveTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        defaults.set([AgentID.workbuddy.rawValue], forKey: "AgentGauge.webAuthVerified")
+
+        let store = AgentGaugeStore(defaults: defaults)
+        let snap = await store.refreshProvider(
+            WorkBuddyProvider(),
+            forceWebProbe: true,
+            checkingLogin: false,
+            requireBrowserCookieSync: false,
+            useEphemeralBrowserStore: true,
+            allowInteractiveKeychain: false,
+            syncBrowserCookies: { _, _, _, _ in .noActiveSessionInBrowser(browserName: "Google Chrome") },
+            readPage: { _, _, _ in
+                let ok = #"{"loggedIn":true,"isLoginRedirect":false,"remaining":50.97,"creditsRem":3093,"creditsTot":6068,"planTier":"体验版"}"#
+                return .payload(Data(ok.utf8))
+            },
+            sessionStamp: { _ in 777 }
+        )
+
+        XCTAssertEqual(snap?.creditsRemaining, 3093)
+        XCTAssertEqual(store.snapshots[.workbuddy]?.creditsRemaining, 3093)
+        XCTAssertFalse(store.snapshots[.workbuddy]?.requiresWebLogin ?? true)
+    }
+
+    func testSubprocessEnvSanitizerStripsDeadSandboxProxyMissingCertsAndHostVars() throws {
+        // Bind a real ephemeral listening socket on 127.0.0.1
+        let listenSock = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(listenSock, 0)
+        defer { Darwin.close(listenSock) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bindRC = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listenSock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        XCTAssertEqual(bindRC, 0)
+        XCTAssertEqual(Darwin.listen(listenSock, 4), 0)
+
+        var boundAddr = sockaddr_in()
+        var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &boundAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(listenSock, $0, &addrLen)
+            }
+        }
+        let livePort = UInt16(bigEndian: boundAddr.sin_port)
+
+        // Allocate and immediately close a second socket to obtain a guaranteed closed loopback port
+        let closedSock = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var closedAddr = addr
+        _ = withUnsafePointer(to: &closedAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(closedSock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        var boundClosed = sockaddr_in()
+        var closedLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &boundClosed) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(closedSock, $0, &closedLen)
+            }
+        }
+        let deadPort = UInt16(bigEndian: boundClosed.sin_port)
+        Darwin.close(closedSock)
+
+        let existingCert = FileManager.default.temporaryDirectory.appendingPathComponent("valid-ca-\(UUID().uuidString).pem")
+        try Data("CERT".utf8).write(to: existingCert)
+        defer { try? FileManager.default.removeItem(at: existingCert) }
+
+        let cleaned = SubprocessEnvSanitizer.sanitizedEnvironment(from: [
+            "HTTP_PROXY": "http://127.0.0.1:\(deadPort)",
+            "HTTPS_PROXY": "http://127.0.0.1:\(livePort)",
+            "SSL_CERT_FILE": "/tmp/non-existent-cert-\(UUID().uuidString).pem",
+            "CURL_CA_BUNDLE": existingCert.path,
+            "AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP": "1",
+            "ANTIGRAVITY_AGENT": "1",
+            "HOME": "/Users/tester"
+        ])
+
+        XCTAssertNil(cleaned["HTTP_PROXY"], "Dead loopback proxy must be stripped")
+        XCTAssertEqual(cleaned["HTTPS_PROXY"], "http://127.0.0.1:\(livePort)", "Live local proxy must be preserved")
+        XCTAssertNil(cleaned["SSL_CERT_FILE"], "Deleted temporary cert file must be stripped")
+        XCTAssertEqual(cleaned["CURL_CA_BUNDLE"], existingCert.path, "Existing CA bundle must be preserved")
+        XCTAssertNil(cleaned["AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP"])
+        XCTAssertNil(cleaned["ANTIGRAVITY_AGENT"])
+        XCTAssertEqual(cleaned["HOME"], "/Users/tester")
+    }
 }

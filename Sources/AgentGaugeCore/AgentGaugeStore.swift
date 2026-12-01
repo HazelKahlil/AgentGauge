@@ -296,6 +296,12 @@ public final class AgentGaugeStore: ObservableObject {
         }
     }
 
+    private var browserSyncedAgents: Set<AgentID> {
+        didSet {
+            defaults.set(browserSyncedAgents.map(\.rawValue), forKey: "AgentGauge.browserSyncedAgents")
+        }
+    }
+
     private let overlayManager = OverlayManager()
     private let providers: [any UsageProvider] = ProviderRegistry.allProviders()
     private var refreshTimer: Timer?
@@ -489,6 +495,12 @@ public final class AgentGaugeStore: ObservableObject {
             self.webAuthVerified = []
         }
 
+        if let savedBrowserSynced = defaults.stringArray(forKey: "AgentGauge.browserSyncedAgents") {
+            self.browserSyncedAgents = Set(savedBrowserSynced.compactMap(AgentID.init(rawValue:)))
+        } else {
+            self.browserSyncedAgents = []
+        }
+
         self.accessibilityTrusted = overlayManager.isAccessibilityTrusted
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
     }
@@ -675,6 +687,8 @@ public final class AgentGaugeStore: ObservableObject {
 
     public typealias BrowserCookieSyncer = @Sendable (AgentID, Bool, Bool, (@MainActor @Sendable () -> Bool)?) async -> BrowserCookieSyncOutcome
 
+    private static let noopBrowserCookieSync: BrowserCookieSyncer = { _, _, _, _ in .unavailable }
+
     private static let liveBrowserCookieSync: BrowserCookieSyncer = { id, allowInteractive, forcePrompt, shouldCommit in
         await BrowserCookieImporter.shared.syncCookiesToWebKit(
             for: id,
@@ -702,6 +716,7 @@ public final class AgentGaugeStore: ObservableObject {
         cancelBrowserLoginSync(for: agentID)
         preferredWeb.remove(agentID)
         webAuthVerified.remove(agentID)
+        browserSyncedAgents.remove(agentID)
         lastWebStamp[agentID] = nil
         Task { await refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: false) }
     }
@@ -739,8 +754,8 @@ public final class AgentGaugeStore: ObservableObject {
         }
     }
 
-    /// Opens the provider's official usage/login URL in the user's system default browser (e.g. Chrome)
-    /// and automatically synchronizes browser cookies + quota back into AgentGauge without any embedded WebView login.
+    /// Syncs session directly from the system default browser if already signed in there;
+    /// only opens the default browser login page when no active logged-in session is available yet.
     public func openWebLogin(for agentID: AgentID) {
         startBrowserLoginSync(for: agentID, useEphemeralBrowserStore: true)
     }
@@ -843,7 +858,7 @@ public final class AgentGaugeStore: ObservableObject {
                 isWorking: snapshots[agentID]?.isWorking ?? false,
                 sourceDescription: agentID.shortName,
                 requiresWebLogin: false,
-                errorMessage: "正在跳转默认浏览器登录同步…"
+                errorMessage: "正在读取默认浏览器登录态…"
             )
             rawSnapshots[agentID] = waiting
             snapshots[agentID] = waiting
@@ -851,10 +866,36 @@ public final class AgentGaugeStore: ObservableObject {
         }
 
         let syncTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled, self.browserLoginSyncTokens[agentID] == syncToken else { return }
+
+            // 1) Try immediate sync while AgentGauge is frontmost:
+            //    If the user is ALREADY signed in inside Chrome/Safari/Firefox, pull quota right away without jumping out!
+            let directSnap = await self.refreshProvider(
+                provider,
+                forceWebProbe: true,
+                checkingLogin: true,
+                requireBrowserCookieSync: true,
+                useEphemeralBrowserStore: useEphemeralBrowserStore,
+                allowInteractiveKeychain: true,
+                forcePromptAfterDenial: true,
+                syncBrowserCookies: syncCookies,
+                readPage: readPage,
+                sessionStamp: sessionStamp
+            )
+            guard !Task.isCancelled, self.browserLoginSyncTokens[agentID] == syncToken else { return }
+            if directSnap?.remainingPercent != nil {
+                self.pendingBrowserLoginParams.removeValue(forKey: agentID)
+                self.browserLoginSyncTokens.removeValue(forKey: agentID)
+                self.browserLoginSyncTasks.removeValue(forKey: agentID)
+                AppLogger.shared.log(agentID.displayName, "已直接同步默认浏览器登录态与额度")
+                return
+            }
+
+            // 2) Not signed in yet (or session expired) -> open official page in the default browser for native login
             do {
                 try await openBrowser(url)
                 AppLogger.shared.log(agentID.displayName, "已在默认浏览器打开登录页，等待自动同步额度…")
-                if let self, self.snapshots[agentID]?.remainingPercent == nil {
+                if self.snapshots[agentID]?.remainingPercent == nil {
                     let opened = QuotaSnapshot(
                         agentID: agentID,
                         remainingPercent: nil,
@@ -871,7 +912,7 @@ public final class AgentGaugeStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 let msg = "无法打开默认浏览器：\(error.localizedDescription)"
                 AppLogger.shared.log(agentID.displayName, msg)
-                if let self, self.snapshots[agentID]?.remainingPercent == nil {
+                if self.snapshots[agentID]?.remainingPercent == nil {
                     let failed = QuotaSnapshot(
                         agentID: agentID,
                         remainingPercent: nil,
@@ -883,7 +924,7 @@ public final class AgentGaugeStore: ObservableObject {
                     self.snapshots[agentID] = failed
                     self.overlayManager.updateSnapshots(self.snapshots)
                 }
-                if let self, self.browserLoginSyncTokens[agentID] == syncToken {
+                if self.browserLoginSyncTokens[agentID] == syncToken {
                     self.pendingBrowserLoginParams.removeValue(forKey: agentID)
                     self.browserLoginSyncTokens.removeValue(forKey: agentID)
                     self.browserLoginSyncTasks.removeValue(forKey: agentID)
@@ -891,20 +932,19 @@ public final class AgentGaugeStore: ObservableObject {
                 return
             }
 
-            for (idx, delayNs) in pollDelaysNs.enumerated() {
+            for delayNs in pollDelaysNs {
                 guard !Task.isCancelled else { return }
                 await Self.waitForDelayOrAppActivation(nanoseconds: delayNs)
-                guard !Task.isCancelled, let self, self.browserLoginSyncTokens[agentID] == syncToken else { return }
+                guard !Task.isCancelled, self.browserLoginSyncTokens[agentID] == syncToken else { return }
 
-                let isInitialAttempt = (idx == 0)
                 let snap = await self.refreshProvider(
                     provider,
                     forceWebProbe: true,
                     checkingLogin: true,
                     requireBrowserCookieSync: true,
                     useEphemeralBrowserStore: useEphemeralBrowserStore,
-                    allowInteractiveKeychain: isInitialAttempt,
-                    forcePromptAfterDenial: isInitialAttempt,
+                    allowInteractiveKeychain: false,
+                    forcePromptAfterDenial: false,
                     syncBrowserCookies: syncCookies,
                     readPage: readPage,
                     sessionStamp: sessionStamp
@@ -918,7 +958,7 @@ public final class AgentGaugeStore: ObservableObject {
                     return
                 }
             }
-            if let self, self.browserLoginSyncTokens[agentID] == syncToken {
+            if self.browserLoginSyncTokens[agentID] == syncToken {
                 self.browserLoginSyncTokens.removeValue(forKey: agentID)
                 self.browserLoginSyncTasks.removeValue(forKey: agentID)
             }
@@ -991,14 +1031,16 @@ public final class AgentGaugeStore: ObservableObject {
         let activeProviders = providers.filter { enabledAgents.contains($0.agentID) }
         await withTaskGroup(of: Void.self) { group in
             for provider in activeProviders {
+                let id = provider.agentID
+                let isBrowserManaged = browserSyncedAgents.contains(id)
                 group.addTask { [weak self] in
                     _ = await self?.refreshProvider(
                         provider,
                         forceWebProbe: forceWebProbe,
-                        requireBrowserCookieSync: true,
+                        requireBrowserCookieSync: isBrowserManaged,
                         useEphemeralBrowserStore: true,
                         allowInteractiveKeychain: false,
-                        syncBrowserCookies: Self.liveBrowserCookieSync
+                        syncBrowserCookies: isBrowserManaged ? Self.liveBrowserCookieSync : Self.noopBrowserCookieSync
                     )
                 }
             }
@@ -1011,13 +1053,15 @@ public final class AgentGaugeStore: ObservableObject {
             ProviderRegistry.invalidateCaches(for: agentID)
         }
         guard let provider = providers.first(where: { $0.agentID == agentID }) else { return }
+        let isBrowserManaged = browserSyncedAgents.contains(agentID)
+        let shouldSyncFromBrowser = allowKeychainPrompt || isBrowserManaged
         await refreshProvider(
             provider,
             forceWebProbe: forceWebProbe,
-            requireBrowserCookieSync: true,
+            requireBrowserCookieSync: isBrowserManaged,
             useEphemeralBrowserStore: true,
             allowInteractiveKeychain: allowKeychainPrompt,
-            syncBrowserCookies: Self.liveBrowserCookieSync
+            syncBrowserCookies: shouldSyncFromBrowser ? Self.liveBrowserCookieSync : Self.noopBrowserCookieSync
         )
     }
 
@@ -1108,22 +1152,30 @@ public final class AgentGaugeStore: ObservableObject {
                 let shouldProceedToWebFetch: Bool
                 var activeReadPage = readPage
                 var activeSessionStamp = sessionStamp
+                var syncedFromDefaultBrowser = false
+                let hasExistingNativeWebSession = !browserSyncedAgents.contains(id) && verified && !checkingLogin
 
                 switch syncOutcome {
                 case .noActiveSessionInBrowser(let browserName):
-                    fromWeb = true
-                    attemptedWebDiscovery.insert(id)
-                    if verified { webAuthVerified.remove(id) }
-                    lastWebStamp[id] = nil
-                    freshRaw = QuotaSnapshot(
-                        agentID: id,
-                        remainingPercent: nil,
-                        isWorking: previous?.isWorking ?? false,
-                        sourceDescription: "\(id.shortName) 未连接",
-                        requiresWebLogin: true,
-                        errorMessage: "\(browserName) 当前尚未登录 \(id.shortName)，请点击「登录同步」"
-                    )
-                    shouldProceedToWebFetch = false
+                    if hasExistingNativeWebSession {
+                        // Keep reading an already-established WebKit session (e.g. WorkBuddy) when browser has no cookie for it
+                        freshRaw = QuotaSnapshot(agentID: id, remainingPercent: nil, sourceDescription: id.shortName)
+                        shouldProceedToWebFetch = true
+                    } else {
+                        fromWeb = true
+                        attemptedWebDiscovery.insert(id)
+                        if verified { webAuthVerified.remove(id) }
+                        lastWebStamp[id] = nil
+                        freshRaw = QuotaSnapshot(
+                            agentID: id,
+                            remainingPercent: nil,
+                            isWorking: previous?.isWorking ?? false,
+                            sourceDescription: "\(id.shortName) 未连接",
+                            requiresWebLogin: true,
+                            errorMessage: "\(browserName) 当前尚未登录 \(id.shortName)，请点击「登录同步」"
+                        )
+                        shouldProceedToWebFetch = false
+                    }
                 case .unavailable where requireBrowserCookieSync:
                     fromWeb = true
                     attemptedWebDiscovery.insert(id)
@@ -1134,10 +1186,11 @@ public final class AgentGaugeStore: ObservableObject {
                         isWorking: previous?.isWorking ?? false,
                         sourceDescription: id.shortName,
                         requiresWebLogin: true,
-                        errorMessage: "未能读取默认浏览器登录态，请点击「登录同步」或授权访问钥匙串"
+                        errorMessage: "未能读取默认浏览器登录态，请点击「登录同步」并允许访问"
                     )
                     shouldProceedToWebFetch = false
                 case .syncedSession(_, let records):
+                    syncedFromDefaultBrowser = true
                     if useEphemeralBrowserStore {
                         let ctx = await WebUsageFetcher.makeEphemeralSessionContext(seededWith: records)
                         guard isCurrent() else { return nil }
@@ -1152,6 +1205,7 @@ public final class AgentGaugeStore: ObservableObject {
                 }
 
                 if shouldProceedToWebFetch {
+                    let isIsolatedEphemeralRead = syncedFromDefaultBrowser && useEphemeralBrowserStore
                     let before = await activeSessionStamp(id)
                     guard isCurrent() else { return nil }
                     if !forceWebProbe, let before, before == lastWebStamp[id], let previous,
@@ -1161,11 +1215,11 @@ public final class AgentGaugeStore: ObservableObject {
                     freshRaw = await WebSessionQuota.fetch(id, readPage: activeReadPage)
                     var after = await activeSessionStamp(id)
                     guard isCurrent() else { return nil }
-                    let sessionUnchanged = before == after
-                    var cacheableStamp = after
-                    if !sessionUnchanged, freshRaw.remainingPercent != nil {
-                        // A quota request can itself issue or renew a login cookie. Read once
-                        // under the new cookie, discarding the first response across the boundary.
+                    let sessionUnchanged = isIsolatedEphemeralRead ? (after != nil || before != nil) : (before == after)
+                    var cacheableStamp = after ?? before
+                    if !isIsolatedEphemeralRead, !sessionUnchanged, freshRaw.remainingPercent != nil {
+                        // A quota request in shared persistent WebKit store can itself issue or renew a login cookie.
+                        // Read once under the new cookie, discarding the first response across the boundary.
                         let firstEmail = freshRaw.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         let retryStamp = after
                         freshRaw = await WebSessionQuota.fetch(id, readPage: activeReadPage)
@@ -1175,8 +1229,6 @@ public final class AgentGaugeStore: ObservableObject {
                         if retryStamp != after, freshRaw.remainingPercent != nil {
                             let retryEmail = freshRaw.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                             let sameAccount = firstEmail?.isEmpty == false && firstEmail == retryEmail
-                            // Without a stable cookie, never cache or preserve this reading.
-                            // An interactive account switch needs positive account continuity.
                             let interactive = checkingLogin || WebUsageFetcher.shared.hasOpenLoginWindows
                             if after == nil || (interactive && !sameAccount) {
                                 freshRaw = QuotaSnapshot(agentID: id, remainingPercent: nil, sourceDescription: id.shortName,
@@ -1185,11 +1237,14 @@ public final class AgentGaugeStore: ObservableObject {
                         }
                     }
                     fromWeb = true
-                    sameWebSession = sessionUnchanged && after != nil && after == lastWebStamp[id]
+                    sameWebSession = sessionUnchanged && cacheableStamp != nil && cacheableStamp == lastWebStamp[id]
                     attemptedWebDiscovery.insert(id)
                     if freshRaw.remainingPercent != nil {
                         lastWebStamp[id] = cacheableStamp
                         if !verified { webAuthVerified.insert(id) }
+                        if syncedFromDefaultBrowser, !browserSyncedAgents.contains(id) {
+                            browserSyncedAgents.insert(id)
+                        }
                         if checkingLogin, local != nil, !preferredWeb.contains(id) { preferredWeb.insert(id) }
                     } else if freshRaw.requiresWebLogin && verified {
                         webAuthVerified.remove(id)

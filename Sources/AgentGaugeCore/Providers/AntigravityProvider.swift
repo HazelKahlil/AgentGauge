@@ -298,7 +298,10 @@ public struct AntigravityProvider: UsageProvider {
         proc.standardOutput = outPipe
         proc.standardError = FileHandle.nullDevice
 
-        var env = ProcessInfo.processInfo.environment
+        var env = SubprocessEnvSanitizer.sanitizedEnvironment(
+            from: ProcessInfo.processInfo.environment,
+            stripAntigravityHostVars: true
+        )
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["HOME"] = home
         env["TERM"] = "xterm-256color"

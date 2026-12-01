@@ -13,6 +13,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     static func main() {
+        SubprocessEnvSanitizer.sanitizeCurrentProcessEnvironment()
         let app = NSApplication.shared
         let delegate = AgentGaugeAppDelegate()
         app.delegate = delegate

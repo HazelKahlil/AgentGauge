@@ -327,7 +327,10 @@ public struct CodexProvider: UsageProvider {
                 process.executableURL = URL(fileURLWithPath: cli.path)
                 process.arguments = ["app-server"]
 
-                var env = ProcessInfo.processInfo.environment
+                var env = SubprocessEnvSanitizer.sanitizedEnvironment(
+                    from: ProcessInfo.processInfo.environment,
+                    stripAntigravityHostVars: true
+                )
                 env["PATH"] = cli.searchPath
                 if let home = cli.codexHome { env["CODEX_HOME"] = home }
                 process.environment = env
