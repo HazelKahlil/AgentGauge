@@ -8,11 +8,14 @@ public enum WebFetchOutcome: Sendable {
     case transientFailure
 }
 
+typealias QuotaPageReader = @Sendable (URL, String, [String]) async -> WebFetchOutcome
+
 @MainActor
 public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
     public static let shared = WebUsageFetcher()
+    static let quotaUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"
 
-    private var loginWindows: [AgentID: NSWindow] = [:]
+    private var loginWindows: [AgentID: WebQuotaLoginController] = [:]
     private var hiddenWebView: WKWebView?
     private var activeRequestID: UInt64 = 0
     private var pendingContinuation: CheckedContinuation<WebFetchOutcome, Never>?
@@ -23,56 +26,43 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var cachedBlockRules: WKContentRuleList?
     private var didCompileRules: Bool = false
+    private var cookieGeneration: UInt64 = 0
     private var cachedCookieDomains: [String]?
     private var lastCookieFetch: Date = .distantPast
+
+    nonisolated static func readQuotaPage(_ url: URL, _ script: String, _ domains: [String]) async -> WebFetchOutcome {
+        await shared.evaluatePageOutcome(url: url, script: script, requireExistingCookiesFor: domains)
+    }
 
     private override init() {
         super.init()
     }
 
     public func openLoginWindow(for agentID: AgentID, url: URL, onClose: @escaping @MainActor () -> Void) {
-        if let existing = loginWindows[agentID] {
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
+        presentLoginWindow(for: agentID, url: url, check: nil) { [weak self] in
+            self?.invalidateCookieCache()
+            onClose()
         }
+    }
 
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 960, height: 700), configuration: config)
-        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"
-        webView.load(URLRequest(url: url))
-
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 960, height: 700),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "登录 \(agentID.displayName) 以同步订阅与用量"
-        window.center()
-        window.contentView = webView
-        window.isReleasedWhenClosed = false
-
-        let closeObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: window,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
+    func presentLoginWindow(for agentID: AgentID, url: URL, check: (@MainActor () async -> QuotaSnapshot?)?,
+                            onClose: @escaping @MainActor () -> Void = {}) {
+        let controller: WebQuotaLoginController
+        if let existing = loginWindows[agentID] {
+            controller = existing
+        } else {
+            controller = WebQuotaLoginController(agentID: agentID, url: url, check: check) { [weak self] in
                 self?.loginWindows.removeValue(forKey: agentID)
-                self?.invalidateCookieCache()
                 onClose()
             }
+            loginWindows[agentID] = controller
         }
-        objc_setAssociatedObject(window, "closeObserver", closeObserver, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-
-        loginWindows[agentID] = window
-        window.makeKeyAndOrderFront(nil)
+        controller.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     public func invalidateCookieCache() {
+        cookieGeneration &+= 1
         cachedCookieDomains = nil
         lastCookieFetch = .distantPast
     }
@@ -84,12 +74,15 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
         if let cached = cachedCookieDomains, now.timeIntervalSince(lastCookieFetch) < 30.0 {
             domains = cached
         } else {
+            let generation = cookieGeneration
             let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
             domains = Array(Set(cookies.map {
                 $0.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
             }))
-            cachedCookieDomains = domains
-            lastCookieFetch = Date()
+            if cookieGeneration == generation {
+                cachedCookieDomains = domains
+                lastCookieFetch = Date()
+            }
         }
 
         let cleanSuffixes = suffixes.map {
@@ -169,7 +162,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
             }
 
             let wv = WKWebView(frame: NSRect(x: -10000, y: -10000, width: 640, height: 480), configuration: config)
-            wv.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"
+            wv.customUserAgent = Self.quotaUserAgent
             wv.navigationDelegate = self
             self.hiddenWebView = wv
 

@@ -63,6 +63,10 @@ public struct GenericWebUsageProvider: UsageProvider {
     }
 
     public func fetchSnapshot() async -> QuotaSnapshot {
+        await fetchSnapshot(readPage: WebUsageFetcher.readQuotaPage)
+    }
+
+    func fetchSnapshot(readPage: QuotaPageReader) async -> QuotaSnapshot {
         let isRunning = await MainActor.run {
             agentID.bundleIdentifiers.contains { bid in
                 !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty
@@ -90,13 +94,30 @@ public struct GenericWebUsageProvider: UsageProvider {
           const isLoginRedirect = /\\/(login|signin|sign-in|sso|oauth|auth|passport)/i.test(href);
           if (isLoginRedirect) return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
 
+          const grokConsumer = \(agentID == .grok ? "true" : "false");
+          if (grokConsumer && (location.origin !== 'https://grok.com' ||
+              !/^\\/(?:$|(?:settings|account|usage)(?:\\/|$))/.test(location.pathname))) {
+            return JSON.stringify({ loggedIn: false, isLoginRedirect: false });
+          }
+
           // Strip user chat messages, code blocks, and markdown articles so conversational text is NEVER mistaken for account quota!
           let text = '';
           if (document.body) {
             const clone = document.body.cloneNode(true);
             const noisy = clone.querySelectorAll('script, style, noscript, pre, code, textarea, [data-message-author-role], [data-testid*="message"], [data-testid*="conversation"], .prose, .markdown-body');
             for (const el of noisy) el.remove();
-            text = clone.innerText || clone.textContent || '';
+            let scope = clone;
+            if (grokConsumer) {
+              // Marketing copy, model answers and pricing offers are not account quota.
+              scope = clone.querySelector('[data-testid="usage-limits"], [aria-label="Usage limits"], [aria-label="用量限额"]');
+              if (!scope) {
+                const title = Array.from(clone.querySelectorAll('h1,h2,h3,[role="heading"]')).find(el =>
+                  /^(?:your usage|usage limits?|rate limits?|当前用量|用量限额)$/i.test(el.textContent.trim())
+                );
+                scope = title?.closest('section,article,[role="dialog"]');
+              }
+            }
+            text = scope?.innerText || scope?.textContent || '';
           }
 
           let remaining = null;
@@ -191,11 +212,7 @@ public struct GenericWebUsageProvider: UsageProvider {
         })();
         """
 
-        let outcome = await WebUsageFetcher.shared.evaluatePageOutcome(
-            url: url,
-            script: script,
-            requireExistingCookiesFor: agentID.cookieDomainSuffixes
-        )
+        let outcome = await readPage(url, script, agentID.cookieDomainSuffixes)
         switch outcome {
         case .missingCookies:
             return QuotaSnapshot(
@@ -219,14 +236,14 @@ public struct GenericWebUsageProvider: UsageProvider {
             guard let result = try? JSONSerialization.jsonObject(with: resultData) as? [String: Any],
                   let loggedIn = result["loggedIn"] as? Bool, loggedIn,
                   let remaining = result["remaining"] as? Double else {
-                let redirected = ((try? JSONSerialization.jsonObject(with: resultData) as? [String: Any])?["isLoginRedirect"] as? Bool) ?? true
+                let redirected = ((try? JSONSerialization.jsonObject(with: resultData) as? [String: Any])?["isLoginRedirect"] as? Bool) ?? false
                 return QuotaSnapshot(
                     agentID: agentID,
                     remainingPercent: nil,
                     isWorking: isRunning,
                     sourceDescription: "\(agentID.shortName) 未连接",
                     requiresWebLogin: redirected,
-                    errorMessage: "点击「登录」连接 \(agentID.shortName)"
+                    errorMessage: redirected ? "请在同步窗口登录 \(agentID.shortName)" : "官网页面未显示可识别的额度"
                 )
             }
 

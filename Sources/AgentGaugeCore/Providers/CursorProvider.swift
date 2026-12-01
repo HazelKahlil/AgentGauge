@@ -232,7 +232,7 @@ public struct CursorProvider: UsageProvider {
                     isWorking: isWorking,
                     sourceDescription: "Cursor 未登录",
                     requiresWebLogin: redirected,
-                    errorMessage: "请打开 Cursor 或点击登录"
+                    errorMessage: redirected ? "请在同步窗口登录 Cursor" : "Cursor 页面尚未显示用量"
                 )
             }
 

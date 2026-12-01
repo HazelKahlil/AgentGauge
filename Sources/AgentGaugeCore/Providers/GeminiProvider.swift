@@ -87,17 +87,15 @@ public struct GeminiProvider: UsageProvider {
         }
 
         // 1. Consumer Gemini Web / Desktop Usage Limits (`https://gemini.google.com/usage`)
-        let verifiedRaw = UserDefaults.standard.stringArray(forKey: "AgentGauge.webAuthVerified") ?? []
-        if verifiedRaw.contains(AgentID.gemini.rawValue) || !isDesktopInstalled {
-            if await WebUsageFetcher.shared.hasCookies(matchingDomainSuffixes: AgentID.gemini.cookieDomainSuffixes),
-               let webSnap = await fetchFromGeminiUsagePage(isWorking: isRunning) {
-                GeminiSnapshotCache.shared.set(webSnap, source: .consumerWeb)
-                return webSnap
-            }
-        } else if await WebUsageFetcher.shared.hasCookies(matchingDomainSuffixes: ["gemini.google.com"]),
-                  let webSnap = await fetchFromGeminiUsagePage(isWorking: isRunning) {
-            GeminiSnapshotCache.shared.set(webSnap, source: .consumerWeb)
-            return webSnap
+        let verified = UserDefaults.standard.stringArray(forKey: "AgentGauge.webAuthVerified") ?? []
+        // A shared Google sign-in alone should not trigger passive consumer probes on every refresh.
+        let suffixes = verified.contains(agentID.rawValue) || !isDesktopInstalled
+            ? agentID.cookieDomainSuffixes : ["gemini.google.com"]
+        var webFailure: QuotaSnapshot?
+        if await WebUsageFetcher.shared.hasCookies(matchingDomainSuffixes: suffixes) {
+            let web = await fetchConsumerQuota(isWorking: isRunning)
+            if web.remainingPercent != nil || isDesktopInstalled { return web }
+            webFailure = web
         }
 
         // 2. Only if standalone `Gemini.app` is NOT installed, allow Gemini CLI (`~/.gemini/oauth_creds.json`)
@@ -106,6 +104,7 @@ public struct GeminiProvider: UsageProvider {
             return cliSnap
         }
 
+        if let webFailure { return webFailure }
         return QuotaSnapshot(
             agentID: .gemini,
             remainingPercent: nil,
@@ -116,8 +115,12 @@ public struct GeminiProvider: UsageProvider {
         )
     }
 
-    private func fetchFromGeminiUsagePage(isWorking: Bool) async -> QuotaSnapshot? {
-        guard let url = AgentID.gemini.webLoginURL else { return nil }
+    func fetchConsumerQuota(isWorking: Bool, readPage: QuotaPageReader = WebUsageFetcher.readQuotaPage) async -> QuotaSnapshot {
+        func unavailable(_ message: String, needsLogin: Bool = false) -> QuotaSnapshot {
+            QuotaSnapshot(agentID: .gemini, remainingPercent: nil, isWorking: isWorking,
+                          sourceDescription: "Gemini 用量限额", requiresWebLogin: needsLogin, errorMessage: message)
+        }
+        guard let url = agentID.webLoginURL else { return unavailable("缺少 Gemini 用量页地址") }
 
         let script = """
         (async function() {
@@ -126,6 +129,9 @@ public struct GeminiProvider: UsageProvider {
             return JSON.stringify({ loggedIn: false, isLoginRedirect: true, href });
           }
 
+          if (location.origin !== 'https://gemini.google.com') {
+            return JSON.stringify({ loggedIn: false, isLoginRedirect: false });
+          }
           const readText = () => (document.body ? document.body.innerText : '');
           let text = readText();
 
@@ -209,17 +215,22 @@ public struct GeminiProvider: UsageProvider {
         })()
         """
 
-        let outcome = await WebUsageFetcher.shared.evaluatePageOutcome(
-            url: url,
-            script: script,
-            requireExistingCookiesFor: AgentID.gemini.cookieDomainSuffixes
-        )
-        guard case let .payload(data) = outcome,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let outcome = await readPage(url, script, agentID.cookieDomainSuffixes)
+        let data: Data
+        switch outcome {
+        case .missingCookies: return unavailable("请先在同步窗口登录 Gemini", needsLogin: true)
+        case .transientFailure: return unavailable("Gemini 用量页未响应，请重试")
+        case .payload(let payload): data = payload
+        }
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if json?["isLoginRedirect"] as? Bool == true {
+            return unavailable("Gemini 登录已过期，请在同步窗口登录", needsLogin: true)
+        }
+        guard let json,
               (json["loggedIn"] as? Bool) == true,
               let rawWins = json["windows"] as? [[String: Any]],
               !rawWins.isEmpty else {
-            return nil
+            return unavailable("Gemini 页面尚未显示可读取的用量限额")
         }
 
         struct ParsedGemWin {
@@ -236,7 +247,7 @@ public struct GeminiProvider: UsageProvider {
             let rText = (item["resetText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             return ParsedGemWin(key: key, label: label, remaining: rem, resetText: rText)
         }
-        guard !parsed.isEmpty else { return nil }
+        guard !parsed.isEmpty else { return unavailable("无法识别 Gemini 用量窗口") }
 
         let limiting = parsed.min(by: { $0.remaining < $1.remaining }) ?? parsed[0]
         let ordered = [limiting] + parsed.filter { $0.key != limiting.key }
@@ -252,7 +263,7 @@ public struct GeminiProvider: UsageProvider {
         let resolvedEmail = (json["email"] as? String)?.nilIfEmpty
         let resolvedPlan = (json["planTier"] as? String)?.nilIfEmpty
 
-        return QuotaSnapshot(
+        let snapshot = QuotaSnapshot(
             agentID: .gemini,
             remainingPercent: limiting.remaining,
             accountEmail: resolvedEmail,
@@ -263,6 +274,8 @@ public struct GeminiProvider: UsageProvider {
             isWorking: isWorking,
             sourceDescription: "Gemini 用量限额"
         )
+        GeminiSnapshotCache.shared.set(snapshot, source: .consumerWeb)
+        return snapshot
     }
 
     private func fetchFromGeminiCLIOAuth(isWorking: Bool) async -> QuotaSnapshot? {

@@ -592,30 +592,14 @@ public struct KimiProvider: UsageProvider {
 public struct GrokDesktopProvider: UsageProvider {
     public let agentID: AgentID = .grok
 
-    public init() {}
+    private let readPage: QuotaPageReader
+
+    public init() { readPage = WebUsageFetcher.readQuotaPage }
+    init(readPage: @escaping QuotaPageReader) { self.readPage = readPage }
 
     public func fetchSnapshot() async -> QuotaSnapshot {
-        let isRunning = await CopilotProvider.isAppRunning(.grok)
-
-        // Strict Product Isolation: Consumer `Grok.app` (`grok.com` rolling 2h chat windows) is independent from
-        // `Grok Bot` (`com.anysphere.sand` weekly coding agent pool) — never paste Grok Bot's coding quota onto Grok.app!
-        let verifiedRaw = UserDefaults.standard.stringArray(forKey: "AgentGauge.webAuthVerified") ?? []
-        if verifiedRaw.contains(AgentID.grok.rawValue),
-           await WebUsageFetcher.shared.hasCookies(matchingDomainSuffixes: AgentID.grok.cookieDomainSuffixes) {
-            let webSnap = await GenericWebUsageProvider(agentID: .grok).fetchSnapshot()
-            if webSnap.remainingPercent != nil {
-                return CopilotProvider.withWorking(webSnap, isWorking: isRunning)
-            }
-        }
-
-        return QuotaSnapshot(
-            agentID: .grok,
-            remainingPercent: nil,
-            isWorking: isRunning,
-            sourceDescription: "Grok 未连接",
-            requiresWebLogin: true,
-            errorMessage: "点击「登录」连接 grok.com 同步对话额度（与 Grok Bot 独立计费）"
-        )
+        // The product's own quota page determines whether this session works, including on first login.
+        await GenericWebUsageProvider(agentID: .grok).fetchSnapshot(readPage: readPage)
     }
 }
 
@@ -632,12 +616,12 @@ public struct VendorTokenPlanProvider: UsageProvider {
         let isRunning = await CopilotProvider.isAppRunning(agentID)
 
         // 1. If user has WebView session cookies for this vendor, fetch real Web Token Plan / Quota
+        var webFailure: QuotaSnapshot?
         if !agentID.cookieDomainSuffixes.isEmpty,
            await WebUsageFetcher.shared.hasCookies(matchingDomainSuffixes: agentID.cookieDomainSuffixes) {
             let webSnap = await GenericWebUsageProvider(agentID: agentID).fetchSnapshot()
-            if webSnap.remainingPercent != nil {
-                return CopilotProvider.withWorking(webSnap, isWorking: isRunning)
-            }
+            if webSnap.remainingPercent != nil { return CopilotProvider.withWorking(webSnap, isWorking: isRunning) }
+            webFailure = webSnap
         }
 
         // 2. Read non-sensitive cached email from local IDE SQLite if present (for honest Settings display, remainingPercent stays nil!)
@@ -651,9 +635,9 @@ public struct VendorTokenPlanProvider: UsageProvider {
             accountEmail: localIdentity.email,
             planTier: localIdentity.planTier,
             isWorking: isRunning,
-            sourceDescription: "\(agentID.shortName) 未连接",
-            requiresWebLogin: agentID.webLoginURL != nil,
-            errorMessage: "点击「登录」同步 \(agentID.shortName) 套餐余量"
+            sourceDescription: webFailure?.sourceDescription ?? "\(agentID.shortName) 未连接",
+            requiresWebLogin: webFailure?.requiresWebLogin ?? (agentID.webLoginURL != nil),
+            errorMessage: webFailure?.errorMessage ?? (agentID.localAuthGuidance ?? "请在同步窗口登录 \(agentID.shortName)")
         )
     }
 

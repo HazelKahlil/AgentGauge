@@ -262,7 +262,7 @@ public struct ClaudeProvider: UsageProvider {
             guard let result = try? JSONSerialization.jsonObject(with: resultData) as? [String: Any],
                   (result["loggedIn"] as? Bool) == true,
                   let rawWindows = result["windows"] as? [[String: Any]], !rawWindows.isEmpty else {
-                let redirected = ((try? JSONSerialization.jsonObject(with: resultData) as? [String: Any])?["isLoginRedirect"] as? Bool) ?? true
+                let redirected = ((try? JSONSerialization.jsonObject(with: resultData) as? [String: Any])?["isLoginRedirect"] as? Bool) ?? false
                 return QuotaSnapshot(
                     agentID: .claude,
                     remainingPercent: nil,
@@ -271,7 +271,7 @@ public struct ClaudeProvider: UsageProvider {
                     isWorking: isWorking,
                     sourceDescription: "Claude 未连接",
                     requiresWebLogin: redirected,
-                    errorMessage: "请点击「登录」同步 Claude 用量"
+                    errorMessage: redirected ? "请在同步窗口登录 Claude" : "Claude 页面尚未返回用量"
                 )
             }
 
