@@ -155,7 +155,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .grokbot: return ["com.anysphere.sand", "ai.x.grokbot"]
         case .windsurf: return ["com.exafunction.windsurf"]
         case .workbuddy: return ["com.tencent.workbuddy.mac", "com.tencent.codebuddy"]
-        case .kimicode: return ["com.moonshot.kimi-code", "com.moonshot.kimicode", "com.moonshot.KimiCode", "ai.moonshot.kimi-code", "cn.moonshot.kimi-code", "com.kimi.code"]
+        case .kimicode: return ["com.kimi.code.desktop", "com.moonshot.kimi-code", "com.moonshot.kimicode", "com.moonshot.KimiCode", "ai.moonshot.kimi-code", "cn.moonshot.kimi-code", "com.kimi.code"]
         case .trae: return ["com.trae.app", "com.bytedance.trae", "com.trae.cn"]
         case .kiro: return ["dev.kiro.desktop"]
         case .vscode: return ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"]

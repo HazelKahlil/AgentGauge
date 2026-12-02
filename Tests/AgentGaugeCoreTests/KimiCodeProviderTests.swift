@@ -459,6 +459,11 @@ final class KimiCodeProviderTests: XCTestCase {
         XCTAssertEqual(AgentID.kimicode.webLoginURL?.absoluteString, "https://www.kimi.com/code/console")
         XCTAssertNotEqual(AgentID.kimi.webLoginURL, AgentID.kimicode.webLoginURL)
         XCTAssertTrue(Set(AgentID.kimi.cookieDomainSuffixes).isDisjoint(with: ["kimi.com"]))
+        XCTAssertEqual(AgentID.kimicode.bundleIdentifier, "com.kimi.code.desktop")
+        XCTAssertTrue(AgentID.kimicode.matches(bundleIdentifier: "com.kimi.code.desktop"))
+        let kimiCodeAppURL = URL(fileURLWithPath: "/Applications/Kimi Code.app")
+        XCTAssertTrue(AgentID.kimicode.matchesApplication(at: kimiCodeAppURL, bundleIdentifier: "com.kimi.code.desktop"))
+        XCTAssertFalse(AgentID.kimi.matchesApplication(at: kimiCodeAppURL, bundleIdentifier: "com.kimi.code.desktop"))
         XCTAssertTrue(Set(AgentID.kimicode.bundleIdentifiers).isDisjoint(with: Set(AgentID.kimi.bundleIdentifiers)))
         XCTAssertTrue(ProviderRegistry.allProviders().contains { $0.agentID == .kimicode })
     }
