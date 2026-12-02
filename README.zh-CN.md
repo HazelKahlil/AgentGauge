@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v1.4.1-141413?style=flat-square" alt="Release v1.4.1" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v1.4.2-141413?style=flat-square" alt="Release v1.4.2" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-30%2B%20主流大模型与套餐-478577?style=flat-square" alt="30+ 主流大模型与套餐" />
@@ -61,7 +61,7 @@
 
 ---
 
-## v1.4.1 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v1.4.2 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
 - **新增 Kimi Code 独立适配与通栏博朗刻度设置界面（`v1.4.0`）**：新增 Kimi Code 编程智能体三通道真实额度监测（本地 OAuth 文件锁续期、`KIMI_CODE_API_KEY` 与控制台 `FEATURE_CODING` 同步），与 Moonshot 开放平台余额严格隔离并执行 `min(5h, 7d 周限)` 短板定律；设置窗口升级为 436pt 柔圆通栏单列列表 + 10 格博朗刻度条 + 色环微标 + 底置应用选择栏 + 丝滑运行日志抽屉，并全面启用 macOS 26 Tahoe 原生 Liquid Glass 开关与滑块。
 - **v1.3.7** 仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。 Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。 授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。
@@ -85,7 +85,7 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v1.4.1`，`2.9 MB`）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v1.4.2`，`2.9 MB`）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash
@@ -120,7 +120,7 @@ cd AgentGauge
 
 | 类别 | 支持厂商与官方客户端 |
 | :--- | :--- |
-| **Coding Agent & AI IDE** | ChatGPT / Codex, Antigravity, Claude, Cursor, Grok Bot, Windsurf, WorkBuddy, Trae, Kiro, VS Code (Copilot), Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm |
+| **Coding Agent & AI IDE** | ChatGPT / Codex, Antigravity, Claude, Grok Build (Cursor), Grok Bot, Kimi Code, Windsurf, WorkBuddy, Trae, Kiro, VS Code (Copilot), Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm |
 | **自研大模型 · 官方套餐与 API** | Gemini, Grok, DeepSeek, Kimi, 智谱 GLM, 通义千问 Qwen, 豆包 Doubao, MiniMax, Perplexity, Le Chat (Mistral), Manus, Poe —— *持续接入更多主流厂商* |
 
 ---

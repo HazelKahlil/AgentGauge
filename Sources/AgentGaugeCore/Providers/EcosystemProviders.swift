@@ -262,9 +262,7 @@ public struct CopilotProvider: UsageProvider {
 
     static func isAppRunning(_ id: AgentID) async -> Bool {
         await MainActor.run {
-            id.bundleIdentifiers.contains { bid in
-                !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty
-            }
+            !id.runningApplications().isEmpty
         }
     }
 

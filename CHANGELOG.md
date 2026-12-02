@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.4.2] - 2026-12-02
+
+### Changed / 优化
+
+- **Adaptive `Grok Build (Cursor)` Rebrand & Local Sand Quota Sync**: Upgrades the `cursor` slot with smart adaptive naming (`Grok Build` when `Grok Build.app` is installed, `Cursor` when legacy `Cursor.app` is installed, and `Grok Build (Cursor)` in the catalog & website), adds native `Grok Build` v3.32+ `sand-client-persistence` local quota reading, and keeps `Grok Build.app` (`com.todesktop.230313mzl4w4u92`) cleanly independent from standalone `Grok Bot.app` (`com.anysphere.sand`) so both Dock icons render live water levels simultaneously.  
+  **同步适配 `Grok Build (Cursor)` 品牌升级与本地缓存额度**：原 `Cursor` 槽位支持智能自适应显示（安装新版自动显示 `Grok Build`，旧版显示 `Cursor`，应用选择列表与官网标注 `Grok Build (Cursor)`，无缝继承原有配置与配色），打通 `Grok Build.app`（v3.32+）本地 `sand-client-persistence` 额度读取，并与独立 `Grok Bot.app` 双图标并存互不干扰。
+
+### Fixed / 修复
+
+- **Kimi Code `/coding/v1/me` Profile Enrichment & Connected Account Display**: Concurrent cached `GET /coding/v1/me` lookup on local OAuth and Coding API paths now resolves both overseas `email` and domestic CN phone-login `nickname` + `user_level_name` (`Allegretto`, `Moderato`, `Vivace`, etc.) without polluting `accountEmail` continuity keys; Settings detail cards no longer display `"未识别 / 未登录"` or a primary `"登录同步"` button when a live quota reading is active.  
+  **补全 Kimi Code 本地 OAuth/API 账号与套餐等级识别**：并发带缓存调用 `/coding/v1/me` 读取邮箱、国内区手机号昵称 `nickname` 与 `user_level_name`（如 `Allegretto` / `Moderato` / `Vivace`），消除已读到实时额度却仍显示「未识别 / 未登录」及挂着「登录同步」按钮的状态矛盾。
+
+---
+
 ## [1.4.1] - 2026-12-02
 
 ### Changed / 优化

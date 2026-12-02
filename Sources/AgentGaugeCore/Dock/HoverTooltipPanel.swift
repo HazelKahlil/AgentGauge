@@ -4,18 +4,24 @@ import SwiftUI
 
 @MainActor
 private enum TooltipIconCache {
-    private static var cache: [AgentID: NSImage] = [:]
+    private static var cacheByKey: [String: NSImage] = [:]
 
-    static func icon(for agentID: AgentID) -> NSImage? {
-        if let hit = cache[agentID] { return hit }
+    static func icon(for agentID: AgentID, preferredAppURL: URL? = nil) -> NSImage? {
+        let key = preferredAppURL?.standardizedFileURL.path ?? "agent:\(agentID.rawValue)"
+        if let hit = cacheByKey[key] { return hit }
+        if let preferredAppURL, FileManager.default.fileExists(atPath: preferredAppURL.path) {
+            let img = NSWorkspace.shared.icon(forFile: preferredAppURL.path)
+            cacheByKey[key] = img
+            return img
+        }
         if let url = agentID.installedAppURL {
             let img = NSWorkspace.shared.icon(forFile: url.path)
-            cache[agentID] = img
+            cacheByKey[key] = img
             return img
         }
         if let bundled = Bundle.main.url(forResource: agentID.rawValue, withExtension: "png", subdirectory: "AgentIcons"),
            let img = NSImage(contentsOf: bundled) {
-            cache[agentID] = img
+            cacheByKey[key] = img
             return img
         }
         return nil
@@ -151,7 +157,7 @@ public final class HoverTooltipPanel {
             || (model.cardAlignment != desiredAlignment)
 
         if contentChanged {
-            let icon = followsDockIcon ? selected : TooltipIconCache.icon(for: snapshot.agentID)
+            let icon = followsDockIcon ? selected : TooltipIconCache.icon(for: snapshot.agentID, preferredAppURL: appURL)
             model.snapshot = snapshot
             model.detailMode = detailMode
             model.showPercentageSign = showPercentageSign
@@ -818,11 +824,11 @@ struct TooltipContentView: View {
     }
 
     private func headerIdentitySubtitle(for snap: QuotaSnapshot, badge: String?) -> String? {
-        if let email = snap.accountEmail {
+        if let acct = snap.accountEmail ?? snap.accountHandle {
             if let tier = snap.planTier, tier != badge {
-                return "\(email) · \(tier)"
+                return "\(acct) · \(tier)"
             }
-            return email
+            return acct
         }
         if let tier = snap.planTier, tier != badge {
             return tier

@@ -161,7 +161,7 @@ public struct GrokBotProvider: UsageProvider {
             isWorking: isWorking,
             sourceDescription: "Grok Bot 未登录",
             requiresWebLogin: false,
-            errorMessage: "请打开 Grok Bot 桌面端登录账号"
+            errorMessage: "请打开 Grok Bot 登录账号"
         )
     }
 
@@ -172,17 +172,40 @@ public struct GrokBotProvider: UsageProvider {
         let resetsAt: Date?
         let planTier: String?
         let email: String?
+        let readAtMs: Double
     }
 
     static func readSandPersistenceUsage(matchingEmailFrom cursorAuth: CursorLocalAuth) -> SandCachedUsage? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let dirPath = "\(home)/Library/Application Support/Grok Bot/sand-client-persistence"
+        return readSandPersistenceUsage(
+            inDirectories: ["\(home)/Library/Application Support/Grok Bot/sand-client-persistence"],
+            matchingEmailFrom: cursorAuth
+        )
+    }
+
+    /// Evaluates candidate `sand-client-persistence` directories in strict app-ownership priority order (never mixing timestamps across different app directories).
+    static func readSandPersistenceUsage(
+        inDirectories candidateDirs: [String],
+        matchingEmailFrom cursorAuth: CursorLocalAuth
+    ) -> SandCachedUsage? {
+        for dirPath in candidateDirs {
+            if let parsed = readSingleSandPersistenceDirectory(dirPath: dirPath, matchingEmailFrom: cursorAuth) {
+                return parsed
+            }
+        }
+        return nil
+    }
+
+    private static func readSingleSandPersistenceDirectory(
+        dirPath: String,
+        matchingEmailFrom cursorAuth: CursorLocalAuth
+    ) -> SandCachedUsage? {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: dirPath) else {
             return nil
         }
 
         var activeSlot: String? = nil
-        var usageCandidates: [(slot: String, readAtMs: Double, payload: [String: Any])] = []
+        var usageCandidates: [(slot: String, readAtMs: Double, payload: (slot: String, usage: [String: Any], readAtMs: Double))] = []
 
         for fn in files where fn.hasSuffix(".blob") {
             let rawDecoded = decodeBase32Filename(String(fn.dropLast(5)))
@@ -202,14 +225,16 @@ public struct GrokBotProvider: UsageProvider {
                    let reading = val["reading"] as? [String: Any],
                    let usage = reading["usage"] as? [String: Any] {
                     let readAt = (reading["readAtMs"] as? NSNumber)?.doubleValue ?? 0
-                    usageCandidates.append((slot: slot, readAtMs: readAt, payload: usage))
+                    usageCandidates.append((slot: slot, readAtMs: readAt, payload: (slot: slot, usage: usage, readAtMs: readAt)))
                 }
             }
         }
 
-        guard let usage = selectUsageCandidate(activeSlot: activeSlot, candidates: usageCandidates) else {
+        guard let selected = selectUsageCandidate(activeSlot: activeSlot, candidates: usageCandidates) else {
             return nil
         }
+        let resolvedSlot = activeSlot ?? selected.slot
+        let usage = selected.usage
 
         let used: Double
         if let n = usage["percentUsed"] as? NSNumber {
@@ -219,6 +244,10 @@ public struct GrokBotProvider: UsageProvider {
         }
 
         let resetsAt = QuotaSnapshot.parseValidResetDate(from: usage["nextResetMs"])
+        // Never serve a persisted weekly cache whose reset boundary has already passed while the client was closed
+        if let resetsAt, resetsAt <= Date() {
+            return nil
+        }
 
         let isTrial = (usage["isSandTrial"] as? Bool) ?? false
         let isTeam = (usage["isTeamSeat"] as? Bool) ?? false
@@ -242,24 +271,25 @@ public struct GrokBotProvider: UsageProvider {
             return unifiedPlan?.nilIfEmpty ?? grokLabel?.nilIfEmpty
         }()
 
-        // Only attach Cursor's email when exact `activeSlot == cursorAuth.authId` proves the exact same user account!
+        // Only attach Cursor's email when exact `resolvedSlot == cursorAuth.authId` proves the exact same user account!
         let resolvedEmail: String? = {
             if let direct = (usage["email"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
                 return direct
             }
-            if let slot = activeSlot, let cAuthId = cursorAuth.authId, !slot.isEmpty, slot == cAuthId {
+            if let cAuthId = cursorAuth.authId, !resolvedSlot.isEmpty, resolvedSlot == cAuthId {
                 return cursorAuth.email
             }
             return nil
         }()
 
         return SandCachedUsage(
-            activeSlot: activeSlot,
+            activeSlot: resolvedSlot,
             remainingPercent: max(0, min(100, 100.0 - used)),
             usedPercent: used,
             resetsAt: resetsAt,
             planTier: planTier,
-            email: resolvedEmail
+            email: resolvedEmail,
+            readAtMs: selected.readAtMs
         )
     }
 

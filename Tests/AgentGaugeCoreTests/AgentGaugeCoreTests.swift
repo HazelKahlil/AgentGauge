@@ -621,4 +621,134 @@ final class AgentGaugeCoreTests: XCTestCase {
             XCTAssertTrue(webSupported.usesWebKitSessionForQuota)
         }
     }
+
+    // MARK: - 21. Adaptive `Grok Build (Cursor)` Rebrand & Coexistence Alongside Standalone `Grok Bot`
+
+    func testAdaptiveGrokBuildCursorNamingAndCoexistenceWithGrokBot() throws {
+        let cursorBundleID = "com.todesktop.230313mzl4w4u92"
+        let grokBuildPlist: [String: Any] = [
+            "CFBundleIdentifier": cursorBundleID,
+            "CFBundleDisplayName": "Cursor",
+            "CFBundleName": "Cursor"
+        ]
+
+        // 1) Smart adaptive display name: Grok Build.app -> "Grok Build", legacy Cursor.app -> "Cursor", catalog -> "Grok Build (Cursor)"
+        let grokBuildURL = URL(fileURLWithPath: "/Applications/Grok Build.app")
+        let legacyCursorURL = URL(fileURLWithPath: "/Applications/Cursor.app")
+        XCTAssertEqual(AgentID.cursorResolvedName(installedAppURL: grokBuildURL), "Grok Build")
+        XCTAssertEqual(AgentID.cursorResolvedName(installedAppURL: legacyCursorURL), "Cursor")
+        XCTAssertEqual(AgentID.cursorResolvedName(installedAppURL: nil), "Grok Build")
+        XCTAssertEqual(AgentID.cursor.catalogDisplayName, "Grok Build (Cursor)")
+
+        // 2) Both `Grok Build.app` and legacy `Cursor.app` (`com.todesktop.230313mzl4w4u92`) bind to `.cursor`,
+        //    while standalone `Grok Bot.app` (`com.anysphere.sand`) binds strictly to `.grokbot` (allowing simultaneous Dock water overlays!)
+        XCTAssertTrue(AgentID.cursor.matchesApplication(at: grokBuildURL, bundleIdentifier: cursorBundleID, infoDictionary: grokBuildPlist))
+        XCTAssertFalse(AgentID.grokbot.matchesApplication(at: grokBuildURL, bundleIdentifier: cursorBundleID, infoDictionary: grokBuildPlist))
+
+        XCTAssertTrue(AgentID.cursor.matchesApplication(at: legacyCursorURL, bundleIdentifier: cursorBundleID, infoDictionary: grokBuildPlist))
+        XCTAssertFalse(AgentID.grokbot.matchesApplication(at: legacyCursorURL, bundleIdentifier: cursorBundleID, infoDictionary: grokBuildPlist))
+
+        let standaloneGrokBotURL = URL(fileURLWithPath: "/Applications/Grok Bot.app")
+        XCTAssertTrue(AgentID.grokbot.matchesApplication(at: standaloneGrokBotURL, bundleIdentifier: "com.anysphere.sand"))
+        XCTAssertFalse(AgentID.cursor.matchesApplication(at: standaloneGrokBotURL, bundleIdentifier: "com.anysphere.sand"))
+
+        // 3) Electron `package.json` `productName` governs `Grok Build` `sand-client-persistence` & `state.vscdb` strictly without cross-borrowing `Grok Bot`
+        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("ag-grokbuild-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+        let grokBuildOwnDirApp = tmpRoot.appendingPathComponent("Grok Build.app", isDirectory: true)
+        let pkgDir = grokBuildOwnDirApp.appendingPathComponent("Contents/Resources/app", isDirectory: true)
+        try FileManager.default.createDirectory(at: pkgDir, withIntermediateDirectories: true)
+        try Data(#"{"productName":"Grok Build"}"#.utf8).write(to: pkgDir.appendingPathComponent("package.json"))
+        let ownDirs = CursorProvider.preferredGrokBuildSandDirectories(homePath: "/Users/test", installedAppURL: grokBuildOwnDirApp)
+        XCTAssertEqual(ownDirs, ["/Users/test/Library/Application Support/Grok Build/sand-client-persistence"])
+
+        try Data(#"{"productName":"Cursor"}"#.utf8).write(to: pkgDir.appendingPathComponent("package.json"))
+        let cursorShellDirs = CursorProvider.preferredGrokBuildSandDirectories(homePath: "/Users/test", installedAppURL: grokBuildOwnDirApp)
+        XCTAssertEqual(cursorShellDirs, ["/Users/test/Library/Application Support/Cursor/sand-client-persistence"])
+
+        // 4) Unauthenticated `Grok Build` MUST NOT borrow standalone `Grok Bot/sand-client-persistence`,
+        //    while `Grok Build`'s OWN `Cursor/sand-client-persistence` (when `productName == "Cursor"`) resolves cleanly and enforces slot continuity!
+        let grokBotSandDir = tmpRoot.appendingPathComponent("Library/Application Support/Grok Bot/sand-client-persistence", isDirectory: true)
+        let grokBuildOwnSandDir = tmpRoot.appendingPathComponent("Library/Application Support/Cursor/sand-client-persistence", isDirectory: true)
+        try FileManager.default.createDirectory(at: grokBotSandDir, withIntermediateDirectories: true)
+
+        let keyBytes = Array("sand.client.slice.account.grok%7Cbob.weekly-usage.cache".utf8)
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+        var b32 = ""
+        var buf: UInt32 = 0
+        var bits = 0
+        for byte in keyBytes {
+            buf = (buf << 8) | UInt32(byte)
+            bits += 8
+            while bits >= 5 {
+                bits -= 5
+                b32.append(alphabet[Int((buf >> bits) & 0x1F)])
+            }
+        }
+        if bits > 0 {
+            b32.append(alphabet[Int((buf << (5 - bits)) & 0x1F)])
+        }
+        let futureResetMs = Int64((Date().timeIntervalSince1970 + 86400 * 5) * 1000)
+        let blobJSON = #"{"value":{"reading":{"readAtMs":1796160000000,"usage":{"percentUsed":3.0,"nextResetMs":\#(futureResetMs),"unifiedPlanName":"Premium"}}}}"#
+        try Data(blobJSON.utf8).write(to: grokBotSandDir.appendingPathComponent("\(b32).blob"))
+
+        let unauth = CursorLocalAuth(accessToken: nil, refreshToken: nil, email: nil, membershipType: nil, signUpType: nil, authId: nil, displayName: nil)
+        XCTAssertNil(
+            CursorProvider.readGrokBuildSandSnapshot(
+                localAuth: unauth,
+                isWorking: false,
+                homePath: tmpRoot.path,
+                installedAppURL: grokBuildOwnDirApp
+            ),
+            "Logged-out Grok Build MUST NEVER borrow standalone Grok Bot's sand-client-persistence"
+        )
+
+        // Now populate Grok Build's own `Cursor/sand-client-persistence` (`productName == "Cursor"`)
+        try FileManager.default.createDirectory(at: grokBuildOwnSandDir, withIntermediateDirectories: true)
+        try Data(blobJSON.utf8).write(to: grokBuildOwnSandDir.appendingPathComponent("\(b32).blob"))
+
+        // Conflicting active account in `state.vscdb` (`auth0|alice` != `grok|bob`) MUST reject stale sand blob
+        let conflictingAuth = CursorLocalAuth(
+            accessToken: "tok_alice",
+            refreshToken: nil,
+            email: "alice@company.com",
+            membershipType: "pro",
+            signUpType: "github",
+            authId: "auth0|alice",
+            displayName: nil
+        )
+        XCTAssertNil(
+            CursorProvider.readGrokBuildSandSnapshot(
+                localAuth: conflictingAuth,
+                isWorking: false,
+                homePath: tmpRoot.path,
+                installedAppURL: grokBuildOwnDirApp
+            ),
+            "Switched account in state.vscdb MUST reject previous account's sand-client-persistence blob"
+        )
+
+        // Matching Grok Build account (`grok|bob`) or pure Sand login (`unauth` in legacy `state.vscdb`) reads own `sand-client-persistence`
+        let matchingGrokAuth = CursorLocalAuth(
+            accessToken: "tok_bob",
+            refreshToken: nil,
+            email: "bob@x.ai",
+            membershipType: "premium",
+            signUpType: "grok",
+            authId: "grok|bob",
+            displayName: nil
+        )
+        let ownSnap = try XCTUnwrap(
+            CursorProvider.readGrokBuildSandSnapshot(
+                localAuth: matchingGrokAuth,
+                isWorking: false,
+                homePath: tmpRoot.path,
+                installedAppURL: grokBuildOwnDirApp
+            )
+        )
+        XCTAssertEqual(ownSnap.agentID, .cursor)
+        XCTAssertEqual(ownSnap.remainingPercent ?? -1, 97.0, accuracy: 0.001)
+        XCTAssertEqual(ownSnap.accountEmail, "bob@x.ai")
+        XCTAssertEqual(ownSnap.planTier, "Premium")
+        XCTAssertEqual(ownSnap.sourceDescription, "Grok Build 本地缓存")
+    }
 }

@@ -1,17 +1,17 @@
 {
-  "build" : 141,
+  "build" : 142,
   "dmgUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
   "fallbackZipUrl" : "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
   "notes" : [
-    "「登录同步」支持直接拉取系统默认浏览器（Chrome / Safari / Firefox / Arc 等）已登录状态，支持 macOS 磁盘权限一键引导与重启后自动接续同步，并在 ⋯ 菜单保留免权限内置登录。",
-    "自动净化启动与子进程代理/证书环境变量，保障 Antigravity、Codex、Gemini 与 WorkBuddy 全场景稳定读取。",
-    "包含 v1.4.0 全部特性：新增 Kimi Code 独立适配、436pt 柔圆通栏博朗刻度列表与原生 macOS 26 液态玻璃控件。"
+    "同步升级原 Cursor 槽位为智能自适应 Grok Build (Cursor)：按本机安装版本自动显示「Grok Build」或「Cursor」，原生读取 Grok Build v3.32+ 本地缓存额度，并与独立 Grok Bot 双图标同时并存。",
+    "修复 Kimi Code 本地 OAuth / API 路径漏调 /coding/v1/me 的问题：支持识别海外邮箱与国内区手机号昵称（nickname）及 Allegretto / Moderato / Vivace 等套餐等级，消除已连上额度却提示「未识别 / 登录同步」的状态矛盾。",
+    "包含 v1.4.1 默认浏览器一键直连登录同步、macOS 磁盘权限自动接续与子进程环境净化等全部更新。"
   ],
-  "publishedAt" : "2026-12-01T23:33:52Z",
-  "sha256" : "f1c0c5b1fb73fbd0d7dc79197e04af717d19fb1cec45d8750c8073644ae38f4b",
-  "signature" : "gRZiQjwVvPvX8vEtWQLCbsnpMhg6Z35gM66OFW+sq4SyZH47/WIPs5V5JWu5/4GuC7s/BivrcjDps8g9T5AlAw==",
-  "title" : "v1.4.1 · 新增 Kimi Code、默认浏览器自动同步登录态与原生液态玻璃设置页",
+  "publishedAt" : "2026-12-02T01:27:57Z",
+  "sha256" : "e45578091f5687e52bb79b2cfbc0e514785aa073430f2a207de5b406ca48b35e",
+  "signature" : "U4wEDjQbpaWgY3NZaWPrzsGbV0yvlRkAOY3DOsyFpHp7rqZ+wd9MwfKoHvIGFpIVFAYmcG/WkQ0KxP4oLS9iDw==",
+  "title" : "v1.4.2 · 同步适配 Grok Build (Cursor) 并补全 Kimi Code 账号与套餐识别",
   "urgency" : "recommended",
-  "version" : "1.4.1",
+  "version" : "1.4.2",
   "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 }

@@ -13,9 +13,9 @@ window.AG_I18N = {
     "nav.download": "Download",
     "lang.switch": "中文",
 
-    "hero.eyebrow": "<b>v1.4.1</b> · macOS Tahoe · Open Source",
+    "hero.eyebrow": "<b>v1.4.2</b> · macOS Tahoe · Open Source",
     "hero.title": "Your AI quota,<br><em>as clear as water.</em>",
-    "hero.sub": "AgentGauge turns every AI tool in your Dock into a living liquid gauge. Hover to see what’s left, your plan tier, API balance and reset time — for Claude, Codex, Cursor, Antigravity, DeepSeek and 30+ mainstream AI models &amp; plans.",
+    "hero.sub": "AgentGauge turns every AI tool in your Dock into a living liquid gauge. Hover to see what’s left, your plan tier, API balance and reset time — for Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek and 30+ mainstream AI models &amp; plans.",
     "hero.cta": "Download for macOS",
     "hero.film": "Watch the film",
     "hero.filmLen": "62s",
@@ -68,7 +68,7 @@ window.AG_I18N = {
     "styles.desc": "From top-bar countdowns and dynamic polarity-split numerals to Braun arc needles and micro-HUDs — every badge swims over signature refracting liquid.",
     "styles.labels": ["Top timer scrim", "Dynamic split", "Micro-halo text", "Concentric pill", "Aperture sweep", "Pixel LED matrix", "Dual-track HUD", "Braun arc needle", "5-cell prism bar", "Dynamic micro-island", "Top energy brow", "Low-water dodge"],
 
-    "film.eyebrow": "The film · v1.4.1",
+    "film.eyebrow": "The film · v1.4.2",
     "film.title": "AgentGauge in <em>62 seconds.</em>",
     "film.desc": "Every frame was rendered by the app itself — real Metal tiles, real windows.",
 
@@ -103,7 +103,7 @@ window.AG_I18N = {
     "faq.eyebrow": "FAQ",
     "faq.title": "Questions, <em>answered.</em>",
     "faq.q1": "Which apps does AgentGauge support?",
-    "faq.a1": "30+ mainstream Coding-Plan and foundation-model vendors including Claude, ChatGPT / Codex, Cursor, Antigravity, Grok Bot, Windsurf, VS Code (Copilot), WorkBuddy, Trae, Kiro, Qoder, Zed, Warp, Devin, JetBrains IDEs, Gemini, Grok, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Perplexity, Le Chat, Manus, Poe — and continuously expanding to more official model providers.",
+    "faq.a1": "30+ mainstream Coding-Plan and foundation-model vendors including Claude, ChatGPT / Codex, Grok Build (Cursor), Antigravity, Grok Bot, Kimi Code, Windsurf, VS Code (Copilot), WorkBuddy, Trae, Kiro, Qoder, Zed, Warp, Devin, JetBrains IDEs, Gemini, Grok, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Perplexity, Le Chat, Manus, Poe — and continuously expanding to more official model providers.",
     "faq.q2": "Do I need to sign in again?",
     "faq.a2": "Usually not. AgentGauge reads the sign-in state your apps already keep on your Mac. A few services need a one-time web connection, and the app will tell you which.",
     "faq.q3": "Why does it ask for Accessibility permission?",
@@ -117,7 +117,7 @@ window.AG_I18N = {
 
     "cta.title": "Put your AI quota<br><em>in the Dock.</em>",
     "cta.sub": "Free your attention for the work that matters.",
-    "cta.btn": "Download for macOS · v1.4.1",
+    "cta.btn": "Download for macOS · v1.4.2",
     "cta.gh": "Star on GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe or later · 100% Free & Open Source",
 
@@ -143,9 +143,9 @@ window.AG_I18N = {
     "nav.download": "下载",
     "lang.switch": "EN",
 
-    "hero.eyebrow": "<b>v1.4.1</b> · macOS Tahoe · 开源项目",
+    "hero.eyebrow": "<b>v1.4.2</b> · macOS Tahoe · 开源项目",
     "hero.title": "AI 额度，<br><em>清澈如水。</em>",
-    "hero.sub": "AgentGauge 把 Dock 里的每个 AI 工具，变成一枚会流动的液态仪表。悬停即见剩余额度、订阅套餐、API 余额与重置倒计时——Claude、Codex、Cursor、Antigravity、DeepSeek 等 30+ 主流模型与 Coding Plan，一览无余。",
+    "hero.sub": "AgentGauge 把 Dock 里的每个 AI 工具，变成一枚会流动的液态仪表。悬停即见剩余额度、订阅套餐、API 余额与重置倒计时——Claude、Codex、Grok Build (Cursor)、Antigravity、DeepSeek 等 30+ 主流模型与 Coding Plan，一览无余。",
     "hero.cta": "下载 macOS 版",
     "hero.film": "观看宣传片",
     "hero.filmLen": "62 秒",
@@ -198,7 +198,7 @@ window.AG_I18N = {
     "styles.desc": "从顶栏重置倒计时、动态极性反相字，到博朗圆弧指针与双轨微仪表——全系共享折射气泡水体。",
     "styles.labels": ["截图顶栏时间", "动态反相字", "微晶描边字", "同心 R 角", "光圈扇叶扫描", "像素 LED 点阵", "双轨微仪表", "博朗圆弧指针", "底部 5 格晶块", "顶部灵动微岛", "顶部弧形光眉", "低水位避让"],
 
-    "film.eyebrow": "宣传片 · v1.4.1",
+    "film.eyebrow": "宣传片 · v1.4.2",
     "film.title": "<em>62 秒</em>，看懂 AgentGauge。",
     "film.desc": "每一帧都由应用自身渲染——真实的 Metal 图块，真实的系统窗口。",
 
@@ -233,7 +233,7 @@ window.AG_I18N = {
     "faq.eyebrow": "常见问题",
     "faq.title": "你可能<em>想知道。</em>",
     "faq.q1": "AgentGauge 支持哪些应用？",
-    "faq.a1": "已支持 30+ 主流订阅配额、Coding Plan 积分与官方 API 余额厂商：包括 Claude、ChatGPT / Codex、Cursor、Antigravity、Grok Bot、Windsurf、VS Code (Copilot)、WorkBuddy、Trae、Kiro、Qoder、Zed、Warp、Devin、JetBrains 全家桶、Gemini、Grok、DeepSeek、Kimi、智谱 GLM、通义千问 Qwen、豆包、MiniMax、Perplexity、Le Chat、Manus、Poe 等，并持续适配更多主流模型厂商。",
+    "faq.a1": "已支持 30+ 主流订阅配额、Coding Plan 积分与官方 API 余额厂商：包括 Claude、ChatGPT / Codex、Grok Build (Cursor)、Antigravity、Grok Bot、Kimi Code、Windsurf、VS Code (Copilot)、WorkBuddy、Trae、Kiro、Qoder、Zed、Warp、Devin、JetBrains 全家桶、Gemini、Grok、DeepSeek、Kimi、智谱 GLM、通义千问 Qwen、豆包、MiniMax、Perplexity、Le Chat、Manus、Poe 等，并持续适配更多主流模型厂商。",
     "faq.q2": "需要重新登录账号吗？",
     "faq.a2": "通常不需要。AgentGauge 读取各应用在本机已保存的登录状态；少数服务需要一次性网页连接，应用内会明确提示。",
     "faq.q3": "为什么需要辅助功能权限？",
@@ -247,7 +247,7 @@ window.AG_I18N = {
 
     "cta.title": "把 AI 额度，<br><em>装进你的 Dock。</em>",
     "cta.sub": "把注意力，留给真正重要的工作。",
-    "cta.btn": "下载 macOS 版 · v1.4.1",
+    "cta.btn": "下载 macOS 版 · v1.4.2",
     "cta.gh": "GitHub 开源仓库 · MIT",
     "cta.meta": "需要 macOS 26 Tahoe 或更新版本 · 完全免费开源",
 

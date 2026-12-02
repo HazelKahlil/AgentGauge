@@ -59,7 +59,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: return "ChatGPT / Codex"
         case .antigravity: return "Antigravity"
         case .claude: return "Claude"
-        case .cursor: return "Cursor"
+        case .cursor: return Self.cursorResolvedName()
         case .grokbot: return "Grok Bot"
         case .windsurf: return "Windsurf"
         case .workbuddy: return "WorkBuddy"
@@ -94,7 +94,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: return "Codex"
         case .antigravity: return "Antigravity"
         case .claude: return "Claude"
-        case .cursor: return "Cursor"
+        case .cursor: return Self.cursorResolvedName()
         case .grokbot: return "Grok Bot"
         case .windsurf: return "Windsurf"
         case .workbuddy: return "WorkBuddy"
@@ -124,14 +124,35 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
+    /// Title shown in the 30-app catalog picker so both Grok Build and legacy Cursor users recognize the unified slot.
+    public var catalogDisplayName: String {
+        switch self {
+        case .cursor: return "Grok Build (Cursor)"
+        default: return shortName
+        }
+    }
+
+    /// Adaptive name for `.cursor` following Cursor's official rebrand to `Grok Build`:
+    /// - Shows `"Cursor"` when legacy `Cursor.app` is the installed bundle on disk;
+    /// - Shows `"Grok Build"` when `Grok Build.app` is installed (or by default when no legacy `Cursor.app` bundle is present).
+    public static func cursorResolvedName(installedAppURL: URL? = AgentID.cursor.installedAppURL) -> String {
+        if let url = installedAppURL {
+            let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+            if stem == "cursor" {
+                return "Cursor"
+            }
+        }
+        return "Grok Build"
+    }
+
     /// Primary + alternate macOS Bundle Identifiers supported for this vendor's official app.
     public var bundleIdentifiers: [String] {
         switch self {
         case .codex: return ["com.openai.codex", "com.openai.chat"]
         case .antigravity: return ["com.google.antigravity"]
         case .claude: return ["com.anthropic.claudefordesktop"]
-        case .cursor: return ["com.todesktop.230313mzl4w4u92"]
-        case .grokbot: return ["com.anysphere.sand"]
+        case .cursor: return ["com.todesktop.230313mzl4w4u92", "com.xai.grokbuild", "ai.x.grokbuild"]
+        case .grokbot: return ["com.anysphere.sand", "ai.x.grokbot"]
         case .windsurf: return ["com.exafunction.windsurf"]
         case .workbuddy: return ["com.tencent.workbuddy.mac", "com.tencent.codebuddy"]
         case .kimicode: return ["com.moonshot.kimi-code", "com.moonshot.kimicode", "com.moonshot.KimiCode", "ai.moonshot.kimi-code", "cn.moonshot.kimi-code", "com.kimi.code"]
@@ -166,6 +187,66 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public func matches(bundleIdentifier bid: String) -> Bool {
         bundleIdentifiers.contains(bid)
+    }
+
+    /// True only for standalone `Grok Bot.app` (`com.anysphere.sand` / `ai.x.grokbot`), keeping `Grok Build.app` (formerly Cursor) on `.cursor`.
+    public static func isStandaloneGrokBotApplication(
+        at appURL: URL,
+        bundleIdentifier: String? = nil,
+        infoDictionary: [String: Any]? = nil
+    ) -> Bool {
+        let resolvedBID = bundleIdentifier ?? Bundle(url: appURL)?.bundleIdentifier
+        if let bid = resolvedBID, AgentID.grokbot.bundleIdentifiers.contains(bid) {
+            return true
+        }
+        let appBaseName = appURL.deletingPathExtension().lastPathComponent.lowercased()
+        if appBaseName == "grok bot" || appBaseName == "grokbot" {
+            return true
+        }
+        let plist = infoDictionary ?? Bundle(url: appURL)?.infoDictionary
+        if let bundleName = (plist?["CFBundleName"] as? String)?.lowercased(),
+           bundleName == "grok bot" || bundleName == "grokbot" {
+            return true
+        }
+        return false
+    }
+
+    /// Path-aware bundle matcher keeping `Grok Build.app` + legacy `Cursor.app` on `.cursor`, and standalone `Grok Bot.app` on `.grokbot`.
+    public func matchesApplication(
+        at appURL: URL,
+        bundleIdentifier: String?,
+        infoDictionary: [String: Any]? = nil
+    ) -> Bool {
+        switch self {
+        case .grokbot:
+            return Self.isStandaloneGrokBotApplication(at: appURL, bundleIdentifier: bundleIdentifier, infoDictionary: infoDictionary)
+        case .cursor:
+            guard !Self.isStandaloneGrokBotApplication(at: appURL, bundleIdentifier: bundleIdentifier, infoDictionary: infoDictionary) else {
+                return false
+            }
+            guard let bid = bundleIdentifier ?? Bundle(url: appURL)?.bundleIdentifier else { return false }
+            return matches(bundleIdentifier: bid)
+        default:
+            guard let bid = bundleIdentifier ?? Bundle(url: appURL)?.bundleIdentifier else { return false }
+            return matches(bundleIdentifier: bid)
+        }
+    }
+
+    @MainActor
+    public func runningApplications() -> [NSRunningApplication] {
+        var seenPIDs = Set<pid_t>()
+        var matches: [NSRunningApplication] = []
+        for bid in bundleIdentifiers {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: bid) where !app.isTerminated {
+                guard let url = app.bundleURL,
+                      matchesApplication(at: url, bundleIdentifier: app.bundleIdentifier ?? bid),
+                      seenPIDs.insert(app.processIdentifier).inserted else {
+                    continue
+                }
+                matches.append(app)
+            }
+        }
+        return matches
     }
 
     public var defaultAccentHex: String {
@@ -246,7 +327,7 @@ extension AgentID {
         case .codex: return "OpenAI 翡翠绿"
         case .antigravity: return "Gemini 宝石蓝"
         case .claude: return "Claude 陶土橙"
-        case .cursor: return "Cursor 棱镜紫"
+        case .cursor: return "\(Self.cursorResolvedName()) 棱镜紫"
         case .grokbot: return "Grok Bot 曜橙"
         case .windsurf: return "Windsurf 浪潮青"
         case .workbuddy: return "腾讯云青蓝"
@@ -396,11 +477,38 @@ private final class InstalledAppLookupCache: @unchecked Sendable {
         lock.unlock()
 
         var resolved: URL? = nil
-        for bid in agentID.bundleIdentifiers {
-            if let found = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
-                resolved = found
-                break
+        let fm = FileManager.default
+        let homeApps = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true).path
+
+        // Check explicit canonical bundle locations first (`Grok Build.app` precedes `Cursor.app` for `.cursor`; `Grok Bot.app` for `.grokbot`)
+        var candidateURLs: [URL] = []
+        if agentID == .cursor {
+            for name in ["Grok Build.app", "Cursor.app"] {
+                candidateURLs.append(URL(fileURLWithPath: "/Applications/\(name)"))
+                candidateURLs.append(URL(fileURLWithPath: "\(homeApps)/\(name)"))
             }
+        } else if agentID == .grokbot {
+            candidateURLs.append(URL(fileURLWithPath: "/Applications/Grok Bot.app"))
+            candidateURLs.append(URL(fileURLWithPath: "\(homeApps)/Grok Bot.app"))
+        }
+
+        for bid in agentID.bundleIdentifiers {
+            candidateURLs.append(contentsOf: NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bid))
+            if let primary = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
+                candidateURLs.append(primary)
+            }
+        }
+
+        var seenPaths = Set<String>()
+        for url in candidateURLs {
+            let clean = url.standardizedFileURL
+            guard seenPaths.insert(clean.path).inserted,
+                  fm.fileExists(atPath: clean.path),
+                  agentID.matchesApplication(at: clean, bundleIdentifier: Bundle(url: clean)?.bundleIdentifier) else {
+                continue
+            }
+            resolved = clean
+            break
         }
 
         lock.lock()
@@ -472,7 +580,8 @@ public struct QuotaSnapshot: Sendable, Equatable {
     public let creditsTotal: Int?
     public let balanceDisplay: String?   // non-nil for API currency balance pools (e.g. DeepSeek / Kimi "¥11.28")
     public let dockBalanceShort: String? // compact currency label for 144x144 Dock icon (e.g. "¥11")
-    public let accountEmail: String?     // Logged-in account email / handle
+    public let accountEmail: String?     // Verified unique account email (used for continuity & per-account multiplier keys)
+    public let accountHandle: String?    // Optional non-email display nickname / handle (e.g. domestic CN phone-login nickname)
     public let planTier: String?         // Subscription plan & multiplier (e.g. Google AI Ultra, Pro Lite (5x), Max 20x)
     public let primaryLabel: String?
     public let resetsAt: Date?
@@ -493,6 +602,7 @@ public struct QuotaSnapshot: Sendable, Equatable {
         balanceDisplay: String? = nil,
         dockBalanceShort: String? = nil,
         accountEmail: String? = nil,
+        accountHandle: String? = nil,
         planTier: String? = nil,
         primaryLabel: String? = nil,
         resetsAt: Date? = nil,
@@ -512,6 +622,7 @@ public struct QuotaSnapshot: Sendable, Equatable {
         self.balanceDisplay = balanceDisplay?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.dockBalanceShort = dockBalanceShort?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.accountEmail = accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        self.accountHandle = accountHandle?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.planTier = planTier?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.primaryLabel = primaryLabel
         self.resetsAt = Self.sanitizedResetDate(resetsAt)
@@ -534,6 +645,23 @@ public struct QuotaSnapshot: Sendable, Equatable {
 
     public var isCreditsBased: Bool {
         creditsRemaining != nil || balanceDisplay != nil
+    }
+
+    public var hasLiveReading: Bool {
+        remainingPercent != nil || creditsRemaining != nil || balanceDisplay != nil
+    }
+
+    public var displayAccountStatus: String {
+        if let acct = accountEmail, !acct.isEmpty {
+            return acct
+        }
+        if let handle = accountHandle, !handle.isEmpty {
+            return handle
+        }
+        if hasLiveReading {
+            return "已连接（\(sourceDescription)）"
+        }
+        return "未识别 / 未登录"
     }
 
     /// Minimum plausible reset timestamp (`2000-01-01T00:00:00Z`).
@@ -728,6 +856,7 @@ public struct QuotaSnapshot: Sendable, Equatable {
             balanceDisplay: balanceDisplay,
             dockBalanceShort: dockBalanceShort,
             accountEmail: accountEmail,
+            accountHandle: accountHandle,
             planTier: formattedTier,
             primaryLabel: primaryLabel,
             resetsAt: resetsAt,

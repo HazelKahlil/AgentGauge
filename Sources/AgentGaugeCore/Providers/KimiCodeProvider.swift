@@ -10,6 +10,7 @@ private final class KimiCodeSnapshotCache: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: (fingerprint: String, snap: QuotaSnapshot, cachedAt: Date)?
     private var workingCache: (value: Bool, at: Date)?
+    private var profileCache: [String: (profile: KimiCodeProvider.UserProfile?, at: Date, ttl: TimeInterval)] = [:]
 
     func recent(forFingerprint fingerprint: String, maxAge: TimeInterval, isWorking: Bool, now: Date = Date()) -> QuotaSnapshot? {
         lock.lock()
@@ -33,6 +34,7 @@ private final class KimiCodeSnapshotCache: @unchecked Sendable {
             balanceDisplay: c.balanceDisplay,
             dockBalanceShort: c.dockBalanceShort,
             accountEmail: c.accountEmail,
+            accountHandle: c.accountHandle,
             planTier: c.planTier,
             primaryLabel: c.primaryLabel,
             resetsAt: c.resetsAt,
@@ -55,6 +57,24 @@ private final class KimiCodeSnapshotCache: @unchecked Sendable {
         lock.lock()
         cached = nil
         workingCache = nil
+        profileCache.removeAll()
+        lock.unlock()
+    }
+
+    func cachedProfile(forKey key: String, now: Date = Date()) -> (hit: Bool, profile: KimiCodeProvider.UserProfile?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = profileCache[key] else { return (false, nil) }
+        if now.timeIntervalSince(entry.at) >= entry.ttl {
+            profileCache.removeValue(forKey: key)
+            return (false, nil)
+        }
+        return (true, entry.profile)
+    }
+
+    func storeProfile(_ profile: KimiCodeProvider.UserProfile?, forKey key: String, ttl: TimeInterval, now: Date = Date()) {
+        lock.lock()
+        profileCache[key] = (profile, now, ttl)
         lock.unlock()
     }
 
@@ -224,6 +244,24 @@ public struct KimiCodeProvider: LocalQuotaSource {
     static let pinnedOAuthTokenURL = URL(string: "https://auth.kimi.com/api/oauth/token")!
     static let defaultUsagesURL = URL(string: "https://api.kimi.com/coding/v1/usages")!
     static let overseaUsagesURL = URL(string: "https://api.kimi.ai/coding/v1/usages")!
+    static let defaultMeURL = URL(string: "https://api.kimi.com/coding/v1/me")!
+    static let overseaMeURL = URL(string: "https://api.kimi.ai/coding/v1/me")!
+
+    struct UserProfile: Equatable, Sendable {
+        let email: String?
+        let nickname: String?
+        let planTier: String?
+
+        var accountLabel: String? {
+            email ?? nickname
+        }
+    }
+
+    static func meURL(forUsagesURL usagesURL: URL) -> URL? {
+        if usagesURL == defaultUsagesURL { return defaultMeURL }
+        if usagesURL == overseaUsagesURL { return overseaMeURL }
+        return nil
+    }
 
     public init() {}
 
@@ -472,15 +510,34 @@ public struct KimiCodeProvider: LocalQuotaSource {
         if (cookieMatch && cookieMatch[1]) bearer = decodeURIComponent(cookieMatch[1]);
       } catch (e) {}
 
-      // Extract email strictly from account/profile/header nodes (never arbitrary article/code body text)
+      // Extract email/nickname & tier strictly from account/profile/header nodes (never from upgrade CTA banners in body!)
       let email = null;
+      let nickname = null;
       let planTier = null;
       if (document.body) {
         const acctNodes = document.querySelectorAll('header, nav, [data-testid*="account"], [data-testid*="user"], [class*="account"], [class*="profile"], [class*="user"]');
+        const ctaNoiseRe = /(?:upgrade|subscribe|unlock|pricing|buy|升级|订阅|购买|开通|立享)/i;
         for (const node of acctNodes) {
           const t = (node.innerText || node.textContent || '').trim();
+          if (!t) continue;
           const em = t.match(/\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b/);
-          if (em) { email = em[0]; break; }
+          if (em && !email) { email = em[0]; }
+          if (!planTier && !ctaNoiseRe.test(t)) {
+            const pmHeader = t.match(/\\b(Allegretto|Moderato|Vivace|Andante|Adagio|Presto|Largo|Advanced)\\b/i);
+            if (pmHeader) { planTier = 'Kimi Code ' + pmHeader[1].trim(); }
+          }
+        }
+        if (!email) {
+          const nickNodes = document.querySelectorAll('[data-testid*="nickname"], [data-testid*="user-name"], [data-testid*="username"], [class*="nickname"], [class*="user-name"], [class*="username"]');
+          for (const n of nickNodes) {
+            const rawNick = (n.innerText || n.textContent || '').trim();
+            if (rawNick && rawNick.length <= 48 && !/\\n/.test(rawNick) && !/@/.test(rawNick) &&
+                !/^(?:kimi|kimi\\s*code|console|settings|log\\s*in|sign\\s*in|登录|控制台|设置)$/i.test(rawNick) &&
+                !ctaNoiseRe.test(rawNick)) {
+              nickname = rawNick;
+              break;
+            }
+          }
         }
       }
 
@@ -510,6 +567,7 @@ public struct KimiCodeProvider: LocalQuotaSource {
               loggedIn: true,
               apiPayload: payload,
               email,
+              nickname,
               planTier,
               href
             });
@@ -638,6 +696,7 @@ public struct KimiCodeProvider: LocalQuotaSource {
         windows,
         resetText,
         email,
+        nickname,
         planTier,
         href
       });
@@ -687,7 +746,9 @@ public struct KimiCodeProvider: LocalQuotaSource {
             }
 
             let validEmail = Self.validatedEmail(result["email"] as? String)
-            let planTier = (result["planTier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let validNickname = Self.validatedDisplayHandle(result["nickname"] as? String)
+            let planTier = Self.formatMembershipLevel(result["planTier"] as? String)
+                ?? (result["planTier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
             if let apiObj = result["apiPayload"],
                JSONSerialization.isValidJSONObject(apiObj),
@@ -698,6 +759,7 @@ public struct KimiCodeProvider: LocalQuotaSource {
                    sourceDescription: "Kimi Code Web",
                    requireFeatureCodingScope: true,
                    fallbackEmail: validEmail,
+                   fallbackHandle: validNickname,
                    fallbackPlanTier: planTier?.isEmpty == false ? planTier : nil
                ) {
                 return parsed
@@ -755,6 +817,7 @@ public struct KimiCodeProvider: LocalQuotaSource {
                     agentID: .kimicode,
                     remainingPercent: bottleneck.remainingPercent,
                     accountEmail: validEmail,
+                    accountHandle: validEmail == nil ? validNickname : nil,
                     planTier: planTier?.isEmpty == false ? planTier : "Kimi Code",
                     primaryLabel: bottleneck.label,
                     resetsAt: parsedResetDate,
@@ -803,7 +866,12 @@ public struct KimiCodeProvider: LocalQuotaSource {
             req.setValue(value, forHTTPHeaderField: header)
         }
 
-        guard let (data, resp) = try? await KimiCredentialHTTP.session.data(for: req),
+        // Fetch cached-or-live `/coding/v1/me` concurrently so OAuth & API paths resolve `email ?? nickname` + `user_level_name` (Allegretto, etc.) with 0ms added serial latency!
+        async let usagesCall = try? KimiCredentialHTTP.session.data(for: req)
+        async let profileCall = fetchUserProfileIfAvailable(usagesURL: url, bearerToken: bearerToken, deviceID: deviceID)
+
+        let (usagesPair, userProfile) = await (usagesCall, profileCall)
+        guard let (data, resp) = usagesPair,
               let http = resp as? HTTPURLResponse else {
             return .unavailable
         }
@@ -811,10 +879,121 @@ public struct KimiCodeProvider: LocalQuotaSource {
             return .unauthorized
         }
         guard http.statusCode == 200,
-              let snap = parseUsagePayload(data, isWorking: isWorking, sourceDescription: sourceDescription) else {
+              let snap = parseUsagePayload(
+                  data,
+                  isWorking: isWorking,
+                  sourceDescription: sourceDescription,
+                  fallbackEmail: userProfile?.email,
+                  fallbackHandle: userProfile?.nickname,
+                  fallbackPlanTier: userProfile?.planTier
+              ) else {
             return .unavailable
         }
         return .snapshot(snap)
+    }
+
+    private static func fetchUserProfileIfAvailable(
+        usagesURL: URL,
+        bearerToken: String,
+        deviceID: String?
+    ) async -> UserProfile? {
+        guard let meURL = meURL(forUsagesURL: usagesURL) else { return nil }
+        let cacheKey = credentialFingerprint(kind: "me", scope: meURL.absoluteString, secret: bearerToken)
+        let cached = KimiCodeSnapshotCache.shared.cachedProfile(forKey: cacheKey)
+        if cached.hit {
+            return cached.profile
+        }
+
+        var req = URLRequest(url: meURL, timeoutInterval: 4.5)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (header, value) in identityHeaders(deviceID: deviceID) {
+            req.setValue(value, forHTTPHeaderField: header)
+        }
+
+        guard let (data, resp) = try? await KimiCredentialHTTP.session.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            // Network glitch: don't poison cache for long
+            return nil
+        }
+
+        if http.statusCode == 200, let parsed = parseMePayload(data) {
+            KimiCodeSnapshotCache.shared.storeProfile(parsed, forKey: cacheKey, ttl: 1800.0)
+            return parsed
+        }
+        if http.statusCode == 404 || http.statusCode == 401 || http.statusCode == 403 {
+            // Endpoint unsupported for this key type -> short negative cache so we don't re-probe every tick
+            KimiCodeSnapshotCache.shared.storeProfile(nil, forKey: cacheKey, ttl: 300.0)
+        }
+        return nil
+    }
+
+    /// Parses `/coding/v1/me` response supporting both overseas email accounts and domestic CN phone-login accounts (`nickname` + `user_level_name`).
+    static func parseMePayload(_ data: Data) -> UserProfile? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let dataDict = root["data"] as? [String: Any]
+        let userDict = (root["user"] as? [String: Any])
+            ?? (dataDict?["user"] as? [String: Any])
+            ?? (root["profile"] as? [String: Any])
+            ?? (dataDict?["profile"] as? [String: Any])
+            ?? dataDict
+        let membershipDict = (userDict?["membership"] as? [String: Any])
+            ?? (dataDict?["membership"] as? [String: Any])
+            ?? (root["membership"] as? [String: Any])
+            ?? (userDict?["subscription"] as? [String: Any])
+            ?? (dataDict?["subscription"] as? [String: Any])
+            ?? (root["subscription"] as? [String: Any])
+
+        func firstNonEmpty(_ candidates: [Any?]) -> String? {
+            for item in candidates {
+                if let s = (item as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                    return s
+                }
+            }
+            return nil
+        }
+
+        let rawEmail = firstNonEmpty([
+            userDict?["email"], dataDict?["email"], root["email"],
+            userDict?["user_email"], dataDict?["user_email"], root["user_email"]
+        ])
+        let rawNickname = firstNonEmpty([
+            userDict?["nickname"], dataDict?["nickname"], root["nickname"],
+            userDict?["nick_name"], dataDict?["nick_name"], root["nick_name"],
+            userDict?["display_name"], dataDict?["display_name"], root["display_name"],
+            userDict?["name"], dataDict?["name"], root["name"],
+            userDict?["username"], dataDict?["username"], root["username"],
+            userDict?["masked_phone"], dataDict?["masked_phone"], root["masked_phone"],
+            userDict?["phone"], dataDict?["phone"], root["phone"],
+            userDict?["mobile"], dataDict?["mobile"], root["mobile"]
+        ])
+
+        // Never promote a free-form `nickname` into `email` (prevents nickname collisions in account continuity & multiplier keys)
+        let parsedEmail = validatedEmail(rawEmail)
+        let parsedNickname = parsedEmail == nil ? validatedDisplayHandle(rawNickname) : nil
+
+        let rawLevel = firstNonEmpty([
+            userDict?["user_level_name"], dataDict?["user_level_name"], root["user_level_name"],
+            userDict?["userLevelName"], dataDict?["userLevelName"], root["userLevelName"],
+            userDict?["level_name"], dataDict?["level_name"], root["level_name"],
+            userDict?["levelName"], dataDict?["levelName"], root["levelName"],
+            membershipDict?["user_level_name"], membershipDict?["level_name"],
+            membershipDict?["title"], membershipDict?["name"],
+            membershipDict?["level"],
+            userDict?["level"], dataDict?["level"], root["level"],
+            userDict?["plan_name"], dataDict?["plan_name"], root["plan_name"],
+            userDict?["plan"], dataDict?["plan"], root["plan"],
+            userDict?["tier"], dataDict?["tier"], root["tier"]
+        ])
+        let planTier = formatMembershipLevel(rawLevel)
+
+        if parsedEmail == nil && parsedNickname == nil && planTier == nil {
+            return nil
+        }
+        return UserProfile(email: parsedEmail, nickname: parsedNickname, planTier: planTier)
     }
 
     fileprivate static func requestTokenRefresh(
@@ -905,6 +1084,7 @@ public struct KimiCodeProvider: LocalQuotaSource {
         requireFeatureCodingScope: Bool = false,
         now: Date = Date(),
         fallbackEmail: String? = nil,
+        fallbackHandle: String? = nil,
         fallbackPlanTier: String? = nil
     ) -> QuotaSnapshot? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -1008,12 +1188,27 @@ public struct KimiCodeProvider: LocalQuotaSource {
 
         let userDict = root["user"] as? [String: Any]
         let membershipDict = (userDict?["membership"] as? [String: Any]) ?? (root["membership"] as? [String: Any])
-        let rawLevel = (membershipDict?["level"] as? String)
+        let explicitLevelName = (userDict?["user_level_name"] as? String)
+            ?? (root["user_level_name"] as? String)
+            ?? (membershipDict?["user_level_name"] as? String)
+            ?? (membershipDict?["level_name"] as? String)
+        let genericLevel = (membershipDict?["level"] as? String)
             ?? (root["level"] as? String)
             ?? (root["plan"] as? String)
 
-        let planTier: String = formatMembershipLevel(rawLevel) ?? fallbackPlanTier ?? "Kimi Code"
-        let accountEmail = validatedEmail(userDict?["email"] as? String) ?? validatedEmail(fallbackEmail)
+        // Prefer explicit `user_level_name` (e.g. Allegretto/Moderato/Vivace) or `/coding/v1/me` profile tier over coarse `LEVEL_ADVANCED` enums!
+        let planTier: String = formatMembershipLevel(explicitLevelName)
+            ?? fallbackPlanTier
+            ?? formatMembershipLevel(genericLevel)
+            ?? "Kimi Code"
+        let accountEmail = validatedEmail(userDict?["email"] as? String)
+            ?? validatedEmail(root["email"] as? String)
+            ?? validatedEmail(fallbackEmail)
+        let accountHandle: String? = accountEmail == nil
+            ? (validatedDisplayHandle(userDict?["nickname"] as? String)
+                ?? validatedDisplayHandle(root["nickname"] as? String)
+                ?? validatedDisplayHandle(fallbackHandle))
+            : nil
 
         let subtitleParts = parsedWindows.prefix(2).map { item in
             "\(item.shortLabel)剩 \(QuotaSnapshot.displayPercentInt(item.window.remainingPercent))%"
@@ -1024,6 +1219,7 @@ public struct KimiCodeProvider: LocalQuotaSource {
             agentID: .kimicode,
             remainingPercent: bottleneck.remainingPercent,
             accountEmail: accountEmail,
+            accountHandle: accountHandle,
             planTier: planTier,
             primaryLabel: bottleneck.label,
             resetsAt: bottleneck.resetsAt,
@@ -1134,6 +1330,21 @@ public struct KimiCodeProvider: LocalQuotaSource {
         }
         let domain = trimmed[trimmed.index(after: atIdx)...]
         guard domain.contains("."), !domain.hasPrefix("."), !domain.hasSuffix(".") else {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// Validates a non-verified display handle (e.g. domestic Kimi `nickname` or masked phone), keeping `accountEmail` strictly limited to verified email fields.
+    static func validatedDisplayHandle(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed.count <= 48,
+              !trimmed.contains(where: \.isNewline) else {
+            return nil
+        }
+        let lower = trimmed.lowercased()
+        if ["null", "undefined", "none", "unknown", "-", "—"].contains(lower) {
             return nil
         }
         return trimmed

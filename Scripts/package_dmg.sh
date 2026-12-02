@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 新增 Kimi Code、默认浏览器自动同步登录态与原生液态玻璃设置页}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 同步适配 Grok Build (Cursor) 并补全 Kimi Code 账号与套餐识别}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,9 +170,9 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "「登录同步」支持直接拉取系统默认浏览器（Chrome / Safari / Firefox / Arc 等）已登录状态，支持 macOS 磁盘权限一键引导与重启后自动接续同步，并在 ⋯ 菜单保留免权限内置登录。",
-        "自动净化启动与子进程代理/证书环境变量，保障 Antigravity、Codex、Gemini 与 WorkBuddy 全场景稳定读取。",
-        "包含 v1.4.0 全部特性：新增 Kimi Code 独立适配、436pt 柔圆通栏博朗刻度列表与原生 macOS 26 液态玻璃控件。"
+        "同步升级原 Cursor 槽位为智能自适应 Grok Build (Cursor)：按本机安装版本自动显示「Grok Build」或「Cursor」，原生读取 Grok Build v3.32+ 本地缓存额度，并与独立 Grok Bot 双图标同时并存。",
+        "修复 Kimi Code 本地 OAuth / API 路径漏调 /coding/v1/me 的问题：支持识别海外邮箱与国内区手机号昵称（nickname）及 Allegretto / Moderato / Vivace 等套餐等级，消除已连上额度却提示「未识别 / 登录同步」的状态矛盾。",
+        "包含 v1.4.1 默认浏览器一键直连登录同步、macOS 磁盘权限自动接续与子进程环境净化等全部更新。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",

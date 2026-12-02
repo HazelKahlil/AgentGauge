@@ -74,8 +74,10 @@ struct QuotaConnectionActions: View {
                 }
             } else {
                 HStack(spacing: 7) {
-                    Button("登录同步", action: onLogin)
-                        .help("跳转默认浏览器（如 Chrome）登录并自动同步额度")
+                    if needsLogin {
+                        Button("登录同步", action: onLogin)
+                            .help("跳转默认浏览器（如 Chrome）登录并自动同步额度")
+                    }
                     if let onRefresh {
                         Button("重新检测", action: onRefresh)
                             .help("直接同步默认浏览器登录态并重新检测额度")
@@ -85,6 +87,22 @@ struct QuotaConnectionActions: View {
                             .help("恢复优先使用本地桌面端/CLI 凭证检测")
                     }
                     websiteButton
+                    if !needsLogin {
+                        Menu {
+                            Button("浏览器登录同步", action: onLogin)
+                            if let onEmbeddedLogin {
+                                Button("应用内网页登录（免磁盘权限）", action: onEmbeddedLogin)
+                            }
+                            if let onRestoreLocal {
+                                Divider()
+                                Button("恢复本地自动检测", action: onRestoreLocal)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("更多连接选项")
+                        .menuStyle(.borderlessButton)
+                    }
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.accentColor)

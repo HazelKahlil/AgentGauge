@@ -1183,7 +1183,7 @@ private struct LogsSlideUpDrawer: View {
     static func categoryColor(_ cat: String) -> Color {
         switch cat {
         case "Antigravity": return Color(nsColor: AgentID.antigravity.defaultAccentColor)
-        case "Cursor": return Color(nsColor: AgentID.cursor.defaultAccentColor)
+        case "Cursor", "Grok Build", "Grok Build (Cursor)": return Color(nsColor: AgentID.cursor.defaultAccentColor)
         case "ChatGPT / Codex": return Color(nsColor: AgentID.codex.defaultAccentColor)
         case "Claude": return Color(nsColor: AgentID.claude.defaultAccentColor)
         case "WorkBuddy": return Color(nsColor: AgentID.workbuddy.defaultAccentColor)
@@ -1550,8 +1550,8 @@ private struct AgentListRow: View, Equatable {
     private var cardTooltip: String {
         guard let snap = snapshot else { return agentID.displayName }
         var lines: [String] = []
-        if let email = snap.accountEmail {
-            lines.append("登录账号：\(email)")
+        if let acct = snap.accountEmail ?? snap.accountHandle {
+            lines.append("登录账号：\(acct)")
         }
         if let tier = snap.planTier {
             lines.append("订阅等级：\(tier)")
@@ -1625,9 +1625,9 @@ private struct AgentDetailPopover: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(liveSnap?.accountEmail ?? "未识别 / 未登录")
+                    Text(liveSnap?.displayAccountStatus ?? "未识别 / 未登录")
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(liveSnap?.accountEmail != nil ? .primary : .secondary)
+                        .foregroundStyle((liveSnap?.accountEmail != nil || liveSnap?.accountHandle != nil || liveSnap?.hasLiveReading == true) ? .primary : .secondary)
                         .textSelection(.enabled)
                 }
 
@@ -1742,13 +1742,13 @@ private struct AgentDetailPopover: View {
                 }
             }
 
-            if let sub = snapshot?.subtitle, !sub.isEmpty {
+            if let sub = liveSnap?.subtitle, !sub.isEmpty {
                 Text(sub)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
 
-            if let err = snapshot?.errorMessage, !err.isEmpty {
+            if let err = liveSnap?.errorMessage, !err.isEmpty {
                 Text(err)
                     .font(.system(size: 10))
                     .foregroundStyle(.orange)
@@ -1778,7 +1778,7 @@ private struct AgentDetailPopover: View {
                 if let liveSnap, let url = agentID.webLoginURL {
                     QuotaConnectionActions(
                         url: url,
-                        needsLogin: liveSnap.remainingPercent == nil,
+                        needsLogin: liveSnap.requiresWebLogin || !liveSnap.hasLiveReading,
                         onRefresh: nil,
                         onLogin: onLogin,
                         onEmbeddedLogin: { store.openEmbeddedWebLogin(for: agentID) },
@@ -2123,10 +2123,10 @@ private struct AgentCatalogSheet: View {
             }
 
             HStack(spacing: 4) {
-                Text(agentID.shortName)
+                Text(agentID.catalogDisplayName)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.80)
 
                 if isInstalled {
                     Circle()

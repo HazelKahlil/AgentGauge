@@ -93,10 +93,9 @@ public struct CursorProvider: LocalQuotaSource {
     func fetchLocalQuota() async -> QuotaSnapshot? {
         let isWorking = Self.checkIsWorking()
         let isAppRunning = await MainActor.run {
-            AgentID.cursor.bundleIdentifiers.contains { bid in
-                !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty
-            }
+            !AgentID.cursor.runningApplications().isEmpty
         }
+        let brandName = AgentID.cursor.shortName
         // Always read current local auth identity BEFORE checking cache so account switches bust stale snapshots immediately!
         let localAuth = Self.readLocalAuthState()
         let identityKey = localAuth.identityKey
@@ -119,7 +118,7 @@ public struct CursorProvider: LocalQuotaSource {
             )
         }
 
-        // 1. Primary path: Direct Cursor Desktop API (zero WebView, deduplicated per account identity!)
+        // 1. Primary path: Direct Desktop API (zero WebView, deduplicated per account identity!)
         if let token = localAuth.accessToken {
             if let snapshot = await CursorAPISingleFlight.shared.run(identityKey: identityKey, operation: {
                 if let s = await fetchFromDesktopAPI(auth: localAuth, accessToken: token, isWorking: isWorking) {
@@ -136,16 +135,23 @@ public struct CursorProvider: LocalQuotaSource {
                 CursorSnapshotCache.shared.set(snapshot, identityKey: identityKey)
                 return snapshot
             }
-            // Local token exists -> transient network issue; never cross-borrow Grok Bot without verified live reset-epoch agreement!
+        }
+
+        // 2. Grok Build (v3.32+) local `sand-client-persistence` reading (after Cursor's official rebrand to Grok Build)
+        if let sandSnap = Self.readGrokBuildSandSnapshot(localAuth: localAuth, isWorking: isWorking) {
+            return sandSnap
+        }
+
+        if localAuth.accessToken != nil {
             return QuotaSnapshot(
                 agentID: .cursor,
                 remainingPercent: nil,
                 accountEmail: localAuth.email,
                 planTier: Self.formatCursorPlan(rawPlan: localAuth.membershipType, isMergedGrok: localAuth.signUpType?.lowercased() == "grok"),
                 isWorking: isWorking,
-                sourceDescription: "Cursor 本地账号",
+                sourceDescription: "\(brandName) 本地账号",
                 requiresWebLogin: false,
-                errorMessage: "Cursor 接口网络波动（已保留同账号上次额度）"
+                errorMessage: "\(brandName) 接口网络波动（已保留同账号上次额度）"
             )
         }
 
@@ -330,17 +336,18 @@ public struct CursorProvider: LocalQuotaSource {
             subtitleParts.append(String(format: "赠送额度剩 %.0f", bonus))
         }
 
+        let brandName = AgentID.cursor.shortName
         return QuotaSnapshot(
             agentID: .cursor,
             remainingPercent: remaining,
             accountEmail: auth.email,
             planTier: resolvedPlan,
-            primaryLabel: "Cursor",
+            primaryLabel: brandName,
             resetsAt: resetsAt,
             windows: windows,
             subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · "),
             isWorking: isWorking,
-            sourceDescription: "Cursor 本地账号"
+            sourceDescription: "\(brandName) 本地账号"
         )
     }
 
@@ -421,14 +428,129 @@ public struct CursorProvider: LocalQuotaSource {
         return nil
     }
 
-    public static func readLocalAuthState() -> CursorLocalAuth {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let dbPath = "\(home)/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
-        let empty = CursorLocalAuth(accessToken: nil, refreshToken: nil, email: nil, membershipType: nil, signUpType: nil, authId: nil, displayName: nil)
-        guard FileManager.default.fileExists(atPath: dbPath) else {
-            return empty
+    /// Returns ordered Electron `userData` folder names (`"Grok Build"` / `"Cursor"`) owned by the installed `.cursor` app.
+    static func preferredUserDataFolderNames(
+        installedAppURL: URL? = AgentID.cursor.installedAppURL
+    ) -> [String] {
+        var folderNames: [String] = []
+        if let appURL = installedAppURL {
+            let pkgURL = appURL.appendingPathComponent("Contents/Resources/app/package.json")
+            if let data = try? Data(contentsOf: pkgURL),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let raw = (json["productName"] as? String) ?? (json["name"] as? String)
+                if let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   ["Grok Build", "Cursor"].contains(trimmed) {
+                    // Exact Electron userData directory declared by the installed app bundle
+                    return [trimmed]
+                }
+            }
+            let stem = appURL.deletingPathExtension().lastPathComponent.lowercased()
+            if stem == "cursor" {
+                folderNames = ["Cursor"]
+            } else {
+                folderNames = ["Grok Build", "Cursor"]
+            }
+        } else {
+            folderNames = ["Grok Build", "Cursor"]
+        }
+        var seen = Set<String>()
+        return folderNames.filter { seen.insert($0).inserted }
+    }
+
+    static func preferredGrokBuildSandDirectories(
+        homePath: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        installedAppURL: URL? = AgentID.cursor.installedAppURL
+    ) -> [String] {
+        let appSupport = "\(homePath)/Library/Application Support"
+        return preferredUserDataFolderNames(installedAppURL: installedAppURL)
+            .map { "\(appSupport)/\($0)/sand-client-persistence" }
+    }
+
+    static func readGrokBuildSandSnapshot(
+        localAuth: CursorLocalAuth,
+        isWorking: Bool,
+        homePath: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        installedAppURL: URL? = AgentID.cursor.installedAppURL,
+        now: Date = Date()
+    ) -> QuotaSnapshot? {
+        let brandName = AgentID.cursorResolvedName(installedAppURL: installedAppURL)
+        let ownDirs = preferredGrokBuildSandDirectories(homePath: homePath, installedAppURL: installedAppURL)
+        guard let cache = GrokBotProvider.readSandPersistenceUsage(inDirectories: ownDirs, matchingEmailFrom: localAuth) else {
+            return nil
         }
 
+        // Reject expired weekly caches whose reset timestamp has already elapsed
+        if let resetsAt = cache.resetsAt, resetsAt <= now {
+            return nil
+        }
+
+        // Strict account continuity: if `state.vscdb` holds an active login, never return a `sand-client-persistence` blob from a different account!
+        if localAuth.accessToken != nil {
+            if let authSlot = localAuth.authId?.nilIfEmpty,
+               let sandSlot = cache.activeSlot?.nilIfEmpty,
+               authSlot != sandSlot {
+                return nil
+            }
+            if let authEmail = localAuth.email?.lowercased().nilIfEmpty,
+               let sandEmail = cache.email?.lowercased().nilIfEmpty,
+               authEmail != sandEmail {
+                return nil
+            }
+        }
+
+        let updatedAt: Date = {
+            if cache.readAtMs > 946_684_800_000 {
+                return Date(timeIntervalSince1970: cache.readAtMs / 1000.0)
+            }
+            return now
+        }()
+
+        return QuotaSnapshot(
+            agentID: .cursor,
+            remainingPercent: cache.remainingPercent,
+            accountEmail: cache.email ?? ((cache.activeSlot != nil && cache.activeSlot == localAuth.authId) ? localAuth.email : nil),
+            planTier: cache.planTier,
+            primaryLabel: "\(brandName) 周额度",
+            resetsAt: cache.resetsAt,
+            windows: [
+                QuotaWindow(
+                    label: "\(brandName) 周额度",
+                    remainingPercent: cache.remainingPercent,
+                    resetsAt: cache.resetsAt,
+                    isPrimary: true
+                )
+            ],
+            subtitle: String(format: "本周已用 %.1f%%", cache.usedPercent),
+            isWorking: isWorking,
+            sourceDescription: "\(brandName) 本地缓存",
+            updatedAt: updatedAt
+        )
+    }
+
+    public static func readLocalAuthState(
+        homePath: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        installedAppURL: URL? = AgentID.cursor.installedAppURL
+    ) -> CursorLocalAuth {
+        let empty = CursorLocalAuth(accessToken: nil, refreshToken: nil, email: nil, membershipType: nil, signUpType: nil, authId: nil, displayName: nil)
+        let folderOrder = preferredUserDataFolderNames(installedAppURL: installedAppURL)
+        let dbCandidates = folderOrder.map { "\(homePath)/Library/Application Support/\($0)/User/globalStorage/state.vscdb" }
+
+        // Strictly respect installed app ownership order first (never let an older sibling app's DB mtime override the active app's token)
+        var fallbackParsed: CursorLocalAuth? = nil
+        for dbPath in dbCandidates where FileManager.default.fileExists(atPath: dbPath) {
+            if let parsed = readSingleStateDB(dbPath: dbPath) {
+                if parsed.accessToken != nil {
+                    return parsed
+                }
+                if fallbackParsed == nil {
+                    fallbackParsed = parsed
+                }
+            }
+        }
+        return fallbackParsed ?? empty
+    }
+
+    private static func readSingleStateDB(dbPath: String) -> CursorLocalAuth? {
         let sql = """
         SELECT key, value FROM ItemTable WHERE key IN (
             'cursorAuth/accessToken',
@@ -441,11 +563,11 @@ public struct CursorProvider: LocalQuotaSource {
         );
         """
 
-        // Standard read-only open first; fallback to immutable URI if Cursor closed leaving an unindexed -wal file!
+        // Standard read-only open first; fallback to immutable URI if Cursor/Grok Build closed leaving an unindexed -wal file!
         let map = querySQLiteKeyValues(dbPath: dbPath, sql: sql, immutable: false)
             ?? querySQLiteKeyValues(dbPath: dbPath, sql: sql, immutable: true)
-        guard let map else {
-            return empty
+        guard let map, !map.isEmpty else {
+            return nil
         }
 
         var displayName: String? = nil
@@ -505,11 +627,18 @@ public struct CursorProvider: LocalQuotaSource {
 
     static func checkIsWorking() -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let dbPath = "\(home)/Library/Application Support/Cursor/User/globalStorage/conversation-search.db"
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: dbPath),
-           let mtime = attrs[.modificationDate] as? Date,
-           Date().timeIntervalSince(mtime) < 8.0 {
-            return true
+        let paths = [
+            "\(home)/Library/Application Support/Grok Build/User/globalStorage/conversation-search.db",
+            "\(home)/Library/Application Support/Grok Build/DIPS-wal",
+            "\(home)/Library/Application Support/Cursor/User/globalStorage/conversation-search.db"
+        ]
+        let now = Date()
+        for path in paths {
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+               let mtime = attrs[.modificationDate] as? Date,
+               now.timeIntervalSince(mtime) < 8.0 {
+                return true
+            }
         }
         return false
     }

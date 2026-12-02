@@ -166,7 +166,7 @@ public final class DockLocator: @unchecked Sendable {
             AXUIElementCopyAttributeValue(elem, kAXURLAttribute as CFString, &urlRef)
             guard let appURL = urlRef as? URL,
                   let bundleID = resolveBundleID(for: appURL),
-                  let agentID = targetAgents.first(where: { $0.matches(bundleIdentifier: bundleID) }) else {
+                  let agentID = targetAgents.first(where: { $0.matchesApplication(at: appURL, bundleIdentifier: bundleID) }) else {
                 continue
             }
 
@@ -290,7 +290,7 @@ public final class DockLocator: @unchecked Sendable {
             return .outsideDock(cgCursor: cgCursor)
         }
 
-        guard let agentID = targetAgents.first(where: { $0.matches(bundleIdentifier: bundleID) }) else {
+        guard let agentID = targetAgents.first(where: { $0.matchesApplication(at: appURL, bundleIdentifier: bundleID) }) else {
             if axRect.width > 8, axRect.height > 8 {
                 return .untrackedItem(axFrame: axRect, cgCursor: cgCursor)
             }

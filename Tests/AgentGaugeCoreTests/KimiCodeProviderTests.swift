@@ -187,6 +187,8 @@ final class KimiCodeProviderTests: XCTestCase {
         XCTAssertEqual(snap.remainingPercent ?? -1, 12.0, accuracy: 0.001)
         XCTAssertEqual(snap.primaryLabel, "本周限额")
         XCTAssertNil(snap.accountEmail, "Non-email nicknames MUST NOT pollute accountEmail continuity checks")
+        XCTAssertEqual(snap.accountHandle, "NotAnEmailHandle")
+        XCTAssertEqual(snap.displayAccountStatus, "NotAnEmailHandle")
         XCTAssertEqual(snap.planTier, "Kimi Code Allegretto")
         XCTAssertEqual(snap.compactPlanBadge, "Allegretto")
         XCTAssertTrue(snap.windows[1].isPrimary)
@@ -459,5 +461,110 @@ final class KimiCodeProviderTests: XCTestCase {
         XCTAssertTrue(Set(AgentID.kimi.cookieDomainSuffixes).isDisjoint(with: ["kimi.com"]))
         XCTAssertTrue(Set(AgentID.kimicode.bundleIdentifiers).isDisjoint(with: Set(AgentID.kimi.bundleIdentifiers)))
         XCTAssertTrue(ProviderRegistry.allProviders().contains { $0.agentID == .kimicode })
+    }
+
+    // MARK: - 8. `/coding/v1/me` Domestic Nickname & `user_level_name` (Allegretto) Enrichment
+
+    func testMePayloadParsesDomesticNicknameEmailAndAllegrettoTier() throws {
+        // 1) Domestic CN phone-login account: no `email`, returns `nickname` + `user_level_name`
+        let domesticMeJSON = """
+        {
+          "user": {
+            "nickname": "Kahlil_CN",
+            "user_level_name": "Allegretto"
+          }
+        }
+        """
+        let domesticProfile = try XCTUnwrap(KimiCodeProvider.parseMePayload(Data(domesticMeJSON.utf8)))
+        XCTAssertNil(domesticProfile.email)
+        XCTAssertEqual(domesticProfile.nickname, "Kahlil_CN")
+        XCTAssertEqual(domesticProfile.accountLabel, "Kahlil_CN")
+        XCTAssertEqual(domesticProfile.planTier, "Kimi Code Allegretto")
+
+        // Combine with `/coding/v1/usages` payload (even if `/usages` includes coarse `LEVEL_ADVANCED`, `/me`'s `Allegretto` MUST win!)
+        let usagesJSON = """
+        {
+          "user": { "membership": { "level": "LEVEL_ADVANCED" } },
+          "usage": { "limit": 1000, "used": 200, "remaining": 800, "resetTime": "2026-12-09T00:00:00Z" },
+          "limits": [
+            {
+              "window": { "duration": 5, "timeUnit": "TIME_UNIT_HOUR" },
+              "detail": { "limit": 100, "used": 15, "remaining": 85, "resetTime": "2026-12-02T12:00:00Z" }
+            }
+          ]
+        }
+        """
+        let enrichedSnap = try XCTUnwrap(
+            KimiCodeProvider.parseUsagePayload(
+                Data(usagesJSON.utf8),
+                isWorking: false,
+                sourceDescription: "Kimi Code OAuth",
+                fallbackEmail: domesticProfile.email,
+                fallbackHandle: domesticProfile.nickname,
+                fallbackPlanTier: domesticProfile.planTier
+            )
+        )
+        XCTAssertNil(enrichedSnap.accountEmail)
+        XCTAssertEqual(enrichedSnap.accountHandle, "Kahlil_CN")
+        XCTAssertEqual(enrichedSnap.planTier, "Kimi Code Allegretto")
+        XCTAssertEqual(enrichedSnap.compactPlanBadge, "Allegretto")
+        XCTAssertEqual(enrichedSnap.displayAccountStatus, "Kahlil_CN")
+        XCTAssertTrue(enrichedSnap.hasLiveReading)
+        XCTAssertFalse(enrichedSnap.requiresWebLogin)
+
+        // 2) Overseas email account at top-level `/coding/v1/me`
+        let overseasMeJSON = """
+        {
+          "email": "dev@kimi.ai",
+          "nickname": "IgnoredWhenEmailPresent",
+          "user_level_name": "Moderato"
+        }
+        """
+        let overseasProfile = try XCTUnwrap(KimiCodeProvider.parseMePayload(Data(overseasMeJSON.utf8)))
+        XCTAssertEqual(overseasProfile.email, "dev@kimi.ai")
+        XCTAssertNil(overseasProfile.nickname)
+        XCTAssertEqual(overseasProfile.accountLabel, "dev@kimi.ai")
+        XCTAssertEqual(overseasProfile.planTier, "Kimi Code Moderato")
+
+        // 3) Nested `data.user` `/coding/v1/me` envelope
+        let nestedDataMeJSON = """
+        {
+          "data": {
+            "user": {
+              "nickname": "PhoneUser_CN",
+              "user_level_name": "Vivace"
+            }
+          }
+        }
+        """
+        let nestedProfile = try XCTUnwrap(KimiCodeProvider.parseMePayload(Data(nestedDataMeJSON.utf8)))
+        XCTAssertNil(nestedProfile.email)
+        XCTAssertEqual(nestedProfile.nickname, "PhoneUser_CN")
+        XCTAssertEqual(nestedProfile.planTier, "Kimi Code Vivace")
+
+        // 4) Email-shaped `nickname` without verified `email` MUST stay in `nickname`/`accountHandle` and NEVER pollute `accountEmail`
+        let emailShapedNickJSON = #"{"user":{"nickname":"spoof@example.com","user_level_name":"Allegretto"}}"#
+        let spoofProfile = try XCTUnwrap(KimiCodeProvider.parseMePayload(Data(emailShapedNickJSON.utf8)))
+        XCTAssertNil(spoofProfile.email)
+        XCTAssertEqual(spoofProfile.nickname, "spoof@example.com")
+
+        // 5) API-key-only reading without `/me` profile must show connected status instead of "未识别 / 未登录"
+        let bareUsagesJSON = """
+        {
+          "usage": { "limit": 1000, "used": 200, "remaining": 800, "resetTime": "2026-12-09T00:00:00Z" }
+        }
+        """
+        let apiOnlySnap = try XCTUnwrap(
+            KimiCodeProvider.parseUsagePayload(
+                Data(bareUsagesJSON.utf8),
+                isWorking: false,
+                sourceDescription: "Kimi Code API"
+            )
+        )
+        XCTAssertNil(apiOnlySnap.accountEmail)
+        XCTAssertNil(apiOnlySnap.accountHandle)
+        XCTAssertEqual(apiOnlySnap.planTier, "Kimi Code")
+        XCTAssertTrue(apiOnlySnap.hasLiveReading)
+        XCTAssertEqual(apiOnlySnap.displayAccountStatus, "已连接（Kimi Code API）")
     }
 }

@@ -30,7 +30,7 @@ public final class OverlayManager {
         var isActiveOnDock: Bool = false
         var lastDrawTime: TimeInterval = 0
         var lastBundleID: String? = nil
-        var lastCodexURL: URL?
+        var lastAppURL: URL?
     }
 
     private let locator = DockLocator()
@@ -113,9 +113,7 @@ public final class OverlayManager {
         // Pre-warm Metal shader & running tracked app icons so first hover has ZERO lag
         _ = NativeIconRenderer.shared
         for id in enabledAgents {
-            if let app = id.bundleIdentifiers.lazy
-                .compactMap({ NSRunningApplication.runningApplications(withBundleIdentifier: $0).first })
-                .first,
+            if let app = id.runningApplications().first,
                let url = app.bundleURL {
                 _ = NativeIconRenderer.shared.renderTileImage(
                     agentID: id,
@@ -430,7 +428,7 @@ public final class OverlayManager {
                     snapshot: snap,
                     params: params,
                     preferredBundleID: st.lastBundleID,
-                    preferredAppURL: st.lastCodexURL
+                    preferredAppURL: st.lastAppURL
                 )
             } else {
                 motionStates[id] = st
@@ -568,7 +566,7 @@ public final class OverlayManager {
                 guard cursorDrift <= 38 else { return }
 
                 // Seed uncached newly launched/added Dock apps without overwriting baseline unmagnified rects
-                if !self.cachedDockTiles.contains(where: { $0.bundleID == hm.bundleID && (hm.agentID != .codex || $0.appURL.path == hm.appURL.path) }) {
+                if !self.cachedDockTiles.contains(where: { $0.bundleID == hm.bundleID && $0.appURL.path == hm.appURL.path }) {
                     self.cachedDockTiles.append(CachedDockTile(
                         agentID: hm.agentID,
                         bundleID: hm.bundleID,
@@ -578,7 +576,7 @@ public final class OverlayManager {
                     ))
                 }
 
-                if let cur = self.activeMatch, (cur.agentID != hm.agentID || cur.bundleID != hm.bundleID || (hm.agentID == .codex && cur.appURL.path != hm.appURL.path)) {
+                if let cur = self.activeMatch, (cur.agentID != hm.agentID || cur.bundleID != hm.bundleID || cur.appURL.path != hm.appURL.path) {
                     // Schmitt-trigger hysteresis: require clear inward penetration into neighbor before switching
                     guard Self.shouldCommitNeighborSwitch(
                         cursor: hm.cgCursor,
@@ -683,7 +681,7 @@ public final class OverlayManager {
                 st.isHovered = true
                 st.targetTilt = 0
                 st.lastBundleID = hm.bundleID
-                st.lastCodexURL = id == .codex ? hm.appURL : nil
+                st.lastAppURL = hm.appURL
             } else {
                 st.isHovered = false
                 st.targetTilt = 0
@@ -750,7 +748,7 @@ public final class OverlayManager {
             snapshot: snap,
             params: params,
             preferredBundleID: st.lastBundleID,
-            preferredAppURL: st.lastCodexURL
+            preferredAppURL: st.lastAppURL
         )
     }
 }

@@ -68,9 +68,7 @@ public struct GenericWebUsageProvider: UsageProvider {
 
     func fetchSnapshot(readPage: QuotaPageReader, useCache: Bool = true) async -> QuotaSnapshot {
         let isRunning = await MainActor.run {
-            agentID.bundleIdentifiers.contains { bid in
-                !NSRunningApplication.runningApplications(withBundleIdentifier: bid).isEmpty
-            }
+            !agentID.runningApplications().isEmpty
         }
 
         let ttl: TimeInterval = isRunning ? 150.0 : 360.0

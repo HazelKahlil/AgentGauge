@@ -372,7 +372,7 @@ struct MenuBarPopoverView: View {
 
                             if let snap, let url = agentID.webLoginURL {
                                 QuotaConnectionActions(
-                                    url: url, needsLogin: snap.remainingPercent == nil,
+                                    url: url, needsLogin: snap.requiresWebLogin,
                                     onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) } },
                                     onLogin: { onOpenLogin(agentID) },
                                     onEmbeddedLogin: { store.openEmbeddedWebLogin(for: agentID) },
@@ -457,11 +457,11 @@ struct MenuBarPopoverView: View {
 
     private func accountSubtitleLine(for snap: QuotaSnapshot?, badge: String?, fallback: String) -> String? {
         guard let snap else { return fallback }
-        if let email = snap.accountEmail {
+        if let acct = snap.accountEmail ?? snap.accountHandle {
             if let tier = snap.planTier, tier != badge {
-                return "\(email) · \(tier)"
+                return "\(acct) · \(tier)"
             }
-            return email
+            return acct
         }
         if let tier = snap.planTier, tier != badge {
             return tier

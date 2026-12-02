@@ -13,7 +13,7 @@
   /* ------------------------------------------------------------------ 30 authentic Coding-Plan & Foundation-Model vendors */
   const APPS = [
     ["codex", "ChatGPT / Codex", "c", "#3E8C79"], ["antigravity", "Antigravity", "c", "#5479B2"], ["claude", "Claude", "c", "#AD6E54"],
-    ["cursor", "Cursor", "c", "#7165AD"], ["grokbot", "Grok Bot", "c", "#B37452"], ["windsurf", "Windsurf", "c", "#428E85"],
+    ["cursor", "Grok Build (Cursor)", "c", "#7165AD"], ["grokbot", "Grok Bot", "c", "#B37452"], ["windsurf", "Windsurf", "c", "#428E85"],
     ["workbuddy", "WorkBuddy", "c", "#498596"], ["kimicode", "Kimi Code", "c", "#4B749F"], ["trae", "Trae", "c", "#4C9468"], ["kiro", "Kiro", "c", "#7C62AD"],
     ["vscode", "VS Code (Copilot)", "c", "#4878A8"], ["qoder", "Qoder", "c", "#6368A8"], ["zed", "Zed", "c", "#4A6FA5"],
     ["warp", "Warp", "c", "#4A86A8"], ["devin", "Devin", "c", "#458C86"], ["intellij", "IntelliJ IDEA", "c", "#AD5F6E"],
@@ -83,7 +83,7 @@
   const DEMO = {
     antigravity: { level: 64, name: "Antigravity" },
     codex: { level: 82, name: "ChatGPT", working: true },
-    cursor: { level: 68, name: "Cursor" },
+    cursor: { level: 68, name: "Grok Build" },
     grokbot: { level: 69, name: "Grok Bot" },
     claude: { level: 83, name: "Claude" },
     workbuddy: { level: 52, name: "WorkBuddy", label: "3.2k" },
@@ -109,11 +109,11 @@
       note: ["500 credits available", "可用积分 500"],
     },
     cursor: {
-      short: "Cursor", title: "Cursor", level: 68, reset: "5d 4h",
+      short: "Grok Build", title: "Grok Build (Cursor)", level: 68, reset: "5d 4h",
       badge: ["Ultra · 20x", "Ultra · 20x"],
       sub: ["code@agentgauge.app", "code@agentgauge.app"],
       windows: [
-        [["Cursor Monthly (Primary)", "Cursor 月度额度 (主)"], 68, "5d 4h", true],
+        [["Grok Build Weekly (Primary)", "Grok Build 周额度 (主)"], 68, "5d 4h", true],
         [["Auto Model", "Auto 模型"], 88, "5d 4h", false],
         [["Claude Opus 5.5", "Claude Opus 5.5"], 46, "5d 4h", false],
         [["GPT-5.5 Codex", "GPT-5.5 Codex"], 74, "5d 4h", false],
@@ -1293,7 +1293,20 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v1.4.1", id: "v1-4-1", date: "2026-12-02", latest: true,
+      ver: "v1.4.2", id: "v1-4-2", date: "2026-12-02", latest: true,
+      title: ["Kimi Code /me profile & Allegretto tier lookup + adaptive Grok Build (Cursor) support", "补全 Kimi Code 账号昵称与 Allegretto 套餐识别，同步适配 Grok Build (Cursor)"],
+      summary: ["Enriches local Kimi Code OAuth/API quotas with cached /coding/v1/me profile & musical tier badges (including domestic CN nickname accounts) and upgrades the Cursor slot with smart adaptive Grok Build (Cursor) naming & local Sand quota sync.", "本地 Kimi Code OAuth/API 路径新增带缓存的 /coding/v1/me 账号昵称与套餐等级（Allegretto 等）识别；同步升级 Cursor 槽位为智能自适应 Grok Build (Cursor)，支持 Grok Build.app 本地缓存额度与独立 Grok Bot 双图标并存。"],
+      groups: [
+        ["changed", [
+          ["Upgrades the Cursor slot to smart adaptive Grok Build (Cursor): automatically displays Grok Build when Grok Build.app is installed (or Cursor on legacy Cursor.app), reads Grok Build v3.32+ local sand-client-persistence quotas, and coexists cleanly alongside standalone Grok Bot.", "原 Cursor 槽位智能自适应升级为 Grok Build (Cursor)：按本机安装版本自动显示「Grok Build」或「Cursor」，原生打通 Grok Build v3.32+ 本地缓存额度读取，并与独立 Grok Bot 双图标同时并存。"],
+        ]],
+        ["fixed", [
+          ["Calls cached GET /coding/v1/me alongside /coding/v1/usages to display email or domestic CN nickname + user_level_name (Allegretto, Moderato, Vivace), and hides the primary Login & Sync prompt once live quota is active.", "在 /coding/v1/usages 旁路并发缓存读取 /coding/v1/me（支持邮箱与国内区手机号 nickname 及 Allegretto 等级），消除已拉取额度却显示「未识别 / 未登录」与「登录同步」按钮的问题。"],
+        ]],
+      ],
+    },
+    {
+      ver: "v1.4.1", id: "v1-4-1", date: "2026-12-02",
       title: ["Default-browser login sync, macOS permission auto-resume & environment isolation", "默认浏览器直连登录同步、macOS 权限自动接续与进程环境净化"],
       summary: ["Syncs signed-in sessions directly from your default browser (Chrome, Safari, Firefox, Arc, Edge, Brave), guides macOS Full Disk Access with automatic post-restart sync, and sanitizes inherited terminal proxy environments.", "支持直接从系统默认浏览器（Chrome、Safari、Firefox、Arc 等）无感同步已登录额度，提供 macOS 完全磁盘访问权限一键引导与重启自动接续，并净化终端遗留代理环境。"],
       groups: [

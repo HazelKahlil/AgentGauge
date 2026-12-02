@@ -118,12 +118,16 @@ public final class NativeTileChannel {
             resolvedBundleID = existing.bundleID
             appURL = existing.appURL
         } else {
-            // Strict Dock-variant isolation: ONLY target the exact hovered bundle ID
+            // Strict Dock-variant & path isolation across multi-bundle products
             let targetBundleIDs: [String] = preferredBundleID.map { [$0] } ?? agentID.bundleIdentifiers
             guard let runningApp = targetBundleIDs.lazy
                     .compactMap({ id in
-                        NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
-                            Self.canDraw(appURL: $0.bundleURL, isTerminated: $0.isTerminated, preferred: preferredAppURL)
+                        NSRunningApplication.runningApplications(withBundleIdentifier: id).first { app in
+                            guard let url = app.bundleURL,
+                                  agentID.matchesApplication(at: url, bundleIdentifier: app.bundleIdentifier ?? id) else {
+                                return false
+                            }
+                            return Self.canDraw(appURL: url, isTerminated: app.isTerminated, preferred: preferredAppURL)
                         }
                     })
                     .first,
