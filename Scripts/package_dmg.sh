@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 同步适配 Grok Build (Cursor) 并补全 Kimi Code 账号与套餐识别}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 修复 Kimi Code 桌面端 Dock 识别与水位显示}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,8 +170,8 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "同步升级原 Cursor 槽位为智能自适应 Grok Build (Cursor)：按本机安装版本自动显示「Grok Build」或「Cursor」，原生读取 Grok Build v3.32+ 本地缓存额度，并与独立 Grok Bot 双图标同时并存。",
-        "修复 Kimi Code 本地 OAuth / API 路径漏调 /coding/v1/me 的问题：支持识别海外邮箱与国内区手机号昵称（nickname）及 Allegretto / Moderato / Vivace 等套餐等级，消除已连上额度却提示「未识别 / 登录同步」的状态矛盾。",
+        "修复 Kimi Code 缺失真实桌面端 Bundle ID（com.kimi.code.desktop）导致 /Applications/Kimi Code.app 在 Dock 无法识别及无水位显示的问题，同时保持与消费端 Kimi 严格域隔离。",
+        "包含 v1.4.2 全部更新：智能自适应 Grok Build (Cursor) 本地缓存额度、独立 Grok Bot 双图标并存，以及 Kimi Code /coding/v1/me 账号昵称与 Allegretto 等级识别。",
         "包含 v1.4.1 默认浏览器一键直连登录同步、macOS 磁盘权限自动接续与子进程环境净化等全部更新。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",

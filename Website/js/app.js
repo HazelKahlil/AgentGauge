@@ -1293,7 +1293,17 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v1.4.2", id: "v1-4-2", date: "2026-12-02", latest: true,
+      ver: "v1.4.3", id: "v1-4-3", date: "2026-12-03", latest: true,
+      title: ["Kimi Code Desktop Bundle ID fix for live Dock water levels", "修复 Kimi Code 桌面端 Bundle ID 缺失导致 Dock 无水位"],
+      summary: ["Adds the official Kimi Code macOS desktop Bundle ID (com.kimi.code.desktop) as the primary identifier for AgentID.kimicode so /Applications/Kimi Code.app renders live Dock water levels immediately.", "将真实桌面端 Bundle ID（com.kimi.code.desktop）补全为 Kimi Code 首位主 ID，修复 /Applications/Kimi Code.app 在 Dock 上无法识别与渲染实时水位的问题。"],
+      groups: [
+        ["fixed", [
+          ["Prepends com.kimi.code.desktop to AgentID.kimicode.bundleIdentifiers so Dock tile discovery, hover cards, live Metal water rendering, and running-state detection work seamlessly with /Applications/Kimi Code.app while keeping consumer Kimi strictly isolated.", "将 com.kimi.code.desktop 设为 AgentID.kimicode 首位主 Bundle ID，打通 /Applications/Kimi Code.app 的 Dock 磁贴识别、悬停卡片、实时水位渲染与运行态检测，并与消费端 Kimi 保持严格域隔离。"],
+        ]],
+      ],
+    },
+    {
+      ver: "v1.4.2", id: "v1-4-2", date: "2026-12-02",
       title: ["Kimi Code /me profile & Allegretto tier lookup + adaptive Grok Build (Cursor) support", "补全 Kimi Code 账号昵称与 Allegretto 套餐识别，同步适配 Grok Build (Cursor)"],
       summary: ["Enriches local Kimi Code OAuth/API quotas with cached /coding/v1/me profile & musical tier badges (including domestic CN nickname accounts) and upgrades the Cursor slot with smart adaptive Grok Build (Cursor) naming & local Sand quota sync.", "本地 Kimi Code OAuth/API 路径新增带缓存的 /coding/v1/me 账号昵称与套餐等级（Allegretto 等）识别；同步升级 Cursor 槽位为智能自适应 Grok Build (Cursor)，支持 Grok Build.app 本地缓存额度与独立 Grok Bot 双图标并存。"],
       groups: [
