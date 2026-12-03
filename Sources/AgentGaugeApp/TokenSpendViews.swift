@@ -601,6 +601,7 @@ struct MenuBarTokenSpendView: View {
 struct TokenSpendDetailSheet: View {
     @ObservedObject var spendStore: TokenSpendStore
     var fixedHeight: CGFloat = 580
+    var isStandaloneWindow: Bool = false
     let onClose: () -> Void
 
     @State private var hoveredHeatmapDay: TokenSpendDayBucket? = nil
@@ -609,84 +610,94 @@ struct TokenSpendDetailSheet: View {
     private var report: TokenSpendReport { spendStore.report }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Top Bar
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("本地 Token 花费与统计校验")
-                        .font(.system(size: 15, weight: .semibold))
-                    Text("完全在本机读取日志，按公开 API 牌价折算（非实付账单）")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+        ZStack {
+            if isStandaloneWindow {
+                VisualEffectBackdrop(material: .underWindowBackground, blendingMode: .behindWindow)
+                    .ignoresSafeArea()
+            }
 
-                Spacer()
+            VStack(spacing: 0) {
+                // Top Bar
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("本地 Token 花费与统计校验")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("完全在本机读取日志，按公开 API 牌价折算（非实付账单）")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
 
-                // Span Picker
-                HStack(spacing: 2) {
-                    ForEach(TokenSpendSpan.allCases) { span in
-                        let active = spendStore.selectedSpan == span
-                        Button {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                spendStore.selectedSpan = span
+                    Spacer()
+
+                    // Span Picker
+                    HStack(spacing: 2) {
+                        ForEach(TokenSpendSpan.allCases) { span in
+                            let active = spendStore.selectedSpan == span
+                            Button {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    spendStore.selectedSpan = span
+                                }
+                            } label: {
+                                Text(span.compactLabel)
+                                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? .primary : .secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(active ? Color.primary.opacity(0.10) : Color.clear, in: Capsule())
                             }
-                        } label: {
-                            Text(span.compactLabel)
-                                .font(.system(size: 10.5, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? .primary : .secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(active ? Color.primary.opacity(0.10) : Color.clear, in: Capsule())
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
                         }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
+                    }
+                    .padding(2)
+                    .background(Color.primary.opacity(0.05), in: Capsule())
+
+                    Button {
+                        spendStore.toggleCurrency()
+                    } label: {
+                        Text(spendStore.currency.rawValue)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.primary.opacity(0.07), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+
+                    Button {
+                        spendStore.rescan()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .medium))
+                            .frame(width: 24, height: 24)
+                            .background(Color.primary.opacity(0.07), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(spendStore.isScanning)
+                    .help("重新扫描本地日志")
+
+                    if !isStandaloneWindow {
+                        Button("关闭", action: onClose)
+                            .controlSize(.small)
                     }
                 }
-                .padding(2)
-                .background(Color.primary.opacity(0.05), in: Capsule())
+                .padding(.horizontal, 18)
+                .padding(.top, isStandaloneWindow ? 32 : 13)
+                .padding(.bottom, 12)
 
-                Button {
-                    spendStore.toggleCurrency()
-                } label: {
-                    Text(spendStore.currency.rawValue)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.primary.opacity(0.07), in: Capsule())
+                Divider().opacity(0.35)
+
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 11) {
+                        kpiStrip
+                        braunHeatmapCard
+                        breakdownSplitCards
+                        accuracyAuditCard
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 13)
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-
-                Button {
-                    spendStore.rescan()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: 24, height: 24)
-                        .background(Color.primary.opacity(0.07), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(spendStore.isScanning)
-                .help("重新扫描本地日志")
-
-                Button("关闭", action: onClose)
-                    .controlSize(.small)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 13)
-
-            Divider().opacity(0.35)
-
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 11) {
-                    kpiStrip
-                    braunHeatmapCard
-                    breakdownSplitCards
-                    accuracyAuditCard
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
             }
         }
         .frame(width: 652, height: fixedHeight)

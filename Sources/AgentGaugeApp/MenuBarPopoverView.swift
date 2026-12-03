@@ -15,6 +15,7 @@ struct MenuBarPopoverView: View {
     let onOpenSettings: () -> Void
     let onOpenLogin: (AgentID) -> Void
     let onQuit: () -> Void
+    var onOpenTokenSpend: (() -> Void)? = nil
     var initialAgent: AgentID? = nil
     var initialTab: PopoverTab = .quota
     var offscreenSafeGlass: Bool = false
@@ -32,6 +33,7 @@ struct MenuBarPopoverView: View {
         onOpenSettings: @escaping () -> Void,
         onOpenLogin: @escaping (AgentID) -> Void,
         onQuit: @escaping () -> Void,
+        onOpenTokenSpend: (() -> Void)? = nil,
         initialAgent: AgentID? = nil,
         initialTab: PopoverTab = .quota,
         offscreenSafeGlass: Bool = false
@@ -41,6 +43,7 @@ struct MenuBarPopoverView: View {
         self.onOpenSettings = onOpenSettings
         self.onOpenLogin = onOpenLogin
         self.onQuit = onQuit
+        self.onOpenTokenSpend = onOpenTokenSpend
         self.initialAgent = initialAgent
         self.initialTab = initialTab
         self.offscreenSafeGlass = offscreenSafeGlass
@@ -80,7 +83,11 @@ struct MenuBarPopoverView: View {
                 .frame(height: hasUpdateBanner ? 270 : 302)
             } else {
                 MenuBarTokenSpendView(spendStore: spendStore) {
-                    showSpendDetailSheet = true
+                    if let onOpenTokenSpend {
+                        onOpenTokenSpend()
+                    } else {
+                        showSpendDetailSheet = true
+                    }
                 }
                 .frame(height: hasUpdateBanner ? 270 : 302)
             }

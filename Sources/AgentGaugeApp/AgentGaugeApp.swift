@@ -10,6 +10,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var settingsWindow: NSWindow?
+    private var tokenSpendWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
 
     static func main() {
@@ -121,6 +122,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
                 self?.popover.performClose(nil)
                 self?.quitApp()
             },
+            onOpenTokenSpend: { [weak self] in
+                self?.popover.performClose(nil)
+                self?.openTokenSpendWindow()
+            },
             initialAgent: promoPopoverAgent
         )
         pop.contentViewController = NSHostingController(rootView: rootView)
@@ -225,11 +230,71 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateWindowActivation() {
-        if WebUsageFetcher.shared.hasOpenLoginWindows || settingsWindow?.isVisible == true {
+        if WebUsageFetcher.shared.hasOpenLoginWindows
+            || settingsWindow?.isVisible == true
+            || tokenSpendWindow?.isVisible == true {
             NSApp.setActivationPolicy(.regular)
         } else if AgentGaugeStore.shared.accessibilityTrusted {
             NSApp.setActivationPolicy(.accessory)
         }
+    }
+
+    @objc private func openTokenSpendWindow() {
+        NSApp.setActivationPolicy(.regular)
+        TokenSpendStore.shared.ensureLoaded()
+
+        if let window = tokenSpendWindow {
+            centerWindowOnActiveScreen(window)
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(nil)
+            window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let windowHeight: CGFloat = 660
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 652, height: windowHeight),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "本地 Token 花费与统计校验"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = .clear
+        window.initialFirstResponder = nil
+        window.collectionBehavior = [.moveToActiveSpace, .managed]
+        window.isReleasedWhenClosed = false
+
+        let rootView = TokenSpendDetailSheet(
+            spendStore: .shared,
+            fixedHeight: windowHeight,
+            isStandaloneWindow: true
+        ) { [weak window] in
+            window?.close()
+        }
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        window.contentView = hosting
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.updateWindowActivation() }
+        }
+
+        self.tokenSpendWindow = window
+        centerWindowOnActiveScreen(window)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(nil)
+        window.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func openSettingsWindow() {
