@@ -60,13 +60,6 @@ public final class AgentGaugeStore: ObservableObject {
         }
     }
 
-    @Published public var animationIntensity: AnimationIntensity {
-        didSet {
-            UserDefaults.standard.set(animationIntensity.rawValue, forKey: "AgentGauge.animationIntensity")
-            pushSettingsToOverlay()
-        }
-    }
-
     @Published public var showDockBadge: Bool {
         didSet {
             UserDefaults.standard.set(showDockBadge, forKey: "AgentGauge.showDockBadge")
@@ -392,13 +385,6 @@ public final class AgentGaugeStore: ObservableObject {
         } else {
             defaults.set(true, forKey: "AgentGauge.migratedPureVendors.v1")
             self.enabledAgents = Set(resolvedPinned)
-        }
-
-        if let animRaw = defaults.string(forKey: "AgentGauge.animationIntensity"),
-           let anim = AnimationIntensity(rawValue: animRaw) {
-            self.animationIntensity = anim
-        } else {
-            self.animationIntensity = .always
         }
 
         if defaults.object(forKey: "AgentGauge.showDockBadge") != nil {
@@ -1679,7 +1665,6 @@ public final class AgentGaugeStore: ObservableObject {
         overlayManager.updateSettings(
             isMasterEnabled: isMasterEnabled,
             enabledAgents: enabledAgents,
-            animationIntensity: animationIntensity,
             showDockBadge: showDockBadge,
             showPercentageSign: showPercentageSign,
             tooltipDetailMode: tooltipDetailMode,

@@ -403,7 +403,7 @@ enum SettingsWindowMetrics {
     static let concentricCornerRadius: CGFloat = 18
     static let headerActionsWidth: CGFloat = 108
     static let preferenceControlWidth: CGFloat = 186
-    static let baseHeight: CGFloat = 590
+    static let baseHeight: CGFloat = 556
     static let permissionExtraHeight: CGFloat = 45
 
     static func height(accessibilityTrusted: Bool) -> CGFloat {
@@ -794,13 +794,9 @@ struct SettingsWindowView: View {
         .nativeGlassSurface(cornerRadius: 12)
     }
 
-    // MARK: - Native Preferences Panel + Fused Logs Footer (悬停详情 -> 水波动态 -> 图标余量 -> 开机自启 -> 百分号 % -> 运行日志)
+    // MARK: - Native Preferences Panel + Fused Logs Footer (悬停详情 -> 图标余量 -> 开机自启 -> 百分号 % -> 监控预警 -> 运行日志)
 
     private var preferencesPanelWithFusedLogs: some View {
-        let animBinding = Binding<Bool>(
-            get: { store.animationIntensity != .reduced },
-            set: { store.animationIntensity = $0 ? .always : .reduced }
-        )
         let launchBinding = Binding<Bool>(
             get: { store.launchAtLogin },
             set: { store.toggleLaunchAtLogin($0) }
@@ -830,29 +826,7 @@ struct SettingsWindowView: View {
 
             Divider().padding(.leading, 12).opacity(0.42)
 
-            // 2. 水波动态
-            HStack(alignment: .center) {
-                Text("水波动态")
-                    .font(.system(size: 12))
-                    .help("控制悬停时的波浪起伏与微泡涌动，支持点击与丝滑拖拽切换")
-                Spacer()
-                SmoothCapsuleSegment(
-                    options: [
-                        .init(title: "灵动", value: true),
-                        .init(title: "静止", value: false)
-                    ],
-                    selection: animBinding,
-                    width: 126,
-                    height: 24,
-                    accessibilityTitle: "水波动态"
-                )
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 33)
-
-            Divider().padding(.leading, 12).opacity(0.42)
-
-            // 3. 图标余量 (Left-aligned to '多模型' at 186pt width, compact '样式 | ⚙ 设置' + Apple Native Switch)
+            // 2. 图标余量 (Left-aligned to '多模型' at 186pt width, compact '样式 | ⚙ 设置' + Apple Native Switch)
             HStack(alignment: .center, spacing: 8) {
                 Text("图标余量")
                     .font(.system(size: 12))
@@ -920,7 +894,7 @@ struct SettingsWindowView: View {
 
             Divider().padding(.leading, 12).opacity(0.42)
 
-            // 4. 开机自启 (Moved up above 百分号 %)
+            // 3. 开机自启 (Moved up above 百分号 %)
             HStack(alignment: .center) {
                 Text("开机自启")
                     .font(.system(size: 12))
@@ -938,7 +912,7 @@ struct SettingsWindowView: View {
 
             Divider().padding(.leading, 12).opacity(0.42)
 
-            // 5. 百分号 %
+            // 4. 百分号 %
             HStack(alignment: .center) {
                 Text("百分号 %")
                     .font(.system(size: 12))
@@ -956,7 +930,7 @@ struct SettingsWindowView: View {
 
             Divider().padding(.leading, 12).opacity(0.42)
 
-            // 6. 监控预警与自动化（速率预测 · 可选通知 · --json CLI）
+            // 5. 监控预警与自动化（速率预测 · 可选通知 · --json CLI）
             HStack(alignment: .center) {
                 Text("监控预警")
                     .font(.system(size: 12))
@@ -1003,7 +977,7 @@ struct SettingsWindowView: View {
 
             Divider().opacity(0.48)
 
-            // 7. Fused Running Logs Footer (融合底座 · 收起态无 hover 杂色)
+            // 6. Fused Running Logs Footer (融合底座 · 收起态无 hover 杂色)
             FusedLogsFooterRow(isExpanded: $isLogsExpanded)
         }
         .nativeGlassSurface(cornerRadius: SettingsWindowMetrics.concentricCornerRadius)

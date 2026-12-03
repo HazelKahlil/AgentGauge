@@ -849,21 +849,6 @@ public protocol UsageProvider: Sendable {
     func fetchSnapshot() async -> QuotaSnapshot
 }
 
-public enum AnimationIntensity: String, CaseIterable, Codable, Sendable, Identifiable {
-    case interactive = "interactive"
-    case always = "always"
-    case reduced = "reduced"
-
-    public var id: String { rawValue }
-    public var title: String {
-        switch self {
-        case .interactive: return "跟随交互 / 工作中动画"
-        case .always: return "始终保持微动画"
-        case .reduced: return "静止（无动画）"
-        }
-    }
-}
-
 public enum TooltipDetailMode: String, CaseIterable, Codable, Sendable, Identifiable {
     case multiModel = "multiModel"
     case primaryOnly = "primaryOnly"
