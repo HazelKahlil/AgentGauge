@@ -7,9 +7,9 @@
     "包含 v1.4.2 全部更新：智能自适应 Grok Build (Cursor) 本地缓存额度、独立 Grok Bot 双图标并存，以及 Kimi Code /coding/v1/me 账号昵称与 Allegretto 等级识别。",
     "包含 v1.4.1 默认浏览器一键直连登录同步、macOS 磁盘权限自动接续与子进程环境净化等全部更新。"
   ],
-  "publishedAt" : "2026-12-02T23:58:13Z",
-  "sha256" : "407d0f35ec38885157c6b1714eefc3ea01a220e501106e902b101a03c433f4be",
-  "signature" : "MfsXNGneSbkxgaG0rPioDSuhOgbyUhWcTZsMVtCdilD/sANUD9qmi8LaukSKGORhMdEzXGfQ63cKHEALVpq4DA==",
+  "publishedAt" : "2026-12-03T00:00:10Z",
+  "sha256" : "51e92d4ad7d8ead52030c32c19acb41e93d6fa3549e480d8eb29434d096fd9a4",
+  "signature" : "Dw7VcDgIZByNXbBdwb8dRM8eBgHeG37kTJXEZiygdFnwJdEK8rHshypW5/iDbRb6g+Efh2Is2wgngIPfjPNNAg==",
   "title" : "v1.4.3 · 修复 Kimi Code 桌面端 Dock 识别与水位显示",
   "urgency" : "recommended",
   "version" : "1.4.3",
