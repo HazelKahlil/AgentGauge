@@ -43,7 +43,7 @@ if [[ "${1:-}" == "--publish" ]]; then
 
   if command -v npx >/dev/null 2>&1; then
     echo "🌍 正在推送到 Cloudflare Pages (usage.komorebi.date)..."
-    npx wrangler pages deploy Website --project-name=agentgauge --commit-dirty=true
+    npx wrangler pages deploy Website --project-name=agentgauge --branch=main --commit-dirty=true
   fi
   echo "🎉 远程更新 ${TAG} 已全网生效！所有客户端将在检查更新时收到一键升级提示。"
 fi

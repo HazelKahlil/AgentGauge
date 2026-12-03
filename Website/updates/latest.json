@@ -7,9 +7,9 @@
     "监控生态扩展至 90 款 AI 服务与自建网关（37 编程智能体/IDE + 34 大模型订阅 + 19 API 余额与自建网关），新增 44 个官方服务状态页聚合、耗尽速率预测、按需本地通知、0600 凭据保险箱与 --json CLI 输出。",
     "精简设置面板：移除冗余的「水波动态（静止）」开关改为默认固定灵动水波（尊重系统减弱动态效果），同步收紧设置窗口高度并包含 14 项 Token 花费准确性与并发安全修复。"
   ],
-  "publishedAt" : "2026-12-03T23:40:08Z",
-  "sha256" : "14c3a8a38d5d1a50ac182151c9261a31e71a6b58234ec1d9d9ff1a7cff849c70",
-  "signature" : "q0jOtjC3mXBP9uQtGKbCRVBrqd3WKkKgWI9U0FqhvnlVWAt++/keMU/SVPSsorcoL0c10mt21DSQiK2gF750BQ==",
+  "publishedAt" : "2026-12-03T23:43:15Z",
+  "sha256" : "2c17f1206d73c7066683a0ac73ea58211838e39fa62c1aacfc65e92218575602",
+  "signature" : "uRMJar23moRwLthB96lZAgflSiOVK3nRpB/ikPhPKIu42e8OjE7xUkGFwD9pC7Gqpa4hnoEfKuy7fqlxwiacAQ==",
   "title" : "v2.0.0 · 本地 Token 花费统计、90 款 AI 服务与网关及 44 官方状态源",
   "urgency" : "recommended",
   "version" : "2.0.0",
