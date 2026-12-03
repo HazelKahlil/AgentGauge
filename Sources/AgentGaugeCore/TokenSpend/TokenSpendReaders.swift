@@ -1119,7 +1119,7 @@ public enum TokenSpendReaders {
     }
 
     private static func enumerateGeminiSessionFiles(in tmpRoot: URL) -> [URL] {
-        let fm = FileManager.default
+        let fm = FileManager()
         guard let topEntries = try? fm.contentsOfDirectory(
             at: tmpRoot,
             includingPropertiesForKeys: [.isDirectoryKey],
@@ -1485,14 +1485,15 @@ public enum TokenSpendReaders {
         } else {
             root = home.appendingPathComponent(".hermes", isDirectory: true)
         }
+        let fm = FileManager()
         var dbs: [URL] = []
         let mainDB = root.appendingPathComponent("state.db")
-        if FileManager.default.fileExists(atPath: mainDB.path) { dbs.append(mainDB) }
+        if fm.fileExists(atPath: mainDB.path) { dbs.append(mainDB) }
         let profilesDir = root.appendingPathComponent("profiles", isDirectory: true)
-        if let dirs = try? FileManager.default.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil) {
+        if let dirs = try? fm.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil) {
             for d in dirs {
                 let p = d.appendingPathComponent("state.db")
-                if FileManager.default.fileExists(atPath: p.path) { dbs.append(p) }
+                if fm.fileExists(atPath: p.path) { dbs.append(p) }
             }
         }
         guard !dbs.isEmpty else { return ClientScanResult(client: .hermes) }
@@ -2046,7 +2047,7 @@ public enum TokenSpendReaders {
     // MARK: - Low-Level I/O, SQLite & Parsing Helpers
 
     private static func enumerateFiles(in roots: [URL], extensions: Set<String>? = nil, names: Set<String>? = nil) -> [URL] {
-        let fm = FileManager.default
+        let fm = FileManager()
         var out: [URL] = []
         var seenPaths: Set<String> = []
         for root in roots {
