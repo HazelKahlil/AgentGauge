@@ -7,10 +7,10 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v1.4.3-141413?style=flat-square" alt="Release v1.4.3" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v2.0.0-141413?style=flat-square" alt="Release v2.0.0" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
-    <img src="https://img.shields.io/badge/已支持-30%2B%20主流大模型与套餐-478577?style=flat-square" alt="30+ 主流大模型与套餐" />
+    <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/开源协议-MIT-77756f?style=flat-square" alt="MIT License" /></a>
   </p>
 
@@ -53,15 +53,19 @@
       <p><strong>11 种精选样式 · 全系光学水波</strong><br />涵盖截图顶栏时间、动态极性反相字、光圈扇叶扫描、像素 LED 点阵、博朗圆弧指针与低水位避让——统一搭载招牌微泡折射液态着色器。</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/apps-matrix.jpg" width="100%" alt="支持 30+ 主流大模型与套餐厂商" />
-      <p><strong>30+ 主流模型与套餐 · 持续扩展更多</strong><br />聚焦拥有真实订阅配额、Coding Plan 积分或官方 API 余额池的自研大模型与智能体，持续接入更多主流厂商。</p>
+      <img src="docs/assets/apps-matrix.jpg" width="100%" alt="支持 90 款主流 AI 服务、大模型与自建网关" />
+      <p><strong>90 款 AI 服务与自建网关 · 持续扩展</strong><br />完整覆盖 37 款 Coding Agent / AI IDE、34 款主流大模型订阅与 19 款 API 余额 / 自建网关，同时内置 44 个官方状态页故障监控、耗尽速率预测、脱敏连接诊断与 <code>--json</code> CLI 输出。</p>
     </td>
   </tr>
 </table>
 
 ---
 
-## v1.4.3 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v2.0.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+
+- **本地 Token 花费统计引擎、菜单栏「花费」标签与透明审计详情窗（`v2.0.0`）**：100% 本地解析 `Claude Code`、`Codex`、`Antigravity`、`Antigravity CLI`、`Gemini CLI`、`OpenCode`、`Kimi Code`、`Hermes`、`Pi Agent`、`Cline / Roo`、`Qwen Code`、`Factory Droid`、`Amp` 与 `OpenClaw` 共 14 类客户端本地日志；支持阶梯与缓存计费、USD/CNY 切换、菜单栏居中 `额度 | 花费` 切换（`今日 · 7天 · 30天 · All`）与独立毛玻璃明细/审计窗口（每日/每小时柱图、90 天热力图、逐源去重透明审计），并借助增量二进制文件缓存（`TokenSpendFileCache`）与后台预热实现十余 GB 日志约 325 ms 温刷与 `0 ms` 秒开。
+- **90 款 AI 服务与自建网关、44 官方状态源、耗尽预测与 `--json` CLI（`v2.0.0`）**：全面扩展至 37 款编程智能体/IDE、34 款大模型订阅与 19 款 API 余额/自建网关（`sub2api`、`New API`、`LiteLLM`、`Bifrost`、`LLM Proxy`、`OpenAI Platform`、`xAI API`、`Vercel AI Gateway`、`SiliconFlow` 等），内置 44 个官方服务状态页聚合、耗尽速率预测、按需本地通知（默认关闭）、`0600` 凭据保险箱、一键脱敏诊断与 `--json` CLI 输出；同时精简设置页冗余的「水波动态」静止选项，默认固定灵动水波（继续尊重系统减弱动态效果）并将设置窗高度收紧至 `556pt`。
+- **Kimi Code 桌面端 Dock 识别、`Grok Build (Cursor)` 自适应与默认浏览器直连同步（`v1.4.1 – v1.4.3`）**：补全 `com.kimi.code.desktop` 首位主 ID 并打通 `/coding/v1/me` 昵称与套餐等级识别；升级 Cursor 槽位为智能自适应 `Grok Build (Cursor)` 并支持与独立 `Grok Bot` 双图标并存；升级默认浏览器无痕直连登录同步、磁盘权限自动接续与子进程环境净化。
 
 - **新增 Kimi Code 独立适配与通栏博朗刻度设置界面（`v1.4.0`）**：新增 Kimi Code 编程智能体三通道真实额度监测（本地 OAuth 文件锁续期、`KIMI_CODE_API_KEY` 与控制台 `FEATURE_CODING` 同步），与 Moonshot 开放平台余额严格隔离并执行 `min(5h, 7d 周限)` 短板定律；设置窗口升级为 436pt 柔圆通栏单列列表 + 10 格博朗刻度条 + 色环微标 + 底置应用选择栏 + 丝滑运行日志抽屉，并全面启用 macOS 26 Tahoe 原生 Liquid Glass 开关与滑块。
 - **v1.3.7** 仅安装新版 ChatGPT.app 或 Codex.app 时，AgentGauge 也能通过应用内置的 CLI 读取 Codex 额度。 Dock 水位图标、悬停卡片、菜单栏和设置会跟随已安装应用选用的 Codex 图标。 授予辅助功能权限后，Dock 悬停监测会自动开启；撤销时停止，再次授权即可恢复，无需重启 AgentGauge。
@@ -85,7 +89,7 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v1.4.3`，`2.9 MB`）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v2.0.0`，`5.0 MB`）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash
@@ -116,12 +120,21 @@ cd AgentGauge
 
 ---
 
-## 已支持的主流模型与套餐厂商（30+ 持续扩展）
+## 已支持的 AI 服务、大模型与自建网关（共 90 款）
 
-| 类别 | 支持厂商与官方客户端 |
-| :--- | :--- |
-| **Coding Agent & AI IDE** | ChatGPT / Codex, Antigravity, Claude, Grok Build (Cursor), Grok Bot, Kimi Code, Windsurf, WorkBuddy, Trae, Kiro, VS Code (Copilot), Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm |
-| **自研大模型 · 官方套餐与 API** | Gemini, Grok, DeepSeek, Kimi, 智谱 GLM, 通义千问 Qwen, 豆包 Doubao, MiniMax, Perplexity, Le Chat (Mistral), Manus, Poe —— *持续接入更多主流厂商* |
+| 类别 | 数量 | 支持厂商、官方客户端与网关 |
+| :--- | :---: | :--- |
+| **Coding Agent & AI IDE** | **37** | ChatGPT / Codex, Antigravity, Claude, Grok Build (Cursor), Grok Bot, Kimi Code, Windsurf, WorkBuddy, Trae, Kiro (`kiro-cli` ACP), VS Code (Copilot), Gemini CLI, Grok CLI, Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm, JetBrains AI, OpenCode Go, Cline Pass, Factory (Droid), Kilo Code, Augment Code, Amp, Codebuff, Command Code, v0, Open Design, IBM Bob, GitKraken AI, xKiro, DevPass, HelmCode, TypeSafe |
+| **自研大模型与消费订阅** | **34** | Gemini, Grok, DeepSeek, Kimi, 智谱 GLM (中国站), Z.ai (国际站), 阿里云百炼 Coding Plan (Qwen), 阿里云 Token Plan, Qwen Cloud, 豆包 / 火山方舟, MiniMax (国际/国内双站), 阶跃星辰 StepFun, 小米 MiMo, Perplexity, Le Chat (Mistral), Manus, Poe, Notion AI, Raycast AI, T3 Chat, Abacus.AI, LongCat, ZoomMate, DimAgent, Ollama Cloud, Hugging Face, Synthetic, ElevenLabs, Chutes, Nous Portal, Sakana AI, Replicate, V2EX AI, Aixy |
+| **API 余额与自建网关** | **19** | sub2api, New API, LiteLLM, Bifrost, LLM Proxy, OpenAI Platform, xAI API, Vercel AI Gateway, SiliconFlow (国际站 / 中国站), DeepInfra, Venice AI, Hyper (Charm), Atlas Cloud, Neuralwatt, ClawRouter, TrustedRouter, ZenMux, Tripo 3D |
+
+### 进阶额度监控能力
+- **本地 Token 花费统计与口径审计（14 类客户端）**：纯本地零上传解析多客户端会话日志，内置阶梯/缓存单价与增量二进制缓存（点击 `0 ms` 秒开），菜单栏支持 `今日 · 7天 · 30天 · All` 视图切换，并可打开原生居中毛玻璃明细与审计窗口查看 90 天热力图与逐源去重核对。
+- **44 个官方服务状态页实时聚合**：覆盖 12 类官方状态平台（Statuspage、incident.io、Flashcat、Better Stack、Instatus、Upptime、Gatus、UptimeRobot、OpenCode、DeepInfra、IBM Bob、Google Cloud），按 Feed 去重缓存（5 分钟 TTL）。
+- **耗尽速率预测（Burn-Rate Forecast）**：针对报告真实周期长度的限额窗口自动估算预计耗尽剩余时间，在菜单栏、悬停卡片与详情页提前预警。
+- **按需本地通知预警（默认关闭）**：支持低额度阈值、额度满血重置恢复、连续探测失败与官方服务故障四类去重提醒。
+- **零泄密凭据保险箱与脱敏连接诊断**：API Key / 网关地址 / 会话 Cookie 独立保存于 `0600` 本地文件；详情页可一键复制自动抹除 Token、Authorization 与邮箱的诊断报告。
+- **脚本友好 CLI 输出**：`AgentGauge --json [--agent <id>]` 或 `AgentGaugeProbe --json [--agent <id>]` 零网络秒级输出最新非敏感额度快照，方便接入 tmux、SketchyBar 与终端状态栏。
 
 ---
 
@@ -144,7 +157,7 @@ AgentGauge 从底层设计上坚持 **100% 本地运行、源码完全可审计*
 AgentGauge/
 ├── Sources/
 │   ├── CNativeDockTile/      # macOS 原生 Dock 图块底层桥接
-│   ├── AgentGaugeCore/       # 16-bit 半精度 Metal 液态着色器、状态存储与 30+ 厂商 Provider
+│   ├── AgentGaugeCore/       # 16-bit 半精度 Metal 液态着色器、状态存储与 90 款服务 Provider / 监控引擎
 │   ├── AgentGaugeApp/        # 菜单栏全局看板 (MenuBarPopoverView)、悬停卡片与设置工作台
 │   ├── AgentGaugeCleanup/    # 崩溃安全的原生 Dock 图标自动还原守护进程
 │   └── AgentGaugeProbe/      # 命令行诊断与图块渲染校验工具

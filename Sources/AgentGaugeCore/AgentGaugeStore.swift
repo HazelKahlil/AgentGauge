@@ -7,7 +7,29 @@ public final class AgentGaugeStore: ObservableObject {
     public static let shared = AgentGaugeStore()
 
     @Published public var snapshots: [AgentID: QuotaSnapshot] = [:]
+    @Published public var serviceStatuses: [AgentID: ServiceHealthReport] = [:]
+    @Published public var diagnosticsByAgent: [AgentID: QuotaResponseLog.Summary] = [:]
     @Published private var initialProbes: [AgentID: Int] = [:]
+
+    @Published public var burnRateForecastEnabled: Bool {
+        didSet {
+            defaults.set(burnRateForecastEnabled, forKey: "AgentGauge.burnRateForecastEnabled")
+        }
+    }
+
+    @Published public var alertSettings: QuotaAlertSettings {
+        didSet {
+            if let data = try? JSONEncoder().encode(alertSettings) {
+                defaults.set(data, forKey: "AgentGauge.alertSettings")
+            }
+            if alertSettings.enabled {
+                QuotaNotificationDispatcher.requestAuthorizationIfNeeded()
+            }
+        }
+    }
+
+    private var alertEngine: QuotaAlertEngine = QuotaAlertEngine()
+    private var jsonReportPersistTask: Task<Void, Never>?
 
     public func isFetchingFirstSnapshot(for id: AgentID) -> Bool {
         initialProbes[id] != nil
@@ -34,13 +56,6 @@ public final class AgentGaugeStore: ObservableObject {
         didSet {
             guard !promoFrozen else { return }
             UserDefaults.standard.set(enabledAgents.map(\.rawValue), forKey: "AgentGauge.enabledAgents")
-            pushSettingsToOverlay()
-        }
-    }
-
-    @Published public var animationIntensity: AnimationIntensity {
-        didSet {
-            UserDefaults.standard.set(animationIntensity.rawValue, forKey: "AgentGauge.animationIntensity")
             pushSettingsToOverlay()
         }
     }
@@ -372,13 +387,6 @@ public final class AgentGaugeStore: ObservableObject {
             self.enabledAgents = Set(resolvedPinned)
         }
 
-        if let animRaw = defaults.string(forKey: "AgentGauge.animationIntensity"),
-           let anim = AnimationIntensity(rawValue: animRaw) {
-            self.animationIntensity = anim
-        } else {
-            self.animationIntensity = .always
-        }
-
         if defaults.object(forKey: "AgentGauge.showDockBadge") != nil {
             self.showDockBadge = defaults.bool(forKey: "AgentGauge.showDockBadge")
         } else {
@@ -514,8 +522,104 @@ public final class AgentGaugeStore: ObservableObject {
             self.pendingFDAAutoSyncAgents = []
         }
 
+        if defaults.object(forKey: "AgentGauge.burnRateForecastEnabled") != nil {
+            self.burnRateForecastEnabled = defaults.bool(forKey: "AgentGauge.burnRateForecastEnabled")
+        } else {
+            self.burnRateForecastEnabled = true
+        }
+
+        if let rawAlerts = defaults.data(forKey: "AgentGauge.alertSettings"),
+           let decoded = try? JSONDecoder().decode(QuotaAlertSettings.self, from: rawAlerts) {
+            self.alertSettings = decoded
+        } else {
+            self.alertSettings = QuotaAlertSettings()
+        }
+
+        if let rawMem = defaults.data(forKey: "AgentGauge.alertMemory"),
+           let decodedMem = try? JSONDecoder().decode(QuotaAlertEngine.self, from: rawMem) {
+            self.alertEngine = decodedMem
+        }
+
         self.accessibilityTrusted = overlayManager.isAccessibilityTrusted
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+    }
+
+    /// Saves per-agent credentials / gateway URL / site selection into the `0600` vault and triggers an immediate refresh.
+    public func saveCredentials(
+        for agentID: AgentID,
+        apiKey: String?,
+        gatewayURL: String? = nil,
+        manualCookie: String? = nil,
+        siteID: String? = nil
+    ) {
+        let vault = ProviderCredentialStore.shared
+        if let siteID {
+            vault.setSelectedSiteID(siteID, for: agentID)
+        }
+        if agentID.authKind.acceptsAPIKey {
+            vault.setAPIKey(apiKey, for: agentID, siteID: siteID)
+        }
+        if agentID.authKind.requiresGatewayURL {
+            vault.setGatewayURL(gatewayURL, for: agentID)
+        }
+        if agentID.authKind.acceptsManualCookie {
+            vault.setManualCookie(manualCookie, for: agentID, siteID: siteID)
+        }
+        ProviderRegistry.invalidateCaches(for: agentID)
+        Task {
+            await refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: false)
+            if agentID == .minimax {
+                await refreshServiceStatuses(force: true)
+            }
+        }
+    }
+
+    public func clearCredentials(for agentID: AgentID) {
+        ProviderCredentialStore.shared.clearAll(for: agentID)
+        ProviderRegistry.invalidateCaches(for: agentID)
+        Task { await refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: false) }
+    }
+
+    public func refreshServiceStatuses(force: Bool = false) async {
+        guard !promoFrozen else { return }
+        let targetAgents = Array(enabledAgents)
+        let reports = await ServiceStatusMonitor.shared.checkStatuses(for: targetAgents, force: force)
+        guard !reports.isEmpty else { return }
+        var deliveredEvents: [QuotaAlertEvent] = []
+        for (id, report) in reports {
+            serviceStatuses[id] = report
+            let events = alertEngine.evaluateServiceHealth(report, settings: alertSettings)
+            deliveredEvents.append(contentsOf: events)
+        }
+        if !deliveredEvents.isEmpty {
+            persistAlertMemory()
+            QuotaNotificationDispatcher.deliver(deliveredEvents)
+        }
+        scheduleJSONReportPersist()
+    }
+
+    private func persistAlertMemory() {
+        if let data = try? JSONEncoder().encode(alertEngine) {
+            defaults.set(data, forKey: "AgentGauge.alertMemory")
+        }
+    }
+
+    private func scheduleJSONReportPersist() {
+        guard !promoFrozen, defaults === UserDefaults.standard else { return }
+        jsonReportPersistTask?.cancel()
+        let currentSnapshots = snapshots
+        let currentStatuses = serviceStatuses
+        let currentEnabled = enabledAgents
+        jsonReportPersistTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            let report = QuotaJSONReport.build(
+                from: currentSnapshots,
+                statuses: currentStatuses,
+                enabledAgents: currentEnabled
+            )
+            QuotaJSONReport.save(report)
+        }
     }
 
     public func start() {
@@ -969,7 +1073,8 @@ public final class AgentGaugeStore: ObservableObject {
         sessionStamp: @escaping @MainActor (AgentID) async -> Int? = WebUsageFetcher.sessionStamp,
         pollDelaysNs: [UInt64] = [1_200_000_000, 3_200_000_000, 5_500_000_000, 9_000_000_000, 14_000_000_000, 20_000_000_000, 28_000_000_000]
     ) {
-        guard agentID.usesWebKitSessionForQuota, let url = agentID.webLoginURL else { return }
+        guard agentID.supportsBrowserLoginSync,
+              let url = ProviderCredentialStore.shared.selectedSite(for: agentID).flatMap({ URL(string: $0.loginURL) }) ?? agentID.webLoginURL else { return }
         cancelBrowserLoginSync(for: agentID)
 
         guard let provider = providers.first(where: { $0.agentID == agentID }) else { return }
@@ -1198,6 +1303,7 @@ public final class AgentGaugeStore: ObservableObject {
         }
 
         let activeProviders = providers.filter { enabledAgents.contains($0.agentID) }
+        async let statusTask: Void = refreshServiceStatuses(force: forceWebProbe)
         await withTaskGroup(of: Void.self) { group in
             for provider in activeProviders {
                 let id = provider.agentID
@@ -1214,6 +1320,7 @@ public final class AgentGaugeStore: ObservableObject {
                 }
             }
         }
+        await statusTask
     }
 
     public func refresh(agentID: AgentID, forceWebProbe: Bool = false, allowKeychainPrompt: Bool = false) async {
@@ -1289,12 +1396,36 @@ public final class AgentGaugeStore: ObservableObject {
         let manualGemini = id == .gemini && forceWebProbe
         let useWeb = checkingLogin || preferredWeb.contains(id) || (id == .gemini && webAuthVerified.contains(id))
         var native: QuotaSnapshot?
+        var capturedDiag: QuotaResponseLog.Summary?
         if !id.usesWebKitSessionForQuota {
-            native = await provider.fetchSnapshot()
+            let captured = await ProviderRefreshContext.$allowInteractiveKeychain.withValue(allowInteractiveKeychain) {
+                await ProviderRefreshContext.$forcePromptAfterDenial.withValue(forcePromptAfterDenial) {
+                    await ProviderRefreshContext.$forceRefresh.withValue(forceWebProbe) {
+                        await QuotaResponseLog.capture(for: id) {
+                            await provider.fetchSnapshot()
+                        }
+                    }
+                }
+            }
+            native = captured.result
+            capturedDiag = captured.summary
         } else if !useWeb, !manualGemini, let local {
-            native = await local.fetchLocalQuota()
+            let captured = await ProviderRefreshContext.$allowInteractiveKeychain.withValue(allowInteractiveKeychain) {
+                await ProviderRefreshContext.$forcePromptAfterDenial.withValue(forcePromptAfterDenial) {
+                    await ProviderRefreshContext.$forceRefresh.withValue(forceWebProbe) {
+                        await QuotaResponseLog.capture(for: id) {
+                            await local.fetchLocalQuota()
+                        }
+                    }
+                }
+            }
+            native = captured.result
+            capturedDiag = captured.summary
         }
         guard isCurrent() else { return nil }
+        if let diag = capturedDiag, !diag.entries.isEmpty {
+            diagnosticsByAgent[id] = diag
+        }
         if let native {
             freshRaw = native
             lastWebStamp[id] = nil
@@ -1500,6 +1631,14 @@ public final class AgentGaugeStore: ObservableObject {
         }
 
         overlayManager.updateSnapshots(snapshots)
+        if !checkingLogin, let effective = snapshots[id] {
+            let events = alertEngine.evaluateSnapshot(effective, settings: alertSettings)
+            if !events.isEmpty {
+                persistAlertMemory()
+                QuotaNotificationDispatcher.deliver(events)
+            }
+            scheduleJSONReportPersist()
+        }
         return fresh
     }
 
@@ -1526,7 +1665,6 @@ public final class AgentGaugeStore: ObservableObject {
         overlayManager.updateSettings(
             isMasterEnabled: isMasterEnabled,
             enabledAgents: enabledAgents,
-            animationIntensity: animationIntensity,
             showDockBadge: showDockBadge,
             showPercentageSign: showPercentageSign,
             tooltipDetailMode: tooltipDetailMode,

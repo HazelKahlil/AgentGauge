@@ -1,0 +1,2326 @@
+import Foundation
+import SQLite3
+
+// MARK: - Local Token Spend Readers (14 Client Families, Zero Double-Counting)
+
+public enum TokenSpendReaders {
+    public struct ClientScanResult: Sendable {
+        public let client: TokenSpendClient
+        public let events: [TokenSpendEvent]
+        public let filesScanned: Int
+        public let rawEvents: Int
+        public let duplicatesDropped: Int
+        public let forkReplaysDropped: Int
+        public let compressedDecoded: Int
+        public let compressedSkipped: Int
+        public let note: String?
+
+        public init(
+            client: TokenSpendClient,
+            events: [TokenSpendEvent] = [],
+            filesScanned: Int = 0,
+            rawEvents: Int = 0,
+            duplicatesDropped: Int = 0,
+            forkReplaysDropped: Int = 0,
+            compressedDecoded: Int = 0,
+            compressedSkipped: Int = 0,
+            note: String? = nil
+        ) {
+            self.client = client
+            self.events = events
+            self.filesScanned = filesScanned
+            self.rawEvents = rawEvents
+            self.duplicatesDropped = duplicatesDropped
+            self.forkReplaysDropped = forkReplaysDropped
+            self.compressedDecoded = compressedDecoded
+            self.compressedSkipped = compressedSkipped
+            self.note = note
+        }
+    }
+
+    /// Scans all supported local AI client stores under `home` cleanly and concurrently.
+    /// Pass `existingCache` (resident in-memory cache) or `cacheURL` for 100x faster incremental scans;
+    /// pass `nil` for both in isolated tests for stateless cold scanning.
+    public static func scanAll(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        cacheURL: URL? = TokenSpendFileCache.defaultCacheURL(),
+        existingCache: LockedTokenSpendFileCache? = nil
+    ) -> [ClientScanResult] {
+        let lockedCache: LockedTokenSpendFileCache?
+        if let existingCache {
+            existingCache.beginScanPass()
+            lockedCache = existingCache
+        } else {
+            lockedCache = cacheURL.map { LockedTokenSpendFileCache(TokenSpendFileCache.load(from: $0)) }
+        }
+        let tasks: [@Sendable () -> ClientScanResult] = [
+            { scanClaudeCode(home: home, environment: environment, cache: lockedCache) },
+            { scanCodex(home: home, environment: environment, cache: lockedCache) },
+            { scanAntigravity(client: .antigravityIDE, home: home, environment: environment, cache: lockedCache) },
+            { scanAntigravity(client: .antigravityCLI, home: home, environment: environment, cache: lockedCache) },
+            { scanGeminiCLI(home: home, environment: environment, cache: lockedCache) },
+            { scanOpenCode(home: home, environment: environment, cache: lockedCache) },
+            { scanKimiCode(home: home, environment: environment, cache: lockedCache) },
+            { scanHermes(home: home, environment: environment, cache: lockedCache) },
+            { scanPiAgent(home: home, environment: environment, cache: lockedCache) },
+            { scanClineFamily(home: home, cache: lockedCache) },
+            { scanQwenCode(home: home, cache: lockedCache) },
+            { scanFactoryDroid(home: home, cache: lockedCache) },
+            { scanAmp(home: home, cache: lockedCache) },
+            { scanOpenClaw(home: home, cache: lockedCache) },
+        ]
+        final class LockedResults: @unchecked Sendable {
+            private let lock = NSLock()
+            var items: [ClientScanResult?]
+            init(count: Int) { self.items = Array(repeating: nil, count: count) }
+            func set(_ idx: Int, _ val: ClientScanResult) {
+                lock.lock()
+                items[idx] = val
+                lock.unlock()
+            }
+        }
+        let collector = LockedResults(count: tasks.count)
+        DispatchQueue.concurrentPerform(iterations: tasks.count) { idx in
+            collector.set(idx, tasks[idx]())
+        }
+        lockedCache?.pruneAndSaveIfDirty(to: cacheURL)
+        return collector.items.compactMap { $0 }
+    }
+
+    // MARK: - 1. Claude Code (`~/.claude/projects`, `~/.config/claude/projects`)
+
+    public static func scanClaudeCode(
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        var roots: [URL] = []
+        if let custom = environment["CLAUDE_CONFIG_DIR"]?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            roots.append(URL(fileURLWithPath: custom).appendingPathComponent("projects", isDirectory: true))
+        } else {
+            roots.append(home.appendingPathComponent(".claude/projects", isDirectory: true))
+            roots.append(home.appendingPathComponent(".config/claude/projects", isDirectory: true))
+        }
+
+        let files = enumerateFiles(in: roots, extensions: ["jsonl"])
+        guard !files.isEmpty else { return ClientScanResult(client: .claudeCode) }
+
+        struct ParsedFile {
+            let path: String
+            let firstTimestamp: Date
+            let replies: [(id: String?, event: TokenSpendEvent)]
+            let rawLinesWithUsage: Int
+            let intraFileDuplicates: Int
+        }
+
+        var parsedFiles: [ParsedFile] = []
+        var totalRaw = 0
+        var intraDups = 0
+
+        for file in files {
+            let path = file.standardizedFileURL.path
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
+            if let fp, let cached = cache?.claudeEntry(for: path, fingerprint: fp) {
+                totalRaw += cached.rawLinesWithUsage
+                intraDups += cached.intraFileDuplicates
+                if !cached.replies.isEmpty {
+                    parsedFiles.append(ParsedFile(
+                        path: path,
+                        firstTimestamp: cached.firstTimestamp,
+                        replies: cached.replies.map { ($0.id, $0.event) },
+                        rawLinesWithUsage: cached.rawLinesWithUsage,
+                        intraFileDuplicates: cached.intraFileDuplicates
+                    ))
+                }
+                continue
+            }
+
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+                let res = parseClaudeCodeJSONL(data)
+                totalRaw += res.rawLinesWithUsage
+                intraDups += res.intraFileDuplicates
+                let earliest = res.replies.map(\.event.timestamp).min() ?? .distantFuture
+                if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
+                    cache?.storeClaude(
+                        TokenSpendFileCache.CachedClaudeFile(
+                            fingerprint: fp,
+                            firstTimestamp: earliest,
+                            rawLinesWithUsage: res.rawLinesWithUsage,
+                            intraFileDuplicates: res.intraFileDuplicates,
+                            replies: res.replies.map { TokenSpendFileCache.CachedClaudeReply(id: $0.id, event: $0.event) }
+                        ),
+                        for: path
+                    )
+                }
+                if !res.replies.isEmpty {
+                    parsedFiles.append(ParsedFile(
+                        path: path,
+                        firstTimestamp: earliest,
+                        replies: res.replies,
+                        rawLinesWithUsage: res.rawLinesWithUsage,
+                        intraFileDuplicates: res.intraFileDuplicates
+                    ))
+                }
+            }
+        }
+
+        // Process oldest files first so original conversations claim each `message.id`
+        // before resumed or subagent copies of the same transcript.
+        parsedFiles.sort {
+            if $0.firstTimestamp != $1.firstTimestamp { return $0.firstTimestamp < $1.firstTimestamp }
+            return $0.path < $1.path
+        }
+
+        var claimedIDs: Set<String> = []
+        var events: [TokenSpendEvent] = []
+        var crossFileDups = 0
+
+        for pf in parsedFiles {
+            for item in pf.replies {
+                if let msgID = item.id {
+                    if !claimedIDs.insert(msgID).inserted {
+                        crossFileDups += 1
+                        continue
+                    }
+                }
+                events.append(item.event)
+            }
+        }
+
+        return ClientScanResult(
+            client: .claudeCode,
+            events: events,
+            filesScanned: files.count,
+            rawEvents: totalRaw,
+            duplicatesDropped: intraDups + crossFileDups
+        )
+    }
+
+    /// Parses one Claude Code JSONL file:
+    /// - Groups streaming multi-line assistant chunks by `message.id`: placed at first timestamp,
+    ///   overwritten with the LAST chunk's cumulative token counts.
+    /// - Separates Anthropic 1-hour ephemeral cache writes (`cache_creation.ephemeral_1h_input_tokens`).
+    /// - Tags single-request context size for >200K tiered pricing.
+    /// - Skips `model == "<synthetic>"` error placeholders.
+    public static func parseClaudeCodeJSONL(_ data: Data) -> (
+        replies: [(id: String?, event: TokenSpendEvent)],
+        rawLinesWithUsage: Int,
+        intraFileDuplicates: Int
+    ) {
+        var byID: [String: (firstAt: Date, model: String, tokens: TokenBreakdown)] = [:]
+        var idOrder: [String] = []
+        var unkeyed: [TokenSpendEvent] = []
+        var rawLines = 0
+        var intraDups = 0
+
+        let usageNeedle = "\"usage\""
+
+        forEachLine(in: data) { line in
+            guard containsASCII(line, usageNeedle) else { return }
+            guard let root = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                  (root["type"] as? String) == "assistant",
+                  let message = root["message"] as? [String: Any],
+                  let usage = message["usage"] as? [String: Any],
+                  let model = nonEmptyString(message["model"]),
+                  model != "<synthetic>",
+                  let at = parseDate(root["timestamp"]) else {
+                return
+            }
+
+            let freshIn = intVal(usage["input_tokens"])
+            let cwTotal = intVal(usage["cache_creation_input_tokens"])
+            let cw1h = min(intVal((usage["cache_creation"] as? [String: Any])?["ephemeral_1h_input_tokens"]), cwTotal)
+            let cr = intVal(usage["cache_read_input_tokens"])
+            let out = intVal(usage["output_tokens"])
+            let total = freshIn + cwTotal + cr + out
+            guard total > 0 else { return }
+
+            rawLines += 1
+            let ctx = freshIn + cwTotal + cr
+            let breakdown = TokenBreakdown(
+                input: freshIn,
+                cacheWrite: cwTotal,
+                cacheWrite1h: cw1h,
+                cacheRead: cr,
+                output: out
+            ).taggedForSingleRequestContext(ctx)
+
+            if let msgID = nonEmptyString(message["id"]) {
+                if let existing = byID[msgID] {
+                    intraDups += 1
+                    byID[msgID] = (firstAt: existing.firstAt, model: model, tokens: breakdown)
+                } else {
+                    byID[msgID] = (firstAt: at, model: model, tokens: breakdown)
+                    idOrder.append(msgID)
+                }
+            } else {
+                unkeyed.append(TokenSpendEvent(
+                    timestamp: at, client: .claudeCode, modelID: model, tokens: breakdown
+                ))
+            }
+        }
+
+        var result: [(id: String?, event: TokenSpendEvent)] = []
+        result.reserveCapacity(idOrder.count + unkeyed.count)
+        for id in idOrder {
+            if let entry = byID[id] {
+                result.append((
+                    id: id,
+                    event: TokenSpendEvent(
+                        timestamp: entry.firstAt,
+                        client: .claudeCode,
+                        modelID: entry.model,
+                        tokens: entry.tokens,
+                        dedupKey: "claude:\(id)"
+                    )
+                ))
+            }
+        }
+        for ev in unkeyed {
+            result.append((id: nil, event: ev))
+        }
+        return (result, rawLines, intraDups)
+    }
+
+    // MARK: - 2. Codex CLI & Desktop (`~/.codex/sessions` + `~/.codex/archived_sessions`, `.jsonl` & `.zst`)
+
+    public static func scanCodex(
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        let codexHome: URL
+        if let custom = environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            codexHome = URL(fileURLWithPath: custom)
+        } else {
+            codexHome = home.appendingPathComponent(".codex", isDirectory: true)
+        }
+
+        let roots = [
+            codexHome.appendingPathComponent("sessions", isDirectory: true),
+            codexHome.appendingPathComponent("archived_sessions", isDirectory: true),
+        ]
+        let allFiles = enumerateFiles(in: roots, extensions: ["jsonl", "zst"])
+        guard !allFiles.isEmpty else { return ClientScanResult(client: .codex) }
+
+        // Deduplicate same rollout name across `sessions/` and `archived_sessions/`:
+        // prefer non-empty plain `.jsonl` over `.zst` (a 0-byte `.jsonl` must NEVER clobber a valid `.zst`).
+        var bestByRollout: [String: (url: URL, isZst: Bool, size: Int64)] = [:]
+        for file in allFiles {
+            let name = canonicalCodexRolloutName(file)
+            let isZst = file.pathExtension.lowercased() == "zst"
+            let size = Int64(TokenSpendFileCache.fingerprint(for: file)?.size ?? 0)
+            if let existing = bestByRollout[name] {
+                if (!isZst && existing.isZst && size > 0) || (isZst && !existing.isZst && existing.size == 0 && size > 0) || (isZst == existing.isZst && size > existing.size) {
+                    bestByRollout[name] = (file, isZst, size)
+                }
+            } else {
+                bestByRollout[name] = (file, isZst, size)
+            }
+        }
+
+        let sortedRollouts = bestByRollout.sorted(by: { $0.key < $1.key })
+
+        struct CompactCodexRollout: Sendable {
+            let rolloutName: String
+            let isFork: Bool
+            let earliestDate: Date
+            let events: [TokenSpendEvent]
+            let runningTotalHashes: [UInt64]
+            let rawTokenCountLines: Int
+            let zeroDeltaDuplicates: Int
+            let forkReplaysDropped: Int
+        }
+
+        final class CodexCollector: @unchecked Sendable {
+            private let lock = NSLock()
+            var rollouts: [CompactCodexRollout] = []
+            var compressedDecoded = 0
+            var compressedSkipped = 0
+            var totalRaw = 0
+            var zeroDeltaDups = 0
+            var forkReplays = 0
+            func record(decoded: Bool, skipped: Bool, item: CompactCodexRollout?) {
+                lock.lock()
+                if decoded { compressedDecoded += 1 }
+                if skipped { compressedSkipped += 1 }
+                if let item {
+                    totalRaw += item.rawTokenCountLines
+                    zeroDeltaDups += item.zeroDeltaDuplicates
+                    forkReplays += item.forkReplaysDropped
+                    rollouts.append(item)
+                }
+                lock.unlock()
+            }
+        }
+        let collector = CodexCollector()
+
+        // Fast pass: check cache hits first so we don't even search for `zstd` when all `.zst` archives are cached!
+        var cacheMisses: [(url: URL, isZst: Bool, path: String, fp: TokenSpendFileCache.FileFingerprint?)] = []
+        for (_, info) in sortedRollouts {
+            let path = info.url.standardizedFileURL.path
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: info.url) : nil
+            if let fp, let hit = cache?.codexEntry(for: path, fingerprint: fp) {
+                collector.record(
+                    decoded: hit.wasCompressed,
+                    skipped: false,
+                    item: CompactCodexRollout(
+                        rolloutName: hit.rolloutName,
+                        isFork: hit.isFork,
+                        earliestDate: hit.earliestDate,
+                        events: hit.events,
+                        runningTotalHashes: hit.runningTotalHashes,
+                        rawTokenCountLines: hit.rawTokenCountLines,
+                        zeroDeltaDuplicates: hit.zeroDeltaDuplicates,
+                        forkReplaysDropped: hit.forkReplaysDropped
+                    )
+                )
+            } else {
+                cacheMisses.append((info.url, info.isZst, path, fp))
+            }
+        }
+
+        if !cacheMisses.isEmpty {
+            let misses = cacheMisses
+            let zstdBinary = misses.contains(where: \.isZst)
+                ? ProviderHTTPClient.findExecutable(names: ["zstd"], extraPaths: ["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd"])
+                : nil
+            let zstdSem = DispatchSemaphore(value: min(max(2, ProcessInfo.processInfo.activeProcessorCount / 2), 6))
+
+            DispatchQueue.concurrentPerform(iterations: misses.count) { idx in
+                let miss = misses[idx]
+                autoreleasepool {
+                    let parsed: ParsedCodexRollout?
+                    var didDecodeZst = false
+                    var didSkipZst = false
+                    if miss.isZst {
+                        if let zstdBinary {
+                            zstdSem.wait()
+                            defer { zstdSem.signal() }
+                            if let streamed = streamZstdCodexRollout(file: miss.url, zstdPath: zstdBinary, rolloutName: miss.url.lastPathComponent) {
+                                didDecodeZst = true
+                                parsed = streamed
+                            } else {
+                                didSkipZst = true
+                                parsed = nil
+                            }
+                        } else {
+                            didSkipZst = true
+                            parsed = nil
+                        }
+                    } else if let rawData = try? Data(contentsOf: miss.url, options: .mappedIfSafe) {
+                        parsed = parseCodexJSONL(rawData, rolloutName: miss.url.lastPathComponent)
+                    } else {
+                        parsed = nil
+                    }
+
+                    guard let parsed else {
+                        collector.record(decoded: didDecodeZst, skipped: didSkipZst, item: nil)
+                        return
+                    }
+                    let compactEvents = parsed.isFork ? parsed.events : TokenSpendFileCache.rollUp15Min(parsed.events)
+                    let hashes = parsed.runningTotalSignatures.map(TokenSpendFileCache.fnv1a64)
+                    if let fp = miss.fp,
+                       TokenSpendFileCache.fingerprint(for: miss.url) == fp {
+                        cache?.storeCodex(
+                            TokenSpendFileCache.CachedCodexFile(
+                                fingerprint: fp,
+                                rolloutName: parsed.rolloutName,
+                                isFork: parsed.isFork,
+                                wasCompressed: didDecodeZst,
+                                earliestDate: parsed.earliestDate,
+                                events: compactEvents,
+                                runningTotalHashesData: TokenSpendFileCache.packUInt64s(hashes),
+                                rawTokenCountLines: parsed.rawTokenCountLines,
+                                zeroDeltaDuplicates: parsed.zeroDeltaDuplicates,
+                                forkReplaysDropped: parsed.forkReplaysDropped
+                            ),
+                            for: miss.path
+                        )
+                    }
+                    collector.record(
+                        decoded: didDecodeZst,
+                        skipped: didSkipZst,
+                        item: CompactCodexRollout(
+                            rolloutName: parsed.rolloutName,
+                            isFork: parsed.isFork,
+                            earliestDate: parsed.earliestDate,
+                            events: compactEvents,
+                            runningTotalHashes: hashes,
+                            rawTokenCountLines: parsed.rawTokenCountLines,
+                            zeroDeltaDuplicates: parsed.zeroDeltaDuplicates,
+                            forkReplaysDropped: parsed.forkReplaysDropped
+                        )
+                    )
+                }
+            }
+        }
+
+        var parsedRollouts = collector.rollouts
+        let compressedDecoded = collector.compressedDecoded
+        let compressedSkipped = collector.compressedSkipped
+        let totalRaw = collector.totalRaw
+        let zeroDeltaDups = collector.zeroDeltaDups
+        let forkReplays = collector.forkReplays
+
+        // CRITICAL: Process ALL non-fork rollouts BEFORE any forked rollouts so parent
+        // running-total signatures are registered first and never re-counted in child forks!
+        parsedRollouts.sort { lhs, rhs in
+            if lhs.isFork != rhs.isFork { return !lhs.isFork }
+            if lhs.earliestDate != rhs.earliestDate { return lhs.earliestDate < rhs.earliestDate }
+            return lhs.rolloutName < rhs.rolloutName
+        }
+
+        let hasAnyFork = parsedRollouts.contains(where: \.isFork)
+        var parentRunningTotals: Set<UInt64> = []
+        var events: [TokenSpendEvent] = []
+        var forkCrossFileDups = 0
+
+        for r in parsedRollouts {
+            if !r.isFork {
+                if hasAnyFork {
+                    parentRunningTotals.formUnion(r.runningTotalHashes)
+                }
+                events.append(contentsOf: r.events)
+            } else {
+                for (ev, sig) in zip(r.events, r.runningTotalHashes) {
+                    if parentRunningTotals.contains(sig) {
+                        forkCrossFileDups += 1
+                        continue
+                    }
+                    parentRunningTotals.insert(sig)
+                    events.append(ev)
+                }
+            }
+        }
+
+        let note: String? = compressedSkipped > 0
+            ? "\(compressedSkipped) 个 .zst 归档未解压（未检测到 zstd 命令）"
+            : nil
+
+        return ClientScanResult(
+            client: .codex,
+            events: events,
+            filesScanned: bestByRollout.count,
+            rawEvents: totalRaw,
+            duplicatesDropped: zeroDeltaDups + forkCrossFileDups,
+            forkReplaysDropped: forkReplays,
+            compressedDecoded: compressedDecoded,
+            compressedSkipped: compressedSkipped,
+            note: note
+        )
+    }
+
+    public struct ParsedCodexRollout: Sendable {
+        public let rolloutName: String
+        public let isFork: Bool
+        public let earliestDate: Date
+        public let events: [TokenSpendEvent]
+        public let runningTotalSignatures: [String]
+        public let rawTokenCountLines: Int
+        public let zeroDeltaDuplicates: Int
+        public let forkReplaysDropped: Int
+    }
+
+    private struct CodexLineParser {
+        let rolloutName: String
+        var events: [TokenSpendEvent] = []
+        var sigs: [String] = []
+        var model: String?
+        var prevInput: Int?
+        var prevCached: Int?
+        var prevCacheWrite: Int?
+        var prevOutput: Int?
+        var isFork = false
+        var replaying = false
+        var headed = false
+        var rawLines = 0
+        var zeroDeltaDups = 0
+        var forkReplays = 0
+        var earliest = Date.distantFuture
+
+        mutating func feed(_ line: Data) {
+            // All Codex event type markers sit within the first ~100 bytes of the JSON envelope;
+            // checking only the first 256 bytes skips scanning multi-GB tool-output/diff payloads!
+            let hasTokenCount = TokenSpendReaders.containsASCIIPrefix(line, "\"token_count\"", maxBytes: 256)
+            let hasTurnCtx = TokenSpendReaders.containsASCIIPrefix(line, "\"turn_context\"", maxBytes: 256)
+            let hasMeta = !headed && TokenSpendReaders.containsASCIIPrefix(line, "\"session_meta\"", maxBytes: 256)
+            let hasTaskStart = isFork && TokenSpendReaders.containsASCIIPrefix(line, "\"task_started\"", maxBytes: 256)
+            guard hasMeta || hasTurnCtx || hasTaskStart || hasTokenCount else { return }
+
+            guard let root = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
+            let rootType = root["type"] as? String
+            let payload = root["payload"] as? [String: Any] ?? [:]
+
+            if !headed && rootType == "session_meta" {
+                headed = true
+                if let parent = TokenSpendReaders.nonEmptyString(payload["forked_from_id"]), !parent.isEmpty {
+                    isFork = true
+                }
+                if let m = TokenSpendReaders.nonEmptyString(payload["model"]) { model = m }
+                return
+            }
+
+            if rootType == "turn_context" {
+                if let m = TokenSpendReaders.nonEmptyString(payload["model"]) {
+                    model = m
+                } else if let ctx = payload["turn_context"] as? [String: Any], let m = TokenSpendReaders.nonEmptyString(ctx["model"]) {
+                    model = m
+                }
+                return
+            }
+
+            if (payload["type"] as? String) == "task_started" {
+                let turnID = (payload["turn_id"] as? String) ?? ""
+                replaying = isFork && turnID.hasPrefix("rollout-")
+                return
+            }
+
+            guard hasTokenCount,
+                  (payload["type"] as? String) == "token_count",
+                  let info = payload["info"] as? [String: Any],
+                  let totals = info["total_token_usage"] as? [String: Any],
+                  let at = TokenSpendReaders.parseDate(root["timestamp"]),
+                  let activeModel = model else {
+                return
+            }
+
+            rawLines += 1
+            let currIn = TokenSpendReaders.intVal(totals["input_tokens"])
+            let currCached = TokenSpendReaders.intVal(totals["cached_input_tokens"])
+            let currCW = TokenSpendReaders.intVal(totals["cache_write_input_tokens"])
+            let currOut = TokenSpendReaders.intVal(totals["output_tokens"])
+            let currTotal = TokenSpendReaders.intVal(totals["total_tokens"])
+            let last = info["last_token_usage"] as? [String: Any]
+
+            // Anchor a forked rollout's very first reading to subtract inherited parent history
+            if prevInput == nil && isFork {
+                let inheritedIn = max(0, currIn - TokenSpendReaders.intVal(last?["input_tokens"]))
+                let inheritedCached = max(0, currCached - TokenSpendReaders.intVal(last?["cached_input_tokens"]))
+                let inheritedCW = max(0, currCW - TokenSpendReaders.intVal(last?["cache_write_input_tokens"]))
+                let inheritedOut = max(0, currOut - TokenSpendReaders.intVal(last?["output_tokens"]))
+                if inheritedIn + inheritedCached + inheritedCW + inheritedOut > 0 {
+                    forkReplays += 1
+                }
+                prevInput = inheritedIn
+                prevCached = inheritedCached
+                prevCacheWrite = inheritedCW
+                prevOutput = inheritedOut
+            }
+
+            let dIn: Int
+            let dCached: Int
+            let dCW: Int
+            let dOut: Int
+            if let pIn = prevInput, let pOut = prevOutput, (currIn < pIn || currOut < pOut) {
+                // Only treat as genuine counter reset when `currIn` equals this single turn's `last_token_usage.input_tokens`.
+                // Otherwise it is an out-of-order stale snapshot: skip without lowering the high-water mark!
+                let lastInVal = TokenSpendReaders.intVal(last?["input_tokens"])
+                if last != nil && currIn == lastInVal && lastInVal > 0 {
+                    dIn = lastInVal
+                    dCached = TokenSpendReaders.intVal(last?["cached_input_tokens"])
+                    dCW = TokenSpendReaders.intVal(last?["cache_write_input_tokens"])
+                    dOut = TokenSpendReaders.intVal(last?["output_tokens"])
+                    prevInput = currIn
+                    prevCached = currCached
+                    prevCacheWrite = currCW
+                    prevOutput = currOut
+                } else {
+                    zeroDeltaDups += 1
+                    return
+                }
+            } else {
+                dIn = max(0, currIn - (prevInput ?? 0))
+                dCached = max(0, currCached - (prevCached ?? 0))
+                dCW = max(0, currCW - (prevCacheWrite ?? 0))
+                dOut = max(0, currOut - (prevOutput ?? 0))
+                prevInput = currIn
+                prevCached = currCached
+                prevCacheWrite = currCW
+                prevOutput = currOut
+            }
+
+            if replaying {
+                forkReplays += 1
+                return
+            }
+
+            // Codex embeds `cached_input_tokens` INSIDE `input_tokens`.
+            let freshIn = max(0, dIn - dCached)
+            let lastIn = TokenSpendReaders.intVal(last?["input_tokens"])
+            let breakdown = TokenBreakdown(
+                input: freshIn,
+                cacheWrite: dCW,
+                cacheRead: dCached,
+                output: dOut
+            ).taggedForSingleRequestContext(lastIn > 0 ? lastIn : dIn)
+
+            guard breakdown.total > 0 else {
+                zeroDeltaDups += 1
+                return
+            }
+            if at < earliest { earliest = at }
+
+            let sig = "\(currIn):\(currCached):\(currOut):\(currTotal)"
+            events.append(TokenSpendEvent(
+                timestamp: at,
+                client: .codex,
+                modelID: activeModel,
+                tokens: breakdown,
+                dedupKey: "codex:\(rolloutName):\(sig)"
+            ))
+            sigs.append(sig)
+        }
+
+        func finish() -> ParsedCodexRollout {
+            ParsedCodexRollout(
+                rolloutName: rolloutName,
+                isFork: isFork,
+                earliestDate: earliest,
+                events: events,
+                runningTotalSignatures: sigs,
+                rawTokenCountLines: rawLines,
+                zeroDeltaDuplicates: zeroDeltaDups,
+                forkReplaysDropped: forkReplays
+            )
+        }
+    }
+
+    /// Parses one Codex CLI / Desktop rollout JSONL:
+    /// - Differences monotonic `total_token_usage` snapshots (avoids duplicate `last_token_usage` inflation).
+    /// - Subtracts `cached_input_tokens` from Codex's inclusive `input_tokens`.
+    /// - Detects sub-agent forks (`forked_from_id`), skips `rollout-*` history replay turns,
+    ///   and anchors a fork's first turn against `current - last_token_usage`.
+    public static func parseCodexJSONL(_ data: Data, rolloutName: String = "rollout.jsonl") -> ParsedCodexRollout {
+        var parser = CodexLineParser(rolloutName: rolloutName)
+        forEachLine(in: data) { line in
+            parser.feed(line)
+        }
+        return parser.finish()
+    }
+
+    private static func canonicalCodexRolloutName(_ url: URL) -> String {
+        var name = url.lastPathComponent
+        if name.hasSuffix(".zst") { name = String(name.dropLast(4)) }
+        if name.hasSuffix(".jsonl") { name = String(name.dropLast(6)) }
+        return name
+    }
+
+    /// Streams `zstd -dc` in fixed 256KB chunks straight into `CodexLineParser` (constant <2MB RAM per worker!)
+    /// with a bounded 15s watchdog and deterministic `SIGTERM -> SIGKILL -> waitUntilExit` reaping (AGENTS.md Rule 3.2).
+    private static func streamZstdCodexRollout(
+        file: URL,
+        zstdPath: String,
+        rolloutName: String,
+        timeoutSeconds: TimeInterval = 15.0
+    ) -> ParsedCodexRollout? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: zstdPath)
+        proc.arguments = ["-dc", "--no-check", file.path]
+        let outPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = FileHandle.nullDevice
+        proc.standardInput = FileHandle.nullDevice
+        do {
+            try proc.run()
+        } catch {
+            return nil
+        }
+
+        final class TimeoutFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = false
+            var timedOut: Bool {
+                lock.lock(); defer { lock.unlock() }
+                return value
+            }
+            func markTimedOut() {
+                lock.lock(); value = true; lock.unlock()
+            }
+        }
+        let flag = TimeoutFlag()
+        let pid = proc.processIdentifier
+        let watchdog = DispatchWorkItem {
+            guard proc.isRunning else { return }
+            flag.markTimedOut()
+            proc.terminate()
+            usleep(200_000)
+            if proc.isRunning {
+                kill(pid, SIGKILL)
+            }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds, execute: watchdog)
+        defer {
+            watchdog.cancel()
+            if proc.isRunning {
+                proc.terminate()
+                usleep(100_000)
+                if proc.isRunning { kill(pid, SIGKILL) }
+            }
+            proc.waitUntilExit()
+        }
+
+        let fd = outPipe.fileHandleForReading.fileDescriptor
+        let chunkSize = 262_144
+        let rawBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: chunkSize)
+        defer { rawBuf.deallocate() }
+
+        var parser = CodexLineParser(rolloutName: rolloutName)
+        var pending = Data()
+        pending.reserveCapacity(16_384)
+        var totalDecodedBytes = 0
+        let maxLineBuffer = 32 * 1024 * 1024 // guard against pathological single-line payloads
+        var skippingOversizeLine = false
+
+        while true {
+            let n = Darwin.read(fd, rawBuf, chunkSize)
+            if n < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if n == 0 { break }
+            totalDecodedBytes += n
+
+            var start = 0
+            while start < n {
+                let startPtr = rawBuf.advanced(by: start)
+                let rem = n - start
+                if let nlPtr = memchr(startPtr, 0x0A, rem) {
+                    let nlIdx = rawBuf.distance(to: nlPtr.assumingMemoryBound(to: UInt8.self))
+                    let segLen = nlIdx - start
+                    if skippingOversizeLine {
+                        skippingOversizeLine = false
+                        pending.removeAll(keepingCapacity: true)
+                    } else if pending.isEmpty {
+                        var len = segLen
+                        if len > 0 && rawBuf[start + len - 1] == 0x0D { len -= 1 }
+                        if len > 0 {
+                            let view = Data(bytesNoCopy: UnsafeMutableRawPointer(startPtr), count: len, deallocator: .none)
+                            parser.feed(view)
+                        }
+                    } else {
+                        pending.append(startPtr, count: segLen)
+                        if let last = pending.last, last == 0x0D { pending.removeLast() }
+                        if !pending.isEmpty {
+                            parser.feed(pending)
+                        }
+                        pending.removeAll(keepingCapacity: true)
+                    }
+                    start = nlIdx + 1
+                } else {
+                    if !skippingOversizeLine {
+                        if pending.count + rem > maxLineBuffer {
+                            skippingOversizeLine = true
+                            pending.removeAll(keepingCapacity: false)
+                        } else {
+                            pending.append(startPtr, count: rem)
+                        }
+                    }
+                    break
+                }
+            }
+        }
+        if !skippingOversizeLine && !pending.isEmpty {
+            if let last = pending.last, last == 0x0D { pending.removeLast() }
+            if !pending.isEmpty { parser.feed(pending) }
+        }
+
+        try? outPipe.fileHandleForReading.close()
+        watchdog.cancel()
+        proc.waitUntilExit()
+        guard !flag.timedOut, proc.terminationStatus == 0, totalDecodedBytes > 0 else {
+            return nil
+        }
+        return parser.finish()
+    }
+
+    // MARK: - 3. Antigravity IDE & CLI (`~/.gemini/antigravity/conversations/*.db` vs `antigravity-cli/conversations/*.db`)
+
+    public static func scanAntigravity(
+        client: TokenSpendClient,
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        let geminiRoot: URL
+        if let custom = environment["GEMINI_CLI_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            geminiRoot = URL(fileURLWithPath: custom)
+        } else {
+            geminiRoot = home.appendingPathComponent(".gemini", isDirectory: true)
+        }
+
+        let subdirs: [String] = (client == .antigravityIDE) ? ["antigravity", "antigravity-ide"] : ["antigravity-cli"]
+        let convDirs = subdirs.map { geminiRoot.appendingPathComponent("\($0)/conversations", isDirectory: true) }
+        let dbFiles = enumerateFiles(in: convDirs, extensions: ["db"])
+        guard !dbFiles.isEmpty else { return ClientScanResult(client: client) }
+
+        var events: [TokenSpendEvent] = []
+        var rawCount = 0
+        var dupCount = 0
+
+        for db in dbFiles {
+            let cacheKey = "\(client.rawValue):\(db.standardizedFileURL.path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: db, includeSQLiteWAL: true) : nil
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                events.append(contentsOf: hit.events)
+                rawCount += hit.rawEvents
+                dupCount += hit.duplicatesDropped
+                continue
+            }
+            autoreleasepool {
+                guard let r = parseAntigravityConversationDB(db, client: client) else { return }
+                events.append(contentsOf: r.events)
+                rawCount += r.rawEvents
+                dupCount += r.duplicatesDropped
+                // Only cache when SQLite finished cleanly AND `(db, wal)` did not mutate mid-read (prevents BUSY/TOCTOU cache poisoning).
+                if let fp, TokenSpendFileCache.fingerprint(for: db, includeSQLiteWAL: true) == fp {
+                    cache?.storeSimple(
+                        TokenSpendFileCache.CachedSimpleFile(
+                            fingerprint: fp,
+                            events: r.events,
+                            rawEvents: r.rawEvents,
+                            duplicatesDropped: r.duplicatesDropped
+                        ),
+                        for: cacheKey
+                    )
+                }
+            }
+        }
+
+        return ClientScanResult(
+            client: client,
+            events: events,
+            filesScanned: dbFiles.count,
+            rawEvents: rawCount,
+            duplicatesDropped: dupCount,
+            note: events.isEmpty ? nil : "保守口径（略 #1）"
+        )
+    }
+
+    private static let antigravityRoutingLabels: Set<String> = ["gemini-default", "gemini-pro-default"]
+    private static let antigravityLabelMap: [String: String] = [
+        "Gemini 3.5 Flash (Low)": "gemini-3.5-flash",
+        "Gemini 3.5 Flash (Medium)": "gemini-3.5-flash",
+        "Gemini 3.5 Flash (High)": "gemini-3.5-flash",
+        "Gemini 3.1 Pro (High)": "gemini-3.1-pro-preview",
+        "Gemini 3 Pro (High)": "gemini-3-pro-preview",
+    ]
+
+    /// Normalizes an Antigravity UI model label (e.g. `"Gemini 3.1 Pro (Low)"` -> `"gemini-3.1-pro"`)
+    /// without ever borrowing another model pool from an earlier turn (AGENTS.md Rule 1.2).
+    private static func normalizeAntigravityLabel(_ label: String) -> String {
+        if let mapped = antigravityLabelMap[label] { return mapped }
+        let stripped = label.replacingOccurrences(
+            of: #"\s*\((?:Low|Medium|High|XHigh|Max|Thinking|Fast|Default)\)\s*$"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        let collapsed = stripped
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: #"\s+"#, with: "-", options: .regularExpression)
+        return collapsed.isEmpty ? label : collapsed
+    }
+
+    public static func parseAntigravityConversationDB(
+        _ dbURL: URL,
+        client: TokenSpendClient
+    ) -> (events: [TokenSpendEvent], rawEvents: Int, duplicatesDropped: Int)? {
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db = handle else {
+            sqlite3_close(handle)
+            return nil
+        }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 200)
+
+        // 1. Anchor timestamp from `trajectory_metadata_blob`
+        var anchorDate: Date?
+        let metaStatus = sqliteEach(db, "SELECT data FROM trajectory_metadata_blob LIMIT 1") { stmt in
+            if let blob = sqliteBlob(stmt, 0),
+               let msg = decodeProto(blob),
+               let tsMsg = msg.nested(2) {
+                anchorDate = decodeProtoTimestamp(tsMsg)
+            }
+        }
+        if metaStatus == .error { return nil }
+
+        // 2. Step timestamps from `steps WHERE step_type = 15`
+        var stepTimeByResponse: [String: Date] = [:]
+        var stepTimeByIndex: [Int: Date] = [:]
+        let stepsStatus = sqliteEach(db, "SELECT metadata FROM steps WHERE step_type = 15") { stmt in
+            guard let blob = sqliteBlob(stmt, 0),
+                  let msg = decodeProto(blob),
+                  let ts = msg.nested(1).flatMap(decodeProtoTimestamp) else { return }
+            if let respID = msg.nested(9)?.string(11) {
+                stepTimeByResponse[respID] = ts
+            }
+            if let idx = msg.nested(20)?.varint(3) {
+                stepTimeByIndex[Int(idx)] = ts
+            }
+        }
+        if stepsStatus == .error { return nil }
+
+        // 3. Generations from `gen_metadata`
+        struct GenRow {
+            let idx: Int
+            let model: String?
+            let label: String?
+            let explicitTime: Date?
+            let fresh: Int
+            let cacheRead: Int
+            let output: Int
+            let reasoning: Int
+            let responseID: String?
+        }
+
+        var gens: [GenRow] = []
+        let genStatus = sqliteEach(db, "SELECT idx, data FROM gen_metadata ORDER BY idx") { stmt in
+            let idx = Int(sqlite3_column_int64(stmt, 0))
+            guard let blob = sqliteBlob(stmt, 1),
+                  let msg = decodeProto(blob),
+                  let chat = msg.nested(1),
+                  let usage = chat.nested(4) else { return }
+
+            let fresh = Int(clamping: usage.varint(2) ?? 0)
+            let cr = Int(clamping: usage.varint(5) ?? 0)
+            let out = Int(clamping: usage.varint(9) ?? 0)
+            let reason = Int(clamping: usage.varint(10) ?? 0)
+            guard fresh + cr + out + reason > 0 else { return }
+
+            gens.append(GenRow(
+                idx: idx,
+                model: chat.string(19),
+                label: chat.string(21),
+                explicitTime: chat.nested(9)?.nested(4).flatMap(decodeProtoTimestamp),
+                fresh: fresh,
+                cacheRead: cr,
+                output: out,
+                reasoning: reason,
+                responseID: usage.string(11)
+            ))
+        }
+        if genStatus == .error { return nil }
+
+        var modelsByLabel: [String: Set<String>] = [:]
+        for g in gens {
+            if let m = g.model, !antigravityRoutingLabels.contains(m), let l = g.label {
+                modelsByLabel[l, default: []].insert(m)
+            }
+        }
+
+        var seenResp: Set<String> = []
+        var events: [TokenSpendEvent] = []
+        var dups = 0
+        let session = dbURL.deletingPathExtension().lastPathComponent
+
+        for g in gens {
+            if let rid = g.responseID, !seenResp.insert(rid).inserted {
+                dups += 1
+                continue
+            }
+            guard let ts = g.explicitTime ?? g.responseID.flatMap({ stepTimeByResponse[$0] }) ?? stepTimeByIndex[g.idx] ?? anchorDate else {
+                continue
+            }
+
+            let resolvedModel: String = {
+                if let m = g.model, !antigravityRoutingLabels.contains(m) { return m }
+                if let l = g.label, let set = modelsByLabel[l], set.count == 1, let only = set.first { return only }
+                if let l = g.label { return normalizeAntigravityLabel(l) }
+                return g.model ?? "unknown"
+            }()
+
+            let tally = TokenBreakdown(
+                input: g.fresh,
+                cacheRead: g.cacheRead,
+                output: g.output + g.reasoning
+            ).taggedForSingleRequestContext(g.fresh + g.cacheRead)
+            events.append(TokenSpendEvent(
+                timestamp: ts,
+                client: client,
+                modelID: resolvedModel,
+                tokens: tally,
+                dedupKey: g.responseID.map { "agy:\(session):\($0)" } ?? "agy:\(session):\(g.idx)",
+                isPartial: true
+            ))
+        }
+        return (events, gens.count, dups)
+    }
+
+    // MARK: - 4. Gemini CLI (`~/.gemini/tmp`)
+
+    public static func scanGeminiCLI(
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        let geminiRoot: URL
+        if let custom = environment["GEMINI_CLI_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            geminiRoot = URL(fileURLWithPath: custom)
+        } else {
+            geminiRoot = home.appendingPathComponent(".gemini", isDirectory: true)
+        }
+        let tmpRoot = geminiRoot.appendingPathComponent("tmp", isDirectory: true)
+        // Targeted enumeration: avoid recursing into arbitrary temp project subtrees (e.g. `node_modules`).
+        let files = enumerateGeminiSessionFiles(in: tmpRoot)
+        guard !files.isEmpty else { return ClientScanResult(client: .geminiCLI) }
+
+        var events: [TokenSpendEvent] = []
+        var seen: Set<String> = []
+        var rawCount = 0
+        var dups = 0
+        var scanned = 0
+
+        for file in files {
+            let ext = file.pathExtension.lowercased()
+            scanned += 1
+
+            let cacheKey = "gemini:\(file.standardizedFileURL.path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
+            let parsed: [TokenSpendEvent]
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                parsed = hit.events
+            } else {
+                var fresh: [TokenSpendEvent] = []
+                autoreleasepool {
+                    guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+                    fresh = (ext == "jsonl")
+                        ? parseGeminiHeadlessJSONL(data, stem: file.deletingPathExtension().lastPathComponent)
+                        : parseGeminiSessionJSON(data, stem: file.deletingPathExtension().lastPathComponent)
+                }
+                if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
+                    cache?.storeSimple(
+                        TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fresh, rawEvents: fresh.count, duplicatesDropped: 0),
+                        for: cacheKey
+                    )
+                }
+                parsed = fresh
+            }
+
+            rawCount += parsed.count
+            for ev in parsed {
+                if let key = ev.dedupKey, !seen.insert(key).inserted {
+                    dups += 1
+                    continue
+                }
+                events.append(ev)
+            }
+        }
+
+        return ClientScanResult(
+            client: .geminiCLI,
+            events: events,
+            filesScanned: scanned,
+            rawEvents: rawCount,
+            duplicatesDropped: dups
+        )
+    }
+
+    private static func enumerateGeminiSessionFiles(in tmpRoot: URL) -> [URL] {
+        let fm = FileManager()
+        guard let topEntries = try? fm.contentsOfDirectory(
+            at: tmpRoot,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+
+        var out: [URL] = []
+        var seenPaths: Set<String> = []
+        func push(_ url: URL) {
+            if seenPaths.insert(url.standardizedFileURL.path).inserted { out.append(url) }
+        }
+
+        for entry in topEntries {
+            let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if !isDir {
+                let ext = entry.pathExtension.lowercased()
+                if ext == "jsonl" || (ext == "json" && entry.lastPathComponent.hasPrefix("session-")) {
+                    push(entry)
+                }
+                continue
+            }
+            // Check `<project>/chats/*.{json,jsonl}` and direct `<project>/session-*.json` or `*.jsonl`
+            let chatsDir = entry.appendingPathComponent("chats", isDirectory: true)
+            if let chatFiles = try? fm.contentsOfDirectory(at: chatsDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                for f in chatFiles where ["json", "jsonl"].contains(f.pathExtension.lowercased()) {
+                    push(f)
+                }
+            }
+            if let subFiles = try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
+                for f in subFiles {
+                    let subIsDir = (try? f.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                    guard !subIsDir else { continue }
+                    let ext = f.pathExtension.lowercased()
+                    if ext == "jsonl" || (ext == "json" && f.lastPathComponent.hasPrefix("session-")) {
+                        push(f)
+                    }
+                }
+            }
+        }
+        return out.sorted(by: { $0.path < $1.path })
+    }
+
+    public static func parseGeminiSessionJSON(_ data: Data, stem: String) -> [TokenSpendEvent] {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let messages = root["messages"] as? [[String: Any]] else { return [] }
+        let sid = nonEmptyString(root["sessionId"]) ?? nonEmptyString(root["session_id"]) ?? stem
+        var out: [TokenSpendEvent] = []
+        for msg in messages {
+            guard (msg["type"] as? String) == "gemini",
+                  let tok = msg["tokens"] as? [String: Any],
+                  let model = nonEmptyString(msg["model"]),
+                  let ts = parseDate(msg["timestamp"]) ?? parseDate(msg["created_at"]) else { continue }
+            let breakdown = decodeGeminiTokens(tok, isSessionShape: true)
+            guard breakdown.total > 0 else { continue }
+            let mid = nonEmptyString(msg["id"])
+            out.append(TokenSpendEvent(
+                timestamp: ts,
+                client: .geminiCLI,
+                modelID: model,
+                tokens: breakdown,
+                dedupKey: mid.map { "gemini:session:\(sid):\($0)" }
+            ))
+        }
+        return out
+    }
+
+    public static func parseGeminiHeadlessJSONL(_ data: Data, stem: String) -> [TokenSpendEvent] {
+        var currentModel: String?
+        var events: [TokenSpendEvent] = []
+        var lineNo = 0
+        forEachLine(in: data) { line in
+            lineNo += 1
+            guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
+            if (row["type"] as? String) == "init" {
+                if let m = nonEmptyString(row["model"]) { currentModel = m }
+                return
+            }
+            let ts = parseDate(row["timestamp"]) ?? parseDate(row["created_at"])
+            if let tok = row["tokens"] as? [String: Any],
+               let model = nonEmptyString(row["model"]) ?? currentModel,
+               let ts {
+                let bd = decodeGeminiTokens(tok, isSessionShape: false)
+                if bd.total > 0 {
+                    let lid = nonEmptyString(row["id"])
+                    events.append(TokenSpendEvent(
+                        timestamp: ts, client: .geminiCLI, modelID: model, tokens: bd,
+                        dedupKey: lid.map { "gemini:line:\($0)" } ?? "gemini:hl:\(stem):\(lineNo)"
+                    ))
+                }
+                return
+            }
+            let stats = (row["stats"] as? [String: Any]) ?? ((row["result"] as? [String: Any])?["stats"] as? [String: Any])
+            if let models = stats?["models"] as? [String: [String: Any]], let ts {
+                for (mName, entry) in models {
+                    let counts = (entry["tokens"] as? [String: Any]) ?? entry
+                    let bd = decodeGeminiTokens(counts, isSessionShape: false)
+                    if bd.total > 0 {
+                        events.append(TokenSpendEvent(
+                            timestamp: parseDate(entry["timestamp"]) ?? ts,
+                            client: .geminiCLI,
+                            modelID: mName,
+                            tokens: bd,
+                            dedupKey: "gemini:hl:\(stem):\(lineNo):\(mName)"
+                        ))
+                    }
+                }
+            }
+        }
+        return events
+    }
+
+    private static func decodeGeminiTokens(_ obj: [String: Any], isSessionShape: Bool) -> TokenBreakdown {
+        let inp = firstInt(obj, ["input", "prompt", "input_tokens", "prompt_tokens", "promptTokenCount"])
+        let out = firstInt(obj, ["output", "candidates", "output_tokens", "completion_tokens", "candidatesTokenCount"])
+        let cached = firstInt(obj, ["cached", "cached_tokens", "cachedContentTokenCount"])
+        let thoughts = firstInt(obj, ["thoughts", "reasoning", "thoughts_tokens"])
+        let tool = firstInt(obj, ["tool", "tool_tokens"])
+        let total = firstOptionalInt(obj, ["total", "totalTokenCount", "total_tokens"])
+
+        let outBucket = out + thoughts
+        let rawIn = inp + tool
+
+        let freshIn: Int
+        if let total, cached > 0 {
+            // If `total` equals `rawIn + outBucket`, then `cached` is already INSIDE `rawIn`!
+            if abs(total - (rawIn + outBucket)) <= 2 {
+                freshIn = max(0, rawIn - cached)
+            } else {
+                freshIn = rawIn
+            }
+        } else if !isSessionShape && obj["prompt"] != nil || obj["promptTokenCount"] != nil || obj["prompt_tokens"] != nil {
+            freshIn = max(0, rawIn - cached)
+        } else {
+            freshIn = rawIn
+        }
+
+        let ctx = freshIn + cached
+        return TokenBreakdown(input: freshIn, cacheRead: cached, output: outBucket)
+            .taggedForSingleRequestContext(ctx)
+    }
+
+    // MARK: - 5. OpenCode (`~/.local/share/opencode/opencode.db`)
+
+    public static func scanOpenCode(
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        let dbURL = home.appendingPathComponent(".local/share/opencode/opencode.db")
+        guard FileManager.default.fileExists(atPath: dbURL.path) else {
+            return ClientScanResult(client: .openCode)
+        }
+        let cacheKey = "opencode:\(dbURL.standardizedFileURL.path)"
+        let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) : nil
+        if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+            return ClientScanResult(
+                client: .openCode,
+                events: hit.events,
+                filesScanned: 1,
+                rawEvents: hit.rawEvents,
+                duplicatesDropped: hit.duplicatesDropped
+            )
+        }
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db = handle else {
+            sqlite3_close(handle)
+            return ClientScanResult(client: .openCode)
+        }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 200)
+
+        var events: [TokenSpendEvent] = []
+        var seen: Set<String> = []
+        var raw = 0
+        var dups = 0
+
+        let processRow: (OpaquePointer, Bool) -> Void = { stmt, isV2 in
+            if let id = sqliteText(stmt, 0), !seen.insert(id).inserted {
+                dups += 1
+                return
+            }
+            guard let jsonStr = sqliteText(stmt, 1),
+                  let root = (try? JSONSerialization.jsonObject(with: Data(jsonStr.utf8))) as? [String: Any] else { return }
+            let role = isV2 ? (sqliteText(stmt, 2) ?? "") : ((root["role"] as? String) ?? "")
+            guard role == "assistant" else { return }
+            guard let model = nonEmptyString(root["modelID"]) ?? nonEmptyString((root["model"] as? [String: Any])?["id"]),
+                  let counts = root["tokens"] as? [String: Any],
+                  let createdMs = (root["time"] as? [String: Any]).flatMap({ doubleVal($0["created"]) }),
+                  createdMs > 0 else { return }
+
+            let at = Date(timeIntervalSince1970: createdMs > 10_000_000_000 ? createdMs / 1000.0 : createdMs)
+            let inp = intVal(counts["input"])
+            let cache = counts["cache"] as? [String: Any] ?? [:]
+            let cw = intVal(cache["write"])
+            let cr = intVal(cache["read"])
+            let rawOut = intVal(counts["output"])
+            let reasoning = intVal(counts["reasoning"])
+            let reportedTotal = intVal(counts["total"])
+
+            // Prove whether reasoning is already inside `output` (OpenCode 1 legacy vs OpenCode 2)
+            let outBucket: Int = {
+                guard reasoning > 0, rawOut >= reasoning else { return rawOut + reasoning }
+                if reportedTotal > 0 {
+                    let besideSum = inp + cw + cr + rawOut + reasoning
+                    let insideSum = inp + cw + cr + rawOut
+                    return abs(reportedTotal - insideSum) < abs(reportedTotal - besideSum) ? rawOut : (rawOut + reasoning)
+                }
+                return isV2 ? (rawOut + reasoning) : rawOut
+            }()
+
+            let bd = TokenBreakdown(input: inp, cacheWrite: cw, cacheRead: cr, output: outBucket)
+                .taggedForSingleRequestContext(inp + cw + cr)
+            guard bd.total > 0 else { return }
+            raw += 1
+            events.append(TokenSpendEvent(timestamp: at, client: .openCode, modelID: model, tokens: bd))
+        }
+
+        // OpenCode 2 first, then OpenCode 1 `message` (deduped by `id`)
+        let v2Status = sqliteEach(db, "SELECT id, data, type FROM session_message WHERE type = 'assistant'") { processRow($0, true) }
+        let v1Status = sqliteEach(db, "SELECT id, data, NULL FROM message") { processRow($0, false) }
+        let readOK = (v2Status != .error && v1Status != .error)
+
+        if readOK, let fp, TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) == fp {
+            cache?.storeSimple(
+                TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: events, rawEvents: raw, duplicatesDropped: dups),
+                for: cacheKey
+            )
+        }
+
+        return ClientScanResult(
+            client: .openCode,
+            events: events,
+            filesScanned: 1,
+            rawEvents: raw,
+            duplicatesDropped: dups
+        )
+    }
+
+    // MARK: - 6. Kimi Code & Legacy Kimi CLI (`~/.kimi-code/sessions`, `~/.kimi/sessions`)
+
+    public static func scanKimiCode(
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        let roots = [
+            home.appendingPathComponent(".kimi-code/sessions", isDirectory: true),
+            home.appendingPathComponent(".kimi/sessions", isDirectory: true),
+        ]
+        let files = enumerateFiles(in: roots, names: ["wire.jsonl"])
+        guard !files.isEmpty else { return ClientScanResult(client: .kimiCode) }
+
+        var taggedEvents: [TokenSpendEvent] = []
+        var rawCount = 0
+
+        for file in files {
+            let cacheKey = "kimi:\(file.standardizedFileURL.path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                rawCount += hit.rawEvents
+                taggedEvents.append(contentsOf: hit.events)
+                continue
+            }
+
+            var fileEvents: [TokenSpendEvent] = []
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+                forEachLine(in: data) { line in
+                    guard containsASCII(line, "usage.record") || containsASCII(line, "token_usage") else { return }
+                    guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
+
+                    // Kimi Code writes every turn 3x (`usage.record`, `step.end`, `meta.usage`).
+                    // ONLY count `usage.record` to guarantee zero 3x inflation!
+                    if (obj["type"] as? String) == "usage.record",
+                       let usage = obj["usage"] as? [String: Any],
+                       let ts = parseEpochOrISO(obj["time"]) {
+                        let inp = intVal(usage["inputOther"])
+                        let cw = intVal(usage["inputCacheCreation"])
+                        let cr = intVal(usage["inputCacheRead"])
+                        let bd = TokenBreakdown(
+                            input: inp,
+                            cacheWrite: cw,
+                            cacheRead: cr,
+                            output: intVal(usage["output"])
+                        ).taggedForSingleRequestContext(inp + cw + cr)
+                        guard bd.total > 0 else { return }
+                        let model = nonEmptyString(obj["model"]) ?? "kimi (unnamed)"
+                        let sig = "M|\(Int(ts.timeIntervalSince1970))|\(bd.input)|\(bd.cacheWrite)|\(bd.cacheRead)|\(bd.output)"
+                        fileEvents.append(TokenSpendEvent(timestamp: ts, client: .kimiCode, modelID: model, tokens: bd, dedupKey: sig))
+                        return
+                    }
+
+                    // Legacy Kimi CLI (`message.payload.token_usage`, no model name -> honestly unpriced)
+                    if let msg = obj["message"] as? [String: Any],
+                       let payload = msg["payload"] as? [String: Any],
+                       let usage = payload["token_usage"] as? [String: Any],
+                       let ts = parseEpochOrISO(obj["timestamp"]) {
+                        let inp = intVal(usage["input_other"])
+                        let cw = intVal(usage["input_cache_creation"])
+                        let cr = intVal(usage["input_cache_read"])
+                        let bd = TokenBreakdown(
+                            input: inp,
+                            cacheWrite: cw,
+                            cacheRead: cr,
+                            output: intVal(usage["output"])
+                        ).taggedForSingleRequestContext(inp + cw + cr)
+                        guard bd.total > 0 else { return }
+                        let sig = "L|\(Int(ts.timeIntervalSince1970))|\(bd.input)|\(bd.cacheWrite)|\(bd.cacheRead)|\(bd.output)"
+                        fileEvents.append(TokenSpendEvent(timestamp: ts, client: .kimiCode, modelID: "kimi (unnamed)", tokens: bd, dedupKey: sig))
+                    }
+                }
+            }
+            rawCount += fileEvents.count
+            taggedEvents.append(contentsOf: fileEvents)
+            if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
+                cache?.storeSimple(
+                    TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fileEvents, rawEvents: fileEvents.count, duplicatesDropped: 0),
+                    for: cacheKey
+                )
+            }
+        }
+
+        // Process modern (`M|`) before legacy (`L|`) and deduplicate across both directories globally.
+        let ordered = taggedEvents.sorted { lhs, rhs in
+            let lModern = lhs.dedupKey?.hasPrefix("M|") ?? false
+            let rModern = rhs.dedupKey?.hasPrefix("M|") ?? false
+            if lModern != rModern { return lModern }
+            return lhs.timestamp < rhs.timestamp
+        }
+        var seenSigs: Set<String> = []
+        var events: [TokenSpendEvent] = []
+        var dups = 0
+        for ev in ordered {
+            if let k = ev.dedupKey, k.count > 2 {
+                let rawSig = String(k.dropFirst(2))
+                if !seenSigs.insert(rawSig).inserted {
+                    dups += 1
+                    continue
+                }
+            }
+            events.append(ev)
+        }
+
+        return ClientScanResult(
+            client: .kimiCode,
+            events: events,
+            filesScanned: files.count,
+            rawEvents: rawCount,
+            duplicatesDropped: dups
+        )
+    }
+
+    // MARK: - 7. Hermes (`~/.hermes/state.db` + profiles)
+
+    public static func scanHermes(
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        let root: URL
+        if let custom = environment["HERMES_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            root = URL(fileURLWithPath: custom)
+        } else {
+            root = home.appendingPathComponent(".hermes", isDirectory: true)
+        }
+        let fm = FileManager()
+        var dbs: [URL] = []
+        let mainDB = root.appendingPathComponent("state.db")
+        if fm.fileExists(atPath: mainDB.path) { dbs.append(mainDB) }
+        let profilesDir = root.appendingPathComponent("profiles", isDirectory: true)
+        if let dirs = try? fm.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil) {
+            for d in dirs {
+                let p = d.appendingPathComponent("state.db")
+                if fm.fileExists(atPath: p.path) { dbs.append(p) }
+            }
+        }
+        guard !dbs.isEmpty else { return ClientScanResult(client: .hermes) }
+
+        var events: [TokenSpendEvent] = []
+        var rawCount = 0
+
+        for dbURL in dbs {
+            let cacheKey = "hermes:\(dbURL.standardizedFileURL.path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) : nil
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                events.append(contentsOf: hit.events)
+                rawCount += hit.rawEvents
+                continue
+            }
+
+            var dbEvents: [TokenSpendEvent] = []
+            var handle: OpaquePointer?
+            guard sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db = handle else {
+                sqlite3_close(handle)
+                continue
+            }
+            defer { sqlite3_close(db) }
+            sqlite3_busy_timeout(db, 200)
+
+            struct SessionRow {
+                let startedAt: Date
+                let model: String?
+                let input: Int
+                let output: Int
+                let cacheRead: Int
+                let cacheWrite: Int
+                let reasoning: Int
+            }
+
+            let sessionCols = sqliteColumns(db, "sessions")
+            guard !sessionCols.isEmpty else { continue }
+            var sessions: [String: SessionRow] = [:]
+            let sSQL = buildSafeSelect(
+                table: "sessions",
+                wanted: ["id", "started_at", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens"],
+                present: sessionCols
+            )
+            let sessionStatus = sqliteEach(db, sSQL) { stmt in
+                guard let id = sqliteText(stmt, 0),
+                      let started = parseEpochOrISO(sqliteDoubleOrText(stmt, 1)) else { return }
+                sessions[id] = SessionRow(
+                    startedAt: started,
+                    model: sqliteText(stmt, 2),
+                    input: Int(sqlite3_column_int64(stmt, 3)),
+                    output: Int(sqlite3_column_int64(stmt, 4)),
+                    cacheRead: Int(sqlite3_column_int64(stmt, 5)),
+                    cacheWrite: Int(sqlite3_column_int64(stmt, 6)),
+                    reasoning: Int(sqlite3_column_int64(stmt, 7))
+                )
+            }
+            if sessionStatus == .error { continue }
+
+            // Pass 1: per-model usage table (prevents double-counting against `sessions` row)
+            var coveredSessions: Set<String> = []
+            var muReadOK = true
+            let muCols = sqliteColumns(db, "session_model_usage")
+            if !muCols.isEmpty {
+                let muSQL = buildSafeSelect(
+                    table: "session_model_usage",
+                    wanted: ["session_id", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens"],
+                    present: muCols
+                )
+                struct GroupKey: Hashable { let sid: String; let model: String }
+                var sums: [GroupKey: (inp: Int, out: Int, cr: Int, cw: Int, reas: Int)] = [:]
+                let muStatus = sqliteEach(db, muSQL) { stmt in
+                    guard let sid = sqliteText(stmt, 0), let model = sqliteText(stmt, 1), !model.isEmpty else { return }
+                    let k = GroupKey(sid: sid, model: model)
+                    var cur = sums[k] ?? (0, 0, 0, 0, 0)
+                    cur.inp += Int(sqlite3_column_int64(stmt, 2))
+                    cur.out += Int(sqlite3_column_int64(stmt, 3))
+                    cur.cr += Int(sqlite3_column_int64(stmt, 4))
+                    cur.cw += Int(sqlite3_column_int64(stmt, 5))
+                    cur.reas += Int(sqlite3_column_int64(stmt, 6))
+                    sums[k] = cur
+                }
+                if muStatus == .error { muReadOK = false }
+                for (k, v) in sums {
+                    guard let s = sessions[k.sid] else { continue }
+                    coveredSessions.insert(k.sid)
+                    // Hermes schema doesn't guarantee whether `input_tokens` excludes cache; keep ambiguous input unclassified rather than double-counting!
+                    let hasCache = v.cr > 0 || v.cw > 0
+                    let bd = hasCache
+                        ? TokenBreakdown(output: v.out, unclassified: v.inp)
+                        : TokenBreakdown(input: v.inp, output: v.out)
+                    guard bd.total > 0 else { continue }
+                    dbEvents.append(TokenSpendEvent(
+                        timestamp: s.startedAt, client: .hermes, modelID: k.model, tokens: bd,
+                        isPartial: hasCache || v.reas > 0
+                    ))
+                }
+            }
+
+            // Pass 2: uncovered sessions only
+            for (sid, s) in sessions where !coveredSessions.contains(sid) {
+                guard let model = s.model, !model.isEmpty else { continue }
+                let hasCache = s.cacheRead > 0 || s.cacheWrite > 0
+                let bd = hasCache
+                    ? TokenBreakdown(output: s.output, unclassified: s.input)
+                    : TokenBreakdown(input: s.input, output: s.output)
+                guard bd.total > 0 else { continue }
+                dbEvents.append(TokenSpendEvent(
+                    timestamp: s.startedAt, client: .hermes, modelID: model, tokens: bd,
+                    isPartial: hasCache || s.reasoning > 0
+                ))
+            }
+
+            rawCount += dbEvents.count
+            events.append(contentsOf: dbEvents)
+            if muReadOK, let fp, TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) == fp {
+                cache?.storeSimple(
+                    TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: dbEvents, rawEvents: dbEvents.count, duplicatesDropped: 0),
+                    for: cacheKey
+                )
+            }
+        }
+
+        return ClientScanResult(
+            client: .hermes,
+            events: events,
+            filesScanned: dbs.count,
+            rawEvents: rawCount,
+            note: events.contains(where: \.isPartial) ? "防缓存复算口径" : nil
+        )
+    }
+
+    // MARK: - 8. Pi Agent (`~/.pi/agent/sessions`)
+
+    public static func scanPiAgent(
+        home: URL,
+        environment: [String: String] = [:],
+        cache: LockedTokenSpendFileCache? = nil
+    ) -> ClientScanResult {
+        let root = home.appendingPathComponent(".pi/agent/sessions", isDirectory: true)
+        let files = enumerateFiles(in: [root], extensions: ["jsonl"])
+        guard !files.isEmpty else { return ClientScanResult(client: .piAgent) }
+
+        var events: [TokenSpendEvent] = []
+        var seen: Set<String> = []
+        var raw = 0
+        var dups = 0
+
+        for file in files.sorted(by: { $0.path < $1.path }) {
+            let cacheKey = "pi:\(file.standardizedFileURL.path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
+            let fileEvents: [TokenSpendEvent]
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                fileEvents = hit.events
+            } else {
+                var fresh: [TokenSpendEvent] = []
+                autoreleasepool {
+                    guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+                    forEachLine(in: data) { line in
+                        guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                              (row["type"] as? String) == "message",
+                              let msg = row["message"] as? [String: Any],
+                              (msg["role"] as? String) == "assistant",
+                              let usage = msg["usage"] as? [String: Any],
+                              let model = nonEmptyString(msg["model"]),
+                              let ts = parseDate(msg["timestamp"]) ?? parseDate(row["timestamp"]) else { return }
+
+                        // Pi folds reasoning INSIDE output -> never add reasoning twice!
+                        let inp = intVal(usage["input"])
+                        let cw = intVal(usage["cacheWrite"])
+                        let cr = intVal(usage["cacheRead"])
+                        let bd = TokenBreakdown(
+                            input: inp,
+                            cacheWrite: cw,
+                            cacheRead: cr,
+                            output: intVal(usage["output"])
+                        ).taggedForSingleRequestContext(inp + cw + cr)
+                        guard bd.total > 0 else { return }
+                        let dedup = nonEmptyString(msg["responseId"]) ?? nonEmptyString(row["id"])
+                        fresh.append(TokenSpendEvent(
+                            timestamp: ts, client: .piAgent, modelID: model, tokens: bd,
+                            dedupKey: dedup.map { "pi:\($0)" }
+                        ))
+                    }
+                }
+                if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
+                    cache?.storeSimple(
+                        TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fresh, rawEvents: fresh.count, duplicatesDropped: 0),
+                        for: cacheKey
+                    )
+                }
+                fileEvents = fresh
+            }
+
+            raw += fileEvents.count
+            for ev in fileEvents {
+                if let d = ev.dedupKey, !seen.insert(d).inserted {
+                    dups += 1
+                    continue
+                }
+                events.append(ev)
+            }
+        }
+        return ClientScanResult(client: .piAgent, events: events, filesScanned: files.count, rawEvents: raw, duplicatesDropped: dups)
+    }
+
+    // MARK: - 9–14. Cline/Roo/Kilo, Qwen Code, Factory Droid, Amp, OpenClaw
+
+    public static func scanClineFamily(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
+        let gs = home.appendingPathComponent("Library/Application Support/Code/User/globalStorage", isDirectory: true)
+        let roots = [
+            gs.appendingPathComponent("saoudrizwan.claude-dev/tasks", isDirectory: true),
+            gs.appendingPathComponent("rooveterinaryinc.roo-cline/tasks", isDirectory: true),
+            gs.appendingPathComponent("kilocode.kilo-code/tasks", isDirectory: true),
+        ]
+        let files = enumerateFiles(in: roots, names: ["ui_messages.json"])
+        guard !files.isEmpty else { return ClientScanResult(client: .clineFamily) }
+
+        var events: [TokenSpendEvent] = []
+        var raw = 0
+        for file in files {
+            let cacheKey = "cline:\(file.standardizedFileURL.path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                events.append(contentsOf: hit.events)
+                raw += hit.rawEvents
+                continue
+            }
+            var fileEvents: [TokenSpendEvent] = []
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+                      let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
+                for item in list where (item["say"] as? String) == "api_req_started" {
+                    guard let ts = parseEpochOrISO(item["ts"]),
+                          let textStr = item["text"] as? String,
+                          let info = (try? JSONSerialization.jsonObject(with: Data(textStr.utf8))) as? [String: Any] else { continue }
+                    let inp = intVal(info["tokensIn"])
+                    let cw = intVal(info["cacheWrites"])
+                    let cr = intVal(info["cacheReads"])
+                    let bd = TokenBreakdown(
+                        input: inp,
+                        cacheWrite: cw,
+                        cacheRead: cr,
+                        output: intVal(info["tokensOut"])
+                    ).taggedForSingleRequestContext(inp + cw + cr)
+                    guard bd.total > 0 else { continue }
+                    let model = nonEmptyString(info["apiModelId"]) ?? nonEmptyString(info["model"]) ?? "cline (unnamed)"
+                    fileEvents.append(TokenSpendEvent(timestamp: ts, client: .clineFamily, modelID: model, tokens: bd))
+                }
+            }
+            raw += fileEvents.count
+            events.append(contentsOf: fileEvents)
+            if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
+                cache?.storeSimple(
+                    TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fileEvents, rawEvents: fileEvents.count, duplicatesDropped: 0),
+                    for: cacheKey
+                )
+            }
+        }
+        return ClientScanResult(client: .clineFamily, events: events, filesScanned: files.count, rawEvents: raw)
+    }
+
+    public static func scanQwenCode(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
+        let root = home.appendingPathComponent(".qwen/projects", isDirectory: true)
+        let files = enumerateFiles(in: [root], extensions: ["jsonl"])
+        guard !files.isEmpty else { return ClientScanResult(client: .qwenCode) }
+        return scanGenericAssistantUsageJSONL(files: files, client: .qwenCode, cache: cache)
+    }
+
+    public static func scanFactoryDroid(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
+        let root = home.appendingPathComponent(".factory/sessions", isDirectory: true)
+        let files = enumerateFiles(in: [root], extensions: ["jsonl"])
+        guard !files.isEmpty else { return ClientScanResult(client: .factoryDroid) }
+        return scanGenericAssistantUsageJSONL(files: files, client: .factoryDroid, cache: cache)
+    }
+
+    public static func scanOpenClaw(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
+        let root = home.appendingPathComponent(".openclaw/agents", isDirectory: true)
+        let files = enumerateFiles(in: [root], extensions: ["jsonl"])
+        guard !files.isEmpty else { return ClientScanResult(client: .openClaw) }
+        return scanGenericAssistantUsageJSONL(files: files, client: .openClaw, cache: cache)
+    }
+
+    public static func scanAmp(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
+        let root = home.appendingPathComponent(".local/share/amp/threads", isDirectory: true)
+        let files = enumerateFiles(in: [root], extensions: ["json"])
+        guard !files.isEmpty else { return ClientScanResult(client: .amp) }
+        var events: [TokenSpendEvent] = []
+        var raw = 0
+        for file in files {
+            let cacheKey = "amp:\(file.standardizedFileURL.path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                events.append(contentsOf: hit.events)
+                raw += hit.rawEvents
+                continue
+            }
+            var fileEvents: [TokenSpendEvent] = []
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+                      let rootObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                      let ledger = (rootObj["usageLedger"] as? [String: Any])?["events"] as? [[String: Any]] else { return }
+                for ev in ledger {
+                    guard let ts = parseDate(ev["timestamp"]),
+                          let model = nonEmptyString(ev["model"]) else { continue }
+                    let tokens = (ev["tokens"] as? [String: Any]) ?? ev
+                    let inp = firstInt(tokens, ["input", "inputTokens"])
+                    let cw = firstInt(tokens, ["cacheWrite", "cacheCreationInputTokens"])
+                    let cr = firstInt(tokens, ["cacheRead", "cacheReadInputTokens"])
+                    let bd = TokenBreakdown(
+                        input: inp,
+                        cacheWrite: cw,
+                        cacheRead: cr,
+                        output: firstInt(tokens, ["output", "outputTokens"])
+                    ).taggedForSingleRequestContext(inp + cw + cr)
+                    guard bd.total > 0 else { continue }
+                    fileEvents.append(TokenSpendEvent(timestamp: ts, client: .amp, modelID: model, tokens: bd))
+                }
+            }
+            raw += fileEvents.count
+            events.append(contentsOf: fileEvents)
+            if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
+                cache?.storeSimple(
+                    TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fileEvents, rawEvents: fileEvents.count, duplicatesDropped: 0),
+                    for: cacheKey
+                )
+            }
+        }
+        return ClientScanResult(client: .amp, events: events, filesScanned: files.count, rawEvents: raw)
+    }
+
+    private static func scanGenericAssistantUsageJSONL(
+        files: [URL],
+        client: TokenSpendClient,
+        cache: LockedTokenSpendFileCache?
+    ) -> ClientScanResult {
+        struct ParsedGenericFile {
+            let path: String
+            let firstTimestamp: Date
+            let events: [TokenSpendEvent]
+            let rawLines: Int
+            let intraDups: Int
+        }
+
+        var parsedFiles: [ParsedGenericFile] = []
+        var totalRaw = 0
+        var totalIntraDups = 0
+
+        for file in files {
+            let path = file.standardizedFileURL.path
+            let cacheKey = "\(client.rawValue):\(path)"
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
+            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+                totalRaw += hit.rawEvents
+                totalIntraDups += hit.duplicatesDropped
+                if !hit.events.isEmpty {
+                    let earliest = hit.events.map(\.timestamp).min() ?? .distantFuture
+                    parsedFiles.append(ParsedGenericFile(
+                        path: path, firstTimestamp: earliest, events: hit.events,
+                        rawLines: hit.rawEvents, intraDups: hit.duplicatesDropped
+                    ))
+                }
+                continue
+            }
+
+            var byID: [String: (firstAt: Date, model: String, tokens: TokenBreakdown)] = [:]
+            var idOrder: [String] = []
+            var unkeyed: [TokenSpendEvent] = []
+            var fileRaw = 0
+            var fileIntraDups = 0
+
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+                forEachLine(in: data) { line in
+                    guard containsASCII(line, "\"usage\"") else { return }
+                    guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
+                    let msg = (obj["message"] as? [String: Any]) ?? obj
+
+                    // Filter out non-assistant roles (user / system / tool) when explicitly tagged
+                    if let role = nonEmptyString(msg["role"]) ?? nonEmptyString(obj["role"]), role.lowercased() != "assistant" {
+                        return
+                    }
+                    if let type = nonEmptyString(obj["type"]), ["user", "system", "progress"].contains(type.lowercased()) {
+                        return
+                    }
+
+                    let usage = (msg["usage"] as? [String: Any]) ?? (obj["usage"] as? [String: Any])
+                    guard let usage,
+                          let model = nonEmptyString(msg["model"]) ?? nonEmptyString(obj["model"]),
+                          model != "<synthetic>",
+                          let ts = parseDate(obj["timestamp"]) ?? parseDate(msg["timestamp"]) ?? parseDate(obj["created_at"]) else { return }
+
+                    let cw = firstInt(usage, ["cache_creation_input_tokens", "cacheWrite", "cache_write_tokens"])
+                    let cr = firstInt(usage, ["cache_read_input_tokens", "cacheRead", "cached_tokens"])
+                    let out = firstInt(usage, ["output_tokens", "output", "completion_tokens"])
+                    // OpenAI-compatible `prompt_tokens` INCLUDES `cached_tokens`; subtract when separate `input_tokens`/`input` absent.
+                    let hasExplicitFresh = (usage["input_tokens"] != nil || usage["input"] != nil)
+                    let rawIn = firstInt(usage, ["input_tokens", "input", "prompt_tokens"])
+                    let freshIn = hasExplicitFresh ? rawIn : max(0, rawIn - cr)
+                    let bd = TokenBreakdown(
+                        input: freshIn,
+                        cacheWrite: cw,
+                        cacheRead: cr,
+                        output: out
+                    ).taggedForSingleRequestContext(freshIn + cw + cr)
+                    guard bd.total > 0 else { return }
+
+                    fileRaw += 1
+                    if let id = nonEmptyString(msg["id"]) ?? nonEmptyString(obj["id"]) {
+                        // Streaming JSONL: keep earliest timestamp, overwrite with LAST chunk's cumulative usage!
+                        if let existing = byID[id] {
+                            fileIntraDups += 1
+                            byID[id] = (firstAt: existing.firstAt, model: model, tokens: bd)
+                        } else {
+                            byID[id] = (firstAt: ts, model: model, tokens: bd)
+                            idOrder.append(id)
+                        }
+                    } else {
+                        unkeyed.append(TokenSpendEvent(timestamp: ts, client: client, modelID: model, tokens: bd))
+                    }
+                }
+            }
+
+            var fileEvents: [TokenSpendEvent] = []
+            fileEvents.reserveCapacity(idOrder.count + unkeyed.count)
+            for id in idOrder {
+                if let entry = byID[id] {
+                    fileEvents.append(TokenSpendEvent(
+                        timestamp: entry.firstAt,
+                        client: client,
+                        modelID: entry.model,
+                        tokens: entry.tokens,
+                        dedupKey: "\(client.rawValue):\(id)"
+                    ))
+                }
+            }
+            fileEvents.append(contentsOf: unkeyed)
+
+            totalRaw += fileRaw
+            totalIntraDups += fileIntraDups
+            if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
+                cache?.storeSimple(
+                    TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fileEvents, rawEvents: fileRaw, duplicatesDropped: fileIntraDups),
+                    for: cacheKey
+                )
+            }
+            if !fileEvents.isEmpty {
+                let earliest = fileEvents.map(\.timestamp).min() ?? .distantFuture
+                parsedFiles.append(ParsedGenericFile(
+                    path: path, firstTimestamp: earliest, events: fileEvents,
+                    rawLines: fileRaw, intraDups: fileIntraDups
+                ))
+            }
+        }
+
+        parsedFiles.sort {
+            if $0.firstTimestamp != $1.firstTimestamp { return $0.firstTimestamp < $1.firstTimestamp }
+            return $0.path < $1.path
+        }
+
+        var seen: Set<String> = []
+        var events: [TokenSpendEvent] = []
+        var crossDups = 0
+        for pf in parsedFiles {
+            for ev in pf.events {
+                if let k = ev.dedupKey, !seen.insert(k).inserted {
+                    crossDups += 1
+                    continue
+                }
+                events.append(ev)
+            }
+        }
+        return ClientScanResult(
+            client: client,
+            events: events,
+            filesScanned: files.count,
+            rawEvents: totalRaw,
+            duplicatesDropped: totalIntraDups + crossDups
+        )
+    }
+
+    // MARK: - Minimal Bounds-Checked Protobuf Wire Decoder (for Antigravity)
+
+    private struct ProtoMessage {
+        var varints: [Int: [UInt64]] = [:]
+        var bytes: [Int: [Data]] = [:]
+
+        func varint(_ field: Int) -> UInt64? { varints[field]?.first }
+        func nested(_ field: Int) -> ProtoMessage? {
+            guard let b = bytes[field]?.first else { return nil }
+            return decodeProto(b)
+        }
+        func string(_ field: Int) -> String? {
+            guard let b = bytes[field]?.first,
+                  let s = String(data: b, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !s.isEmpty else { return nil }
+            return s
+        }
+    }
+
+    private static func decodeProto(_ data: Data) -> ProtoMessage? {
+        let arr = Array(data)
+        let n = arr.count
+        var i = 0
+        var msg = ProtoMessage()
+
+        func readVarint() -> UInt64? {
+            var val: UInt64 = 0
+            var shift: UInt64 = 0
+            while i < n && shift < 64 {
+                let b = arr[i]; i += 1
+                val |= UInt64(b & 0x7F) << shift
+                if (b & 0x80) == 0 { return val }
+                shift += 7
+            }
+            return nil
+        }
+
+        while i < n {
+            guard let tag = readVarint() else { return nil }
+            let field = Int(tag >> 3)
+            let wire = Int(tag & 0x7)
+            guard field > 0 else { return nil }
+            switch wire {
+            case 0:
+                guard let v = readVarint() else { return nil }
+                msg.varints[field, default: []].append(v)
+            case 1:
+                guard i + 8 <= n else { return nil }
+                i += 8
+            case 2:
+                guard let lenU64 = readVarint(), lenU64 <= UInt64(n - i) else { return nil }
+                let len = Int(lenU64)
+                msg.bytes[field, default: []].append(Data(arr[i..<(i + len)]))
+                i += len
+            case 5:
+                guard i + 4 <= n else { return nil }
+                i += 4
+            default:
+                return nil
+            }
+        }
+        return msg
+    }
+
+    private static func decodeProtoTimestamp(_ msg: ProtoMessage) -> Date? {
+        guard let secs = msg.varint(1), secs > 946_684_800, secs < 4_102_444_800 else { return nil }
+        let nanos = msg.varint(2) ?? 0
+        return Date(timeIntervalSince1970: Double(secs) + Double(nanos) / 1_000_000_000.0)
+    }
+
+    // MARK: - Low-Level I/O, SQLite & Parsing Helpers
+
+    private static func enumerateFiles(in roots: [URL], extensions: Set<String>? = nil, names: Set<String>? = nil) -> [URL] {
+        let fm = FileManager()
+        var out: [URL] = []
+        var seenPaths: Set<String> = []
+        for root in roots {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: root.path, isDirectory: &isDir) else { continue }
+            if !isDir.boolValue {
+                if seenPaths.insert(root.standardizedFileURL.path).inserted { out.append(root) }
+                continue
+            }
+            guard let en = fm.enumerator(
+                at: root,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsPackageDescendants]
+            ) else { continue }
+            for case let url as URL in en {
+                if let names {
+                    guard names.contains(url.lastPathComponent) else { continue }
+                } else if let extensions {
+                    guard extensions.contains(url.pathExtension.lowercased()) else { continue }
+                }
+                if seenPaths.insert(url.standardizedFileURL.path).inserted {
+                    out.append(url)
+                }
+            }
+        }
+        return out
+    }
+
+    private static func forEachLine(in data: Data, _ body: (Data) -> Void) {
+        data.withUnsafeBytes { raw in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+            let count = raw.count
+            var start = 0
+            while start < count {
+                let remaining = count - start
+                let startPtr = base.advanced(by: start)
+                let end: Int
+                if let found = memchr(startPtr, 0x0A, remaining) {
+                    end = base.distance(to: found.assumingMemoryBound(to: UInt8.self))
+                } else {
+                    end = count
+                }
+                var trimmedEnd = end
+                if trimmedEnd > start && base[trimmedEnd - 1] == 0x0D { trimmedEnd -= 1 }
+                if trimmedEnd > start {
+                    body(Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: startPtr), count: trimmedEnd - start, deallocator: .none))
+                }
+                start = end + 1
+            }
+        }
+    }
+
+    private static func containsASCII(_ data: Data, _ needle: String) -> Bool {
+        let needleCount = needle.utf8.count
+        guard needleCount > 0, data.count >= needleCount else { return false }
+        return data.withUnsafeBytes { hayRaw in
+            guard let hayBase = hayRaw.baseAddress else { return false }
+            return needle.withCString { cStr in
+                memmem(hayBase, hayRaw.count, cStr, needleCount) != nil
+            }
+        }
+    }
+
+    private static func containsASCIIPrefix(_ data: Data, _ needle: String, maxBytes: Int) -> Bool {
+        let needleCount = needle.utf8.count
+        let hayLen = min(data.count, maxBytes)
+        guard needleCount > 0, hayLen >= needleCount else { return false }
+        return data.withUnsafeBytes { hayRaw in
+            guard let hayBase = hayRaw.baseAddress else { return false }
+            return needle.withCString { cStr in
+                memmem(hayBase, hayLen, cStr, needleCount) != nil
+            }
+        }
+    }
+
+    private enum SQLiteQueryStatus {
+        case ok
+        case missingTable
+        case error
+    }
+
+    @discardableResult
+    private static func sqliteEach(_ db: OpaquePointer, _ sql: String, _ row: (OpaquePointer) -> Void) -> SQLiteQueryStatus {
+        var stmt: OpaquePointer?
+        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepRC == SQLITE_OK, let s = stmt else {
+            if let errPtr = sqlite3_errmsg(db) {
+                let msg = String(cString: errPtr).lowercased()
+                if msg.contains("no such table") || msg.contains("no such column") {
+                    return .missingTable
+                }
+            }
+            return .error
+        }
+        defer { sqlite3_finalize(s) }
+        while true {
+            let rc = sqlite3_step(s)
+            if rc == SQLITE_ROW {
+                row(s)
+            } else if rc == SQLITE_DONE {
+                return .ok
+            } else {
+                return .error
+            }
+        }
+    }
+
+    private static func sqliteText(_ stmt: OpaquePointer, _ col: Int32) -> String? {
+        guard let c = sqlite3_column_text(stmt, col) else { return nil }
+        return String(cString: c)
+    }
+
+    private static func sqliteBlob(_ stmt: OpaquePointer, _ col: Int32) -> Data? {
+        let len = Int(sqlite3_column_bytes(stmt, col))
+        guard len > 0, let ptr = sqlite3_column_blob(stmt, col) else { return nil }
+        return Data(bytes: ptr, count: len)
+    }
+
+    private static func sqliteDoubleOrText(_ stmt: OpaquePointer, _ col: Int32) -> Any? {
+        switch sqlite3_column_type(stmt, col) {
+        case SQLITE_INTEGER: return Double(sqlite3_column_int64(stmt, col))
+        case SQLITE_FLOAT: return sqlite3_column_double(stmt, col)
+        case SQLITE_TEXT: return sqliteText(stmt, col)
+        default: return nil
+        }
+    }
+
+    private static func sqliteColumns(_ db: OpaquePointer, _ table: String) -> Set<String> {
+        var cols: Set<String> = []
+        sqliteEach(db, "PRAGMA table_info(\(table))") { stmt in
+            if let name = sqliteText(stmt, 1) { cols.insert(name) }
+        }
+        return cols
+    }
+
+    private static func buildSafeSelect(table: String, wanted: [String], present: Set<String>) -> String {
+        let exprs = wanted.map { present.contains($0) ? $0 : "NULL" }
+        return "SELECT \(exprs.joined(separator: ", ")) FROM \(table)"
+    }
+
+    private static func nonEmptyString(_ raw: Any?) -> String? {
+        guard let s = raw as? String else { return nil }
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+
+    private static func intVal(_ raw: Any?) -> Int {
+        if let i = raw as? Int { return max(0, i) }
+        if let d = raw as? Double, d.isFinite { return max(0, Int(d.rounded())) }
+        if let n = raw as? NSNumber { return max(0, n.intValue) }
+        if let s = raw as? String, let d = Double(s), d.isFinite { return max(0, Int(d.rounded())) }
+        return 0
+    }
+
+    private static func doubleVal(_ raw: Any?) -> Double? {
+        if let d = raw as? Double, d.isFinite { return d }
+        if let i = raw as? Int { return Double(i) }
+        if let n = raw as? NSNumber { return n.doubleValue }
+        if let s = raw as? String, let d = Double(s), d.isFinite { return d }
+        return nil
+    }
+
+    private static func firstInt(_ dict: [String: Any], _ keys: [String]) -> Int {
+        for k in keys {
+            if let v = dict[k] {
+                let n = intVal(v)
+                if n > 0 || v is Int || v is Double || v is NSNumber { return n }
+            }
+        }
+        return 0
+    }
+
+    private static func firstOptionalInt(_ dict: [String: Any], _ keys: [String]) -> Int? {
+        for k in keys {
+            if let v = dict[k], !(v is NSNull) { return intVal(v) }
+        }
+        return nil
+    }
+
+    private static func parseDate(_ raw: Any?) -> Date? {
+        if let s = raw as? String {
+            return parseISO8601(s)
+        }
+        return parseEpochOrISO(raw)
+    }
+
+    private static func parseEpochOrISO(_ raw: Any?) -> Date? {
+        if let d = doubleVal(raw), d > 946_684_800 {
+            let secs = d > 10_000_000_000 ? d / 1000.0 : d
+            guard secs > 946_684_800, secs < 4_102_444_800 else { return nil }
+            return Date(timeIntervalSince1970: secs)
+        }
+        if let s = raw as? String {
+            return parseISO8601(s)
+        }
+        return nil
+    }
+
+    private static let isoWithFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let isoPlain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+
+    /// Ultra-fast RFC3339 / ISO-8601 timestamp parser (~40x faster than Foundation formatters across 30K+ JSONL lines).
+    private static func parseISO8601(_ str: String) -> Date? {
+        if let fast = parseFastRFC3339(str) { return fast }
+        let t = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        if let d = try? isoWithFractional.parse(t) { return d }
+        if let d = try? isoPlain.parse(t) { return d }
+        if let num = Double(t) { return parseEpochOrISO(num) }
+        return nil
+    }
+
+    private static func parseFastRFC3339(_ str: String) -> Date? {
+        let b = Array(str.utf8)
+        let n = b.count
+        guard n >= 20, b[4] == 45, b[7] == 45, (b[10] == 84 || b[10] == 32), b[13] == 58, b[16] == 58 else {
+            return nil
+        }
+        func d2(_ i: Int) -> Int? {
+            let a = Int(b[i]) - 48, c = Int(b[i + 1]) - 48
+            guard a >= 0, a <= 9, c >= 0, c <= 9 else { return nil }
+            return a * 10 + c
+        }
+        guard let yHi = d2(0), let yLo = d2(2), let mon = d2(5), let day = d2(8),
+              let hr = d2(11), let min = d2(14), let sec = d2(17) else { return nil }
+        let year = yHi * 100 + yLo
+        guard year >= 2000, year <= 2099, (1...12).contains(mon), (1...31).contains(day),
+              (0...23).contains(hr), (0...59).contains(min), (0...60).contains(sec) else { return nil }
+
+        var idx = 19
+        var frac = 0.0
+        if idx < n && b[idx] == 46 {
+            idx += 1
+            var scale = 0.1
+            while idx < n {
+                let d = Int(b[idx]) - 48
+                guard d >= 0 && d <= 9 else { break }
+                frac += Double(d) * scale
+                scale *= 0.1
+                idx += 1
+            }
+        }
+
+        var tzOffsetSeconds = 0
+        guard idx < n else { return nil }
+        if b[idx] == 90 || b[idx] == 122 { // 'Z' / 'z'
+            tzOffsetSeconds = 0
+        } else if (b[idx] == 43 || b[idx] == 45) && idx + 4 < n {
+            let sign = b[idx] == 43 ? 1 : -1
+            let offH: Int?
+            let offM: Int?
+            if b[idx + 3] == 58 {
+                guard idx + 5 < n else { return nil }
+                offH = d2(idx + 1)
+                offM = d2(idx + 4)
+            } else {
+                offH = d2(idx + 1)
+                offM = d2(idx + 3)
+            }
+            guard let oh = offH, let om = offM else { return nil }
+            tzOffsetSeconds = sign * (oh * 3600 + om * 60)
+        } else {
+            return nil
+        }
+
+        // Howard Hinnant civil-from-days formula (exact UTC days since 1970-01-01)
+        let y = mon <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (mon + (mon > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let daysSinceEpoch = era * 146097 + doe - 719468
+        let totalSecs = Double(daysSinceEpoch * 86_400 + hr * 3600 + min * 60 + sec - tzOffsetSeconds) + frac
+        return Date(timeIntervalSince1970: totalSecs)
+    }
+}

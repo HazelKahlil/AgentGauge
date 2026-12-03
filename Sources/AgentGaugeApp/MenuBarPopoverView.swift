@@ -3,16 +3,52 @@ import AppKit
 import SwiftUI
 
 struct MenuBarPopoverView: View {
+    enum PopoverTab: String, CaseIterable {
+        case quota = "额度"
+        case spend = "花费"
+    }
+
     @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store = AgentGaugeStore.shared
+    let spendStore: TokenSpendStore
     @ObservedObject var updater = UpdateManager.shared
     let onOpenSettings: () -> Void
     let onOpenLogin: (AgentID) -> Void
     let onQuit: () -> Void
+    var onOpenTokenSpend: (() -> Void)? = nil
     var initialAgent: AgentID? = nil
+    var initialTab: PopoverTab = .quota
+    var offscreenSafeGlass: Bool = false
 
     @State private var selectedAgent: AgentID?
+    @State private var activeTab: PopoverTab
     @Namespace private var sidebarNamespace
+    @Namespace private var tabNamespace
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(
+        store: AgentGaugeStore = .shared,
+        spendStore: TokenSpendStore = .shared,
+        onOpenSettings: @escaping () -> Void,
+        onOpenLogin: @escaping (AgentID) -> Void,
+        onQuit: @escaping () -> Void,
+        onOpenTokenSpend: (() -> Void)? = nil,
+        initialAgent: AgentID? = nil,
+        initialTab: PopoverTab = .quota,
+        offscreenSafeGlass: Bool = false
+    ) {
+        self.store = store
+        self.spendStore = spendStore
+        self.onOpenSettings = onOpenSettings
+        self.onOpenLogin = onOpenLogin
+        self.onQuit = onQuit
+        self.onOpenTokenSpend = onOpenTokenSpend
+        self.initialAgent = initialAgent
+        self.initialTab = initialTab
+        self.offscreenSafeGlass = offscreenSafeGlass
+        self._selectedAgent = State(initialValue: initialAgent)
+        self._activeTab = State(initialValue: initialTab)
+    }
 
     private var activeAgent: AgentID? {
         if let sel = selectedAgent, store.pinnedAgents.contains(sel) {
@@ -31,18 +67,28 @@ struct MenuBarPopoverView: View {
                 Divider().opacity(0.38)
             }
 
-            // Main Two-Column Split: Left = Monitored Apps, Right = Live Liquid Gauge Dashboard
-            HStack(spacing: 0) {
-                leftAppList
-                    .frame(width: 168)
-                    .background(Color.primary.opacity(0.024))
+            if activeTab == .quota {
+                // Main Two-Column Split: Left = Monitored Apps, Right = Live Liquid Gauge Dashboard
+                HStack(spacing: 0) {
+                    leftAppList
+                        .frame(width: 168)
+                        .background(Color.primary.opacity(0.024))
 
-                Divider().opacity(0.38)
+                    Divider().opacity(0.38)
 
-                rightModelDetail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    rightModelDetail
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(height: hasUpdateBanner ? 270 : 302)
+            } else {
+                MenuBarTokenSpendView(
+                    spendStore: spendStore,
+                    isCompactHeight: hasUpdateBanner
+                ) {
+                    onOpenTokenSpend?()
+                }
+                .frame(height: hasUpdateBanner ? 270 : 302)
             }
-            .frame(height: hasUpdateBanner ? 270 : 302)
 
             Divider().opacity(0.38)
 
@@ -51,6 +97,7 @@ struct MenuBarPopoverView: View {
         }
         .frame(width: 448, height: 344)
         .onAppear {
+            activeTab = initialTab
             if selectedAgent == nil {
                 if let initID = initialAgent, store.pinnedAgents.contains(initID) {
                     selectedAgent = initID
@@ -338,6 +385,36 @@ struct MenuBarPopoverView: View {
                                     modelRow(win: win, snapshot: s, isFirst: idx == 0, accent: waterColor)
                                 }
 
+                                if store.burnRateForecastEnabled, let forecast = s.urgentBurnRateForecast() {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "flame.fill")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(forecast.isImminent ? Color.orange : Color.secondary)
+                                        Text(forecast.formattedSummary)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(forecast.isImminent ? Color.orange : Color.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background((forecast.isImminent ? Color.orange.opacity(0.10) : Color.primary.opacity(0.045)), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                }
+
+                                if let status = store.serviceStatuses[agentID], status.state.isIncident {
+                                    HStack(spacing: 5) {
+                                        Circle()
+                                            .fill(status.state == .majorOutage ? Color.red : Color.orange)
+                                            .frame(width: 6, height: 6)
+                                        Text(status.summaryText)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(status.state == .majorOutage ? Color.red : Color.orange)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                }
+
                                 if let sub = s.subtitle, !sub.isEmpty {
                                     HStack(spacing: 5) {
                                         Image(systemName: "sparkles")
@@ -370,17 +447,25 @@ struct MenuBarPopoverView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 10)
 
-                            if let snap, let url = agentID.webLoginURL {
+                            if let snap, agentID.supportsBrowserLoginSync, let url = agentID.webLoginURL {
                                 QuotaConnectionActions(
                                     url: url, needsLogin: snap.requiresWebLogin,
                                     onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) } },
                                     onLogin: { onOpenLogin(agentID) },
-                                    onEmbeddedLogin: { store.openEmbeddedWebLogin(for: agentID) },
+                                    onEmbeddedLogin: agentID.usesWebKitSessionForQuota ? { store.openEmbeddedWebLogin(for: agentID) } : nil,
                                     onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
                                         store.restoreLocalAutoDetection(for: agentID)
                                     } : nil
                                 )
                                 .font(.system(size: 11, weight: .semibold))
+                            } else if agentID.authKind.acceptsAPIKey || agentID.authKind.requiresGatewayURL {
+                                popoverGlassCapsuleButton(prominent: true) {
+                                    onOpenSettings()
+                                } label: {
+                                    Text("在设置中配置 \(agentID.shortName)")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .padding(.horizontal, 6)
+                                }
                             } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity {
                                 popoverGlassCapsuleButton(prominent: true) {
                                     NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
@@ -535,50 +620,90 @@ struct MenuBarPopoverView: View {
     // MARK: - Bottom Action Bar (Native macOS 26 Liquid Glass Buttons)
 
     private var bottomActionBar: some View {
-        HStack(spacing: 8) {
-            popoverGlassCapsuleButton(prominent: false) {
-                store.isMasterEnabled.toggle()
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(store.isMasterEnabled ? Color.green : Color.secondary.opacity(0.5))
-                        .frame(width: 6.5, height: 6.5)
-                    Text(store.isMasterEnabled ? "运行中" : "已暂停")
-                        .font(.system(size: 11, weight: .medium))
+        ZStack {
+            HStack(spacing: 8) {
+                popoverGlassCapsuleButton(prominent: false) {
+                    store.isMasterEnabled.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(store.isMasterEnabled ? Color.green : Color.secondary.opacity(0.5))
+                            .frame(width: 6.5, height: 6.5)
+                        Text(store.isMasterEnabled ? "运行中" : "已暂停")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                }
+
+                if activeTab == .quota {
+                    popoverGlassCapsuleButton(prominent: false, disabled: store.isRefreshing) {
+                        Task { await store.refreshAll(forceWebProbe: true) }
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .medium))
+                            Text("刷新")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                    }
+                } else {
+                    SpendRefreshPillButton(spendStore: spendStore, offscreenSafeGlass: offscreenSafeGlass)
+                }
+
+                Spacer(minLength: 4)
+
+                popoverGlassCapsuleButton(prominent: false) {
+                    onOpenSettings()
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 10, weight: .medium))
+                        Text("设置")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                }
+
+                popoverGlassIconButton(helpText: "退出 AgentGauge") {
+                    onQuit()
+                } label: {
+                    Image(systemName: "power")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            popoverGlassCapsuleButton(prominent: false, disabled: store.isRefreshing) {
-                Task { await store.refreshAll(forceWebProbe: true) }
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10, weight: .medium))
-                    Text("刷新")
-                        .font(.system(size: 11, weight: .medium))
+            // Geometrically centered Dieter-Rams / Liquid Glass 2-Segment Mode Switcher (`额度 | 花费`)
+            HStack(spacing: 2) {
+                ForEach(PopoverTab.allCases, id: \.self) { tab in
+                    let isSelected = activeTab == tab
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                            activeTab = tab
+                        }
+                        if tab == .spend {
+                            spendStore.ensureLoaded()
+                        }
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 21)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(colorScheme == .dark ? Color.white.opacity(0.15) : Color.white.opacity(0.92))
+                                        .shadow(color: Color.black.opacity(0.09), radius: 1.5, y: 0.5)
+                                        .matchedGeometryEffect(id: "popoverModeTab", in: tabNamespace)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                 }
             }
-
-            Spacer()
-
-            popoverGlassCapsuleButton(prominent: false) {
-                onOpenSettings()
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 10, weight: .medium))
-                    Text("设置")
-                        .font(.system(size: 11, weight: .medium))
-                }
-            }
-
-            popoverGlassIconButton(helpText: "退出 AgentGauge") {
-                onQuit()
-            } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
+            .padding(2)
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6))
         }
         .padding(.horizontal, 11)
     }
@@ -592,7 +717,7 @@ struct MenuBarPopoverView: View {
         action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !offscreenSafeGlass {
             if prominent {
                 Button(action: action, label: label)
                     .buttonStyle(.glassProminent)
@@ -611,7 +736,8 @@ struct MenuBarPopoverView: View {
                 label()
                     .padding(.horizontal, 9)
                     .frame(height: 24)
-                    .background(prominent ? Color.accentColor : Color.primary.opacity(0.065), in: Capsule())
+                    .background(prominent ? Color.accentColor : Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.065), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(prominent ? 0.0 : 0.09), lineWidth: 0.5))
                     .foregroundStyle(prominent ? Color.white : Color.primary)
             }
             .buttonStyle(.plain)
@@ -626,7 +752,7 @@ struct MenuBarPopoverView: View {
         action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !offscreenSafeGlass {
             Button(action: action, label: label)
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
@@ -636,11 +762,53 @@ struct MenuBarPopoverView: View {
             Button(action: action) {
                 label()
                     .frame(width: 24, height: 24)
-                    .background(Color.primary.opacity(0.065), in: Circle())
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.065), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
             .help(helpText)
+        }
+    }
+}
+
+/// Isolated refresh button for the `花费` tab so `MenuBarPopoverView` root never observes `TokenSpendStore`.
+private struct SpendRefreshPillButton: View {
+    @ObservedObject var spendStore: TokenSpendStore
+    let offscreenSafeGlass: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let label = HStack(spacing: 3.5) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 10, weight: .medium))
+            Text("刷新")
+                .font(.system(size: 11, weight: .medium))
+        }
+        if #available(macOS 26.0, *), !offscreenSafeGlass {
+            Button {
+                spendStore.rescan()
+            } label: {
+                label
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .disabled(spendStore.isScanning)
+        } else {
+            Button {
+                spendStore.rescan()
+            } label: {
+                label
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.065), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
+                    .foregroundStyle(Color.primary)
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .disabled(spendStore.isScanning)
         }
     }
 }

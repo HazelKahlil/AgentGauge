@@ -10,9 +10,32 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var settingsWindow: NSWindow?
+    private var tokenSpendWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
 
     static func main() {
+        let argv = CommandLine.arguments
+        if argv.contains("--audit-token-spend") {
+            SpendDemoRenderer.runCLIAudit()
+            exit(0)
+        }
+        if let idx = argv.firstIndex(of: "--render-spend-demo"), idx + 1 < argv.count {
+            SpendDemoRenderer.renderDemoScreenshots(to: URL(fileURLWithPath: argv[idx + 1], isDirectory: true))
+            exit(0)
+        }
+        if argv.contains("--json") {
+            let filter: String? = {
+                if let idx = argv.firstIndex(of: "--agent"), idx + 1 < argv.count {
+                    return argv[idx + 1]
+                }
+                for a in argv where a.hasPrefix("--agent=") {
+                    return String(a.dropFirst("--agent=".count))
+                }
+                return nil
+            }()
+            print(QuotaJSONReport.cliJSONString(filterAgentRawValue: filter))
+            exit(0)
+        }
         SubprocessEnvSanitizer.sanitizeCurrentProcessEnvironment()
         let app = NSApplication.shared
         let delegate = AgentGaugeAppDelegate()
@@ -53,6 +76,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         store.start()
         if !CommandLine.arguments.contains("--promo-demo-data") {
             UpdateManager.shared.start()
+            // Quietly pre-warm the incremental Token Spend file cache after UI settles so clicking `花费` is instant (0ms).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                TokenSpendStore.shared.warmInBackground()
+            }
         }
 
         if promoPopoverAgent != nil {
@@ -98,6 +125,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             onQuit: { [weak self] in
                 self?.popover.performClose(nil)
                 self?.quitApp()
+            },
+            onOpenTokenSpend: { [weak self] in
+                self?.popover.performClose(nil)
+                self?.openTokenSpendWindow()
             },
             initialAgent: promoPopoverAgent
         )
@@ -202,12 +233,71 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         return img
     }
 
-    private func updateWindowActivation() {
-        if WebUsageFetcher.shared.hasOpenLoginWindows || settingsWindow?.isVisible == true {
+    private func updateWindowActivation(closing: NSWindow? = nil) {
+        let hasSettings = (settingsWindow?.isVisible == true && settingsWindow !== closing)
+        let hasTokenSpend = (tokenSpendWindow?.isVisible == true && tokenSpendWindow !== closing)
+        if WebUsageFetcher.shared.hasOpenLoginWindows || hasSettings || hasTokenSpend {
             NSApp.setActivationPolicy(.regular)
-        } else if AgentGaugeStore.shared.accessibilityTrusted {
+        } else {
             NSApp.setActivationPolicy(.accessory)
         }
+    }
+
+    @objc private func openTokenSpendWindow() {
+        NSApp.setActivationPolicy(.regular)
+        TokenSpendStore.shared.ensureLoaded()
+
+        if let window = tokenSpendWindow {
+            centerWindowOnActiveScreen(window)
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(nil)
+            window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let windowHeight: CGFloat = 660
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 652, height: windowHeight),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "本地 Token 花费与统计校验"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = .clear
+        window.initialFirstResponder = nil
+        window.collectionBehavior = [.moveToActiveSpace, .managed]
+        window.isReleasedWhenClosed = false
+
+        let rootView = TokenSpendDetailSheet(
+            spendStore: .shared,
+            fixedHeight: windowHeight,
+            isStandaloneWindow: true
+        ) { [weak window] in
+            window?.close()
+        }
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        window.contentView = hosting
+
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak window] _ in
+                self?.updateWindowActivation(closing: window)
+            }
+            .store(in: &cancellables)
+
+        self.tokenSpendWindow = window
+        centerWindowOnActiveScreen(window)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(nil)
+        window.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func openSettingsWindow() {
@@ -241,29 +331,33 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .managed]
         window.isReleasedWhenClosed = false
 
-        let rootView = SettingsWindowView { [weak window] newHeight in
-            guard let window else { return }
-            let currentHeight = window.frame.height
-            guard abs(currentHeight - newHeight) > 0.5 else { return }
-            var frame = window.frame
-            let delta = newHeight - currentHeight
-            frame.size.height = newHeight
-            frame.origin.y -= delta
-            frame.size.width = SettingsWindowMetrics.width
-            window.setFrame(frame, display: true, animate: false)
-        }
+        let rootView = SettingsWindowView(
+            onHeightChange: { [weak window] newHeight in
+                guard let window else { return }
+                let currentHeight = window.frame.height
+                guard abs(currentHeight - newHeight) > 0.5 else { return }
+                var frame = window.frame
+                let delta = newHeight - currentHeight
+                frame.size.height = newHeight
+                frame.origin.y -= delta
+                frame.size.width = SettingsWindowMetrics.width
+                window.setFrame(frame, display: true, animate: false)
+            },
+            onOpenTokenSpend: { [weak self] in
+                self?.openTokenSpendWindow()
+            }
+        )
         let hosting = NSHostingView(rootView: rootView)
         hosting.sizingOptions = []
         hosting.safeAreaRegions = []
         window.contentView = hosting
 
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: window,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.updateWindowActivation() }
-        }
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak window] _ in
+                self?.updateWindowActivation(closing: window)
+            }
+            .store(in: &cancellables)
 
         self.settingsWindow = window
         centerWindowOnActiveScreen(window)

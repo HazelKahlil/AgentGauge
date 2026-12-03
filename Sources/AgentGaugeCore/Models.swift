@@ -3,11 +3,20 @@ import Foundation
 
 public enum AgentCategory: String, CaseIterable, Sendable {
     case codingAgent = "Coding Agent & AI IDE"
-    case modelVendor = "自研大模型 · 官方套餐与 API"
+    case modelVendor = "自研大模型 · 官方套餐与消费端"
+    case apiGateway = "API 余额与聚合网关"
+
+    public var shortTabTitle: String {
+        switch self {
+        case .codingAgent: return "Coding"
+        case .modelVendor: return "大模型"
+        case .apiGateway: return "API 网关"
+        }
+    }
 }
 
 public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
-    // I · Official Coding Agents & AI IDEs with Subscription / Token Plans / Credits (18)
+    // I · Official Coding Agents & AI IDEs (37)
     case codex
     case antigravity
     case claude
@@ -26,105 +35,104 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
     case intellij
     case pycharm
     case webstorm
+    case geminicli
+    case grokcli
+    case jetbrainsai
+    case opencodego
+    case commandcode
+    case clinepass
+    case dimagent
+    case factory
+    case kilocode
+    case augment
+    case ibmbob
+    case gitkraken
+    case xkiro
+    case amp
+    case codebuff
+    case v0
+    case devpass
+    case helmcode
+    case opendesign
 
-    // II · First-Party Foundation Model Vendors & Official Token/Compute Plans (12)
+    // II · First-Party Foundation Model Vendors & Consumer AI (34)
     case gemini
     case grok
     case deepseek
     case kimi
     case chatglm
+    case zai
     case qwen
+    case alibabatokenplan
+    case qwencloud
     case doubao
     case minimax
+    case stepfun
+    case xiaomimimo
+    case ollamacloud
+    case openaiapi
+    case xaiapi
     case perplexity
     case lechat
     case manus
     case poe
+    case t3chat
+    case elevenlabs
+    case longcat
+    case zoommate
+    case notionai
+    case nousportal
+    case raycastai
+    case abacus
+    case venice
+    case sakana
+    case huggingface
+    case replicate
+    case tripo
+    case v2ex
+
+    // III · API Balances, Model Routers & Self-Hosted Gateways (19)
+    case sub2api
+    case newapi
+    case litellm
+    case bifrost
+    case llmproxy
+    case synthetic
+    case chutes
+    case hyper
+    case atlascloud
+    case aixy
+    case neuralwatt
+    case clawrouter
+    case zenmux
+    case deepinfra
+    case typesafe
+    case vercelaigateway
+    case trustedrouter
+    case siliconflow
+    case siliconflowcn
 
     public var id: String { rawValue }
 
+    public var catalogEntry: ProviderCatalogEntry {
+        ProviderCatalog.entry(for: self)
+    }
+
     public var category: AgentCategory {
-        switch self {
-        case .codex, .antigravity, .claude, .cursor, .grokbot, .windsurf, .workbuddy, .kimicode,
-             .trae, .kiro, .vscode, .qoder, .zed, .warp, .devin, .intellij, .pycharm, .webstorm:
-            return .codingAgent
-        case .gemini, .grok, .deepseek, .kimi, .chatglm, .qwen, .doubao, .minimax,
-             .perplexity, .lechat, .manus, .poe:
-            return .modelVendor
-        }
+        catalogEntry.category
     }
 
     public var displayName: String {
-        switch self {
-        case .codex: return "ChatGPT / Codex"
-        case .antigravity: return "Antigravity"
-        case .claude: return "Claude"
-        case .cursor: return Self.cursorResolvedName()
-        case .grokbot: return "Grok Bot"
-        case .windsurf: return "Windsurf"
-        case .workbuddy: return "WorkBuddy"
-        case .kimicode: return "Kimi Code"
-        case .trae: return "Trae"
-        case .kiro: return "Kiro"
-        case .vscode: return "VS Code (Copilot)"
-        case .qoder: return "Qoder"
-        case .zed: return "Zed"
-        case .warp: return "Warp"
-        case .devin: return "Devin"
-        case .intellij: return "IntelliJ IDEA"
-        case .pycharm: return "PyCharm"
-        case .webstorm: return "WebStorm"
-        case .gemini: return "Gemini"
-        case .grok: return "Grok"
-        case .deepseek: return "DeepSeek"
-        case .kimi: return "Kimi"
-        case .chatglm: return "智谱 GLM"
-        case .qwen: return "通义千问 Qwen"
-        case .doubao: return "豆包 Doubao"
-        case .minimax: return "MiniMax"
-        case .perplexity: return "Perplexity"
-        case .lechat: return "Le Chat (Mistral)"
-        case .manus: return "Manus"
-        case .poe: return "Poe"
-        }
+        if self == .cursor { return Self.cursorResolvedName() }
+        return catalogEntry.displayName
     }
 
     public var shortName: String {
-        switch self {
-        case .codex: return "Codex"
-        case .antigravity: return "Antigravity"
-        case .claude: return "Claude"
-        case .cursor: return Self.cursorResolvedName()
-        case .grokbot: return "Grok Bot"
-        case .windsurf: return "Windsurf"
-        case .workbuddy: return "WorkBuddy"
-        case .kimicode: return "Kimi Code"
-        case .trae: return "Trae"
-        case .kiro: return "Kiro"
-        case .vscode: return "Copilot"
-        case .qoder: return "Qoder"
-        case .zed: return "Zed"
-        case .warp: return "Warp"
-        case .devin: return "Devin"
-        case .intellij: return "IDEA"
-        case .pycharm: return "PyCharm"
-        case .webstorm: return "WebStorm"
-        case .gemini: return "Gemini"
-        case .grok: return "Grok"
-        case .deepseek: return "DeepSeek"
-        case .kimi: return "Kimi"
-        case .chatglm: return "智谱 GLM"
-        case .qwen: return "千问 Qwen"
-        case .doubao: return "豆包"
-        case .minimax: return "MiniMax"
-        case .perplexity: return "Perplexity"
-        case .lechat: return "Le Chat"
-        case .manus: return "Manus"
-        case .poe: return "Poe"
-        }
+        if self == .cursor { return Self.cursorResolvedName() }
+        return catalogEntry.shortName
     }
 
-    /// Title shown in the 30-app catalog picker so both Grok Build and legacy Cursor users recognize the unified slot.
+    /// Title shown in the catalog picker so both Grok Build and legacy Cursor users recognize the unified slot.
     public var catalogDisplayName: String {
         switch self {
         case .cursor: return "Grok Build (Cursor)"
@@ -147,38 +155,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
 
     /// Primary + alternate macOS Bundle Identifiers supported for this vendor's official app.
     public var bundleIdentifiers: [String] {
-        switch self {
-        case .codex: return ["com.openai.codex", "com.openai.chat"]
-        case .antigravity: return ["com.google.antigravity"]
-        case .claude: return ["com.anthropic.claudefordesktop"]
-        case .cursor: return ["com.todesktop.230313mzl4w4u92", "com.xai.grokbuild", "ai.x.grokbuild"]
-        case .grokbot: return ["com.anysphere.sand", "ai.x.grokbot"]
-        case .windsurf: return ["com.exafunction.windsurf"]
-        case .workbuddy: return ["com.tencent.workbuddy.mac", "com.tencent.codebuddy"]
-        case .kimicode: return ["com.kimi.code.desktop", "com.moonshot.kimi-code", "com.moonshot.kimicode", "com.moonshot.KimiCode", "ai.moonshot.kimi-code", "cn.moonshot.kimi-code", "com.kimi.code"]
-        case .trae: return ["com.trae.app", "com.bytedance.trae", "com.trae.cn"]
-        case .kiro: return ["dev.kiro.desktop"]
-        case .vscode: return ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"]
-        case .qoder: return ["com.qoder.ide", "com.alibaba.qoder"]
-        case .zed: return ["dev.zed.Zed", "dev.zed.Zed-Preview"]
-        case .warp: return ["dev.warp.Warp-Stable", "dev.warp.Warp"]
-        case .devin: return ["ai.cognition.devin", "com.cognition.devin"]
-        case .intellij: return ["com.jetbrains.intellij", "com.jetbrains.intellij.ce"]
-        case .pycharm: return ["com.jetbrains.pycharm", "com.jetbrains.pycharm.ce"]
-        case .webstorm: return ["com.jetbrains.WebStorm"]
-        case .gemini: return ["com.google.GeminiMacOS"]
-        case .grok: return ["com.grokapp.desktop", "ai.x.grok"]
-        case .deepseek: return ["com.deepseek.dsh", "com.deepseek.chat"]
-        case .kimi: return ["com.moonshot.kimi", "cn.moonshot.kimi"]
-        case .chatglm: return ["com.zhipu.chatglm", "cn.zhipuai.chatglm"]
-        case .qwen: return ["com.alibaba.qwen", "com.aliyun.tongyi", "com.alibaba.tongyi"]
-        case .doubao: return ["com.bytedance.doubao.desktop", "com.bot.doubao", "com.bot.neotix.doubao"]
-        case .minimax: return ["com.minimaxi.hailuo", "io.minimax.desktop"]
-        case .perplexity: return ["ai.perplexity.mac"]
-        case .lechat: return ["ai.mistral.lechat", "ai.mistral.chat"]
-        case .manus: return ["ai.manus.agents", "im.manus.desktop"]
-        case .poe: return ["com.quora.poe.electron", "com.quora.poe"]
-        }
+        catalogEntry.bundleIdentifiers
     }
 
     public var bundleIdentifier: String {
@@ -250,39 +227,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 
     public var defaultAccentHex: String {
-        switch self {
-        // Calibrated macOS Tahoe Mineral & Titanium Tones (desaturated ~35% chroma for calm optical harmony)
-        case .codex: return "#3E8C79"         // Alpine Sage
-        case .antigravity: return "#5479B2"   // Sapphire Slate
-        case .claude: return "#AD6E54"        // Anthropic Clay
-        case .cursor: return "#7165AD"        // Prism Iris
-        case .grokbot: return "#B37452"       // Terracotta Sandstone
-        case .windsurf: return "#428E85"      // Surf Mineral Teal
-        case .workbuddy: return "#498596"     // Fjord Teal
-        case .kimicode: return "#4B749F"      // Deep Kimi Cobalt
-        case .trae: return "#4C9468"          // Moss Jade
-        case .kiro: return "#7C62AD"          // Muted Violet
-        case .vscode: return "#4878A8"        // Steel Azure
-        case .qoder: return "#6368A8"         // Slate Indigo
-        case .zed: return "#4A6FA5"           // Deep Fjord Blue
-        case .warp: return "#4A86A8"          // Mist Sky
-        case .devin: return "#458C86"         // Celadon Teal
-        case .intellij: return "#AD5F6E"      // Mineral Crimson
-        case .pycharm: return "#4A9476"       // Botanical Green
-        case .webstorm: return "#468996"      // Glacier Aqua
-        case .gemini: return "#597AB2"        // Starlight Slate
-        case .grok: return "#788494"          // Titanium Silver
-        case .deepseek: return "#536DA8"      // Mineral Cobalt
-        case .kimi: return "#6B7685"          // Graphite Slate
-        case .chatglm: return "#4F6FB0"       // Zhipu Indigo
-        case .qwen: return "#6A64A8"          // Star Iris
-        case .doubao: return "#547EB0"        // Mist Blue
-        case .minimax: return "#A8667A"       // Coral Rose
-        case .perplexity: return "#3E7C87"    // Slate Teal
-        case .lechat: return "#B57A4E"        // Mistral Amber
-        case .manus: return "#6B7685"         // Slate
-        case .poe: return "#7B66AD"           // Twilight Iris
-        }
+        catalogEntry.accentHex
     }
 
     public var defaultAccentColor: NSColor {
@@ -323,137 +268,60 @@ public struct MineralColorPreset: Identifiable, Sendable, Equatable {
 extension AgentID {
 
     public var themeColorName: String {
-        switch self {
-        case .codex: return "OpenAI 翡翠绿"
-        case .antigravity: return "Gemini 宝石蓝"
-        case .claude: return "Claude 陶土橙"
-        case .cursor: return "\(Self.cursorResolvedName()) 棱镜紫"
-        case .grokbot: return "Grok Bot 曜橙"
-        case .windsurf: return "Windsurf 浪潮青"
-        case .workbuddy: return "腾讯云青蓝"
-        case .kimicode: return "Kimi Code 曜蓝"
-        case .trae: return "Trae 极光绿"
-        case .kiro: return "Kiro 幻紫"
-        case .vscode: return "Copilot 钢蓝"
-        case .qoder: return "Qoder 靛蓝"
-        case .zed: return "Zed 深海蓝"
-        case .warp: return "Warp 霓虹蓝"
-        case .devin: return "Devin 碧青"
-        case .intellij: return "JetBrains 绯红"
-        case .pycharm: return "PyCharm 翠绿"
-        case .webstorm: return "WebStorm 湖青"
-        case .gemini: return "Gemini 星辉蓝"
-        case .grok: return "Grok 钛银"
-        case .deepseek: return "DeepSeek 深蓝"
-        case .kimi: return "Kimi 曜石灰"
-        case .chatglm: return "智谱 靛蓝"
-        case .qwen: return "通义 星紫"
-        case .doubao: return "豆包 晴蓝"
-        case .minimax: return "MiniMax 珊瑚粉"
-        case .perplexity: return "Perplexity 墨青"
-        case .lechat: return "Mistral 橙金"
-        case .manus: return "Manus 石墨灰"
-        case .poe: return "Poe 暮紫"
-        }
+        if self == .cursor { return "\(Self.cursorResolvedName()) 棱镜紫" }
+        return catalogEntry.themeColorName
     }
 
     public var webLoginURL: URL? {
-        switch self {
-        case .codex: return nil
-        case .antigravity: return nil
-        case .claude: return URL(string: "https://claude.ai/settings/usage")
-        case .cursor: return URL(string: "https://cursor.com/dashboard/spending")
-        case .grokbot: return nil
-        case .windsurf: return URL(string: "https://windsurf.com/subscription/usage")
-        case .workbuddy: return URL(string: "https://www.codebuddy.cn/profile/plan")
-        case .kimicode: return URL(string: "https://www.kimi.com/code/console")
-        case .trae: return URL(string: "https://www.trae.ai/account-setting")
-        case .kiro: return URL(string: "https://app.kiro.dev")
-        case .vscode: return nil
-        case .qoder: return URL(string: "https://qoder.com/account")
-        case .zed: return URL(string: "https://zed.dev/account")
-        case .warp: return URL(string: "https://app.warp.dev/billing")
-        case .devin: return URL(string: "https://app.devin.ai/settings/billing")
-        case .intellij, .pycharm, .webstorm: return URL(string: "https://account.jetbrains.com")
-        case .gemini: return URL(string: "https://gemini.google.com/usage")
-        case .grok: return URL(string: "https://grok.com/?_s=usage")
-        case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
-        case .kimi: return URL(string: "https://platform.moonshot.cn/console/account")
-        case .chatglm: return URL(string: "https://open.bigmodel.cn/usercenter/proj-mgmt/rate-limits")
-        case .qwen: return URL(string: "https://bailian.console.aliyun.com/#/efm/coding_plan")
-        case .doubao: return URL(string: "https://console.volcengine.com/ark")
-        case .minimax: return URL(string: "https://platform.minimaxi.com/user-center/payment/balance")
-        case .perplexity: return URL(string: "https://www.perplexity.ai/settings/account")
-        case .lechat: return URL(string: "https://chat.mistral.ai")
-        case .manus: return URL(string: "https://manus.im")
-        case .poe: return URL(string: "https://poe.com/settings")
-        }
+        catalogEntry.webLoginURLString.flatMap(URL.init(string:))
     }
 
     /// True only when this provider genuinely consumes WebKit cookies created by `openWebLogin(for:)`.
     public var usesWebKitSessionForQuota: Bool {
-        webLoginURL != nil
+        catalogEntry.usesWebKitSessionForQuota
     }
 
-    /// Non-WebKit local connection hint for CLI/desktop-only providers (Codex, Antigravity, Grok Bot, VS Code Copilot).
+    /// True when this provider reads cookies directly from the user's signed-in default browser
+    /// via HTTP API (so "登录同步" opens the official page in the default browser and polls direct API).
+    public var supportsDirectBrowserCookieSync: Bool {
+        catalogEntry.supportsDirectBrowserCookieSync
+    }
+
+    /// True when either WebKit session sync or direct browser-cookie HTTP sync is supported.
+    public var supportsBrowserLoginSync: Bool {
+        (usesWebKitSessionForQuota || supportsDirectBrowserCookieSync) && webLoginURL != nil
+    }
+
+    public var authKind: ProviderAuthKind {
+        catalogEntry.authKind
+    }
+
+    public var siteOptions: [ProviderSiteOption] {
+        catalogEntry.siteOptions
+    }
+
+    public var searchKeywords: [String] {
+        catalogEntry.searchKeywords
+    }
+
+    /// Non-WebKit local connection hint for CLI/desktop/API-key providers.
     public var localAuthGuidance: String? {
-        switch self {
-        case .codex:       return "请在终端运行 `codex login` 完成登录，随后点击刷新"
-        case .antigravity: return "请在终端运行 `agy` 或打开 Antigravity 完成登录"
-        case .grokbot:     return "请打开 Grok Bot 桌面端登录 xAI 账号，随后点击刷新"
-        case .vscode:      return "请在终端运行 `gh auth login` 完成 GitHub 登录"
-        default:           return nil
-        }
+        catalogEntry.localAuthGuidance
     }
 
     public var cookieDomainSuffixes: [String] {
-        switch self {
-        case .codex, .antigravity, .grokbot, .vscode: return []
-        case .claude: return ["claude.ai"]
-        case .cursor: return ["cursor.com"]
-        case .windsurf: return ["windsurf.com", "codeium.com"]
-        case .workbuddy: return ["codebuddy.cn"]
-        case .kimicode: return ["kimi.com", "kimi.ai"]
-        case .trae: return ["trae.ai"]
-        case .kiro: return ["kiro.dev"]
-        case .qoder: return ["qoder.com"]
-        case .zed: return ["zed.dev"]
-        case .warp: return ["warp.dev"]
-        case .devin: return ["devin.ai"]
-        case .intellij, .pycharm, .webstorm: return ["jetbrains.com"]
-        case .gemini: return ["google.com"]
-        case .grok: return ["grok.com", "x.ai"]
-        case .deepseek: return ["deepseek.com"]
-        case .kimi: return ["moonshot.cn", "moonshot.ai"]
-        case .chatglm: return ["bigmodel.cn"]
-        case .qwen: return ["aliyun.com"]
-        case .doubao: return ["volcengine.com"]
-        case .minimax: return ["minimaxi.com"]
-        case .perplexity: return ["perplexity.ai"]
-        case .lechat: return ["mistral.ai"]
-        case .manus: return ["manus.im"]
-        case .poe: return ["poe.com"]
-        }
+        catalogEntry.cookieDomainSuffixes
     }
 
     /// Exact HTTPS request hosts whose host-only and parent-domain cookies may be imported for this product.
     /// Prevents sibling subdomains (e.g. `mail.google.com`, `docs.google.com`) from ever being read or deleted.
     public var allowedCookieRequestHosts: [String] {
         guard let host = webLoginURL?.host?.lowercased() else { return [] }
-        switch self {
-        case .gemini:
-            return [host, "accounts.google.com"]
-        case .kimicode:
-            return [host, "kimi.com", "auth.kimi.com"]
-        case .cursor:
-            return [host, "www.cursor.com"]
-        case .grok:
-            return [host, "accounts.x.ai"]
-        case .windsurf:
-            return [host, "codeium.com"]
-        default:
-            return [host]
+        var hosts = [host]
+        for extra in catalogEntry.extraCookieRequestHosts where !hosts.contains(extra.lowercased()) {
+            hosts.append(extra.lowercased())
         }
+        return hosts
     }
 }
 
@@ -536,19 +404,40 @@ public struct QuotaWindow: Sendable, Equatable {
     public let resetsAt: Date?
     public let resetText: String?
     public let isPrimary: Bool
+    /// Length of the rolling/fixed quota window in seconds when known (used for burn-rate forecasting).
+    public let windowSeconds: Int?
+    /// True only when `windowSeconds` is a known window length reported or structurally defined by the provider.
+    public let reportsLength: Bool
+    /// True when the upstream explicitly flags this window as exhausted / rate-limited.
+    public let isExhausted: Bool
 
     public init(
         label: String,
         remainingPercent: Double,
         resetsAt: Date? = nil,
         resetText: String? = nil,
-        isPrimary: Bool = false
+        isPrimary: Bool = false,
+        windowSeconds: Int? = nil,
+        reportsLength: Bool = false,
+        isExhausted: Bool = false
     ) {
         self.label = label
         self.remainingPercent = max(0, min(100, remainingPercent))
         self.resetsAt = QuotaSnapshot.sanitizedResetDate(resetsAt)
         self.resetText = resetText
         self.isPrimary = isPrimary
+        self.windowSeconds = windowSeconds.flatMap { $0 > 0 ? $0 : nil }
+        self.reportsLength = reportsLength && (windowSeconds ?? 0) > 0
+        self.isExhausted = isExhausted
+    }
+
+    /// Fraction of the window elapsed in `0...1`, or `nil` when reset time or window length is unavailable.
+    public func elapsedFraction(at now: Date = Date()) -> Double? {
+        guard reportsLength, let resetsAt, let length = windowSeconds, length > 0 else { return nil }
+        let remaining = resetsAt.timeIntervalSince(now)
+        let total = Double(length)
+        guard remaining > 0, remaining <= total * 1.05 else { return nil }
+        return max(0, min(1, (total - remaining) / total))
     }
 
     public func formattedCountdown(now: Date = Date()) -> String {
@@ -958,21 +847,6 @@ public struct QuotaSnapshot: Sendable, Equatable {
 public protocol UsageProvider: Sendable {
     var agentID: AgentID { get }
     func fetchSnapshot() async -> QuotaSnapshot
-}
-
-public enum AnimationIntensity: String, CaseIterable, Codable, Sendable, Identifiable {
-    case interactive = "interactive"
-    case always = "always"
-    case reduced = "reduced"
-
-    public var id: String { rawValue }
-    public var title: String {
-        switch self {
-        case .interactive: return "跟随交互 / 工作中动画"
-        case .always: return "始终保持微动画"
-        case .reduced: return "静止（无动画）"
-        }
-    }
 }
 
 public enum TooltipDetailMode: String, CaseIterable, Codable, Sendable, Identifiable {

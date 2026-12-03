@@ -41,7 +41,6 @@ public final class OverlayManager {
     private var motionStates: [AgentID: IconMotionState] = [:]
     private var enabledAgents: Set<AgentID> = Set(AgentID.defaultCoreSet)
     private var isMasterEnabled: Bool = true
-    private var animationIntensity: AnimationIntensity = .always
     private var showDockBadge: Bool = true
     private var showPercentageSign: Bool = true
     private var tooltipDetailMode: TooltipDetailMode = .multiModel
@@ -196,7 +195,6 @@ public final class OverlayManager {
     public func updateSettings(
         isMasterEnabled: Bool,
         enabledAgents: Set<AgentID>,
-        animationIntensity: AnimationIntensity,
         showDockBadge: Bool = true,
         showPercentageSign: Bool,
         tooltipDetailMode: TooltipDetailMode,
@@ -209,7 +207,6 @@ public final class OverlayManager {
         let agentsChanged = (self.enabledAgents != enabledAgents)
         self.isMasterEnabled = isMasterEnabled
         self.enabledAgents = enabledAgents
-        self.animationIntensity = animationIntensity
         self.showDockBadge = showDockBadge
         self.showPercentageSign = showPercentageSign
         self.tooltipDetailMode = tooltipDetailMode
@@ -316,7 +313,7 @@ public final class OverlayManager {
         }
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let allowAnimation = !reduceMotion && animationIntensity != .reduced
+        let allowAnimation = !reduceMotion
 
         // Monotonic once-per-frame cursor velocity for calm gravity-level liquid slosh (immune to async AX timestamps!)
         var frameVX: CGFloat = 0
@@ -727,7 +724,7 @@ public final class OverlayManager {
             return
         }
 
-        let allowAnimation = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && animationIntensity != .reduced
+        let allowAnimation = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let params = IconRenderParams(
             waveTime: waveTime,
             bubbleTime: bubbleTime,

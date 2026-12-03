@@ -8,6 +8,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.0.0] - 2026-12-04
+
+### Added / 新增
+
+- **Local Token Spend Engine & Deep-Dive Audit Window (14 AI Client Families)**: Added a 100% local, zero-cloud Token Spend analyzer scanning session logs across 14 coding-agent client families (`Claude Code`, `Codex`, `Antigravity`, `Antigravity CLI`, `Gemini CLI`, `OpenCode`, `Kimi Code`, `Hermes`, `Pi Agent`, `Cline / Roo`, `Qwen Code`, `Factory Droid`, `Amp`, `OpenClaw`) with built-in & live LiteLLM tiered pricing, cache-read/write accounting, USD / CNY switching, and transparent per-source accuracy auditing.
+  - **Menu Bar `额度 | 花费` Switcher**: Top-centered segmented toggle in the Menu Bar popover with `今日 · 7天 · 30天 · All` time spans, client breakdown, and spend trend bars.
+  - **Native Centered Detail & Audit Window**: Standalone frosted-glass macOS window (`652 × 660pt`, accessible from both the Menu Bar popover and Settings) featuring daily/hourly charts, 90-day activity heatmap, per-model & per-client cost rankings, and per-source dedup & coverage audit details.  
+  **新增本地 Token 花费统计引擎与透明审计详情窗（覆盖 14 类客户端）**：100% 本地解析 `Claude Code`、`Codex`、`Antigravity`、`Antigravity CLI`、`Gemini CLI`、`OpenCode`、`Kimi Code`、`Hermes`、`Pi Agent`、`Cline / Roo`、`Qwen Code`、`Factory Droid`、`Amp` 与 `OpenClaw` 本地会话日志，内置阶梯单价、缓存读写计费、实时价格目录同步与 USD/CNY 切换。菜单栏顶部新增居中 `额度 | 花费` 切换（支持 `今日 · 7天 · 30天 · All` 四档时间范围），并可一键弹出原生居中毛玻璃「Token 花费明细与口径审计」独立窗口，查看每日/每小时柱状图、90 天热力图、分模型/分客户端排行与逐源去重审计。
+- **Expanded Quota Monitoring to 90 AI Services & Self-Hosted Gateways**: Scaled the provider ecosystem across 37 Coding Agents & AI IDEs, 34 Foundation Model subscriptions, and 19 API balance & self-hosted gateway providers (`sub2api`, `New API`, `LiteLLM`, `Bifrost`, `LLM Proxy`, `OpenAI Platform`, `xAI API`, `Vercel AI Gateway`, `SiliconFlow`, `DeepInfra`, `Venice AI`, `Kiro` ACP, `Z.ai`, `Volcengine`, `StepFun`, `Xiaomi MiMo`, etc.) with a `0600` local credential vault, gateway URL safety validator, and one-click redacted connection diagnostics.  
+  **监控生态全面扩展至 90 款 AI 服务与自建网关**：涵盖 37 款 Coding Agent / AI IDE、34 款大模型订阅与 19 款 API 余额 / 自建网关（`sub2api`、`New API`、`LiteLLM`、`Bifrost`、`LLM Proxy`、`OpenAI Platform`、`xAI API`、`Vercel AI Gateway`、`SiliconFlow`、`DeepInfra`、`Kiro`、`Z.ai`、火山方舟、阶跃星辰、小米 MiMo 等），配备 `0600` 权限本地凭据保险箱、网关地址校验与一键脱敏连接诊断。
+- **44 Official Service Status Feeds, Burn-Rate Forecast, Opt-In Local Alerts & `--json` CLI**: Added live incident aggregation across 44 official feeds (12 status platforms, deduplicated 5-min TTL cache), burn-rate time-to-exhaustion projections across Menu Bar, hover cards & detail views, optional local macOS alert notifications (OFF by default: low quota, window reset recovery, consecutive failures, official outages), and scriptable zero-network `AgentGauge --json` / `AgentGaugeProbe --json` CLI output for tmux, SketchyBar, and shell prompts.  
+  **44 个官方服务状态页聚合、耗尽速率预测、按需预警通知与 `--json` CLI**：实时汇聚 12 类状态平台共 44 个官方状态源（按 Feed 去重与 5 分钟 TTL 缓存）；为具真实周期的限额窗口自动推算预计耗尽时间；新增默认关闭的本地去重通知（低额度、重置恢复、连续失败、官方故障）；提供 `AgentGauge --json` / `AgentGaugeProbe --json` 零网络秒级 JSON 输出，便于接入 tmux / SketchyBar 与终端状态栏。
+
+### Changed / 优化
+
+- **Incremental Binary File Cache (`TokenSpendFileCache`) & Instant Tab Switching**: Persists parsed file summaries keyed by `(dev, ino, size, mtime)` with 15-minute bucket rollups and quiet background startup warmup — bringing warm rescans down to ~325 ms and Menu Bar `花费` tab clicks to `0 ms` across 15+ GB of local logs.  
+  **增量二进制文件缓存与零等待秒开**：按文件 `(dev, ino, size, mtime)` 指纹持久化已解析摘要并采用 15 分钟分桶聚合，配合启动静默后台预热，面对十余 GB 本地日志可实现约 325 ms 温刷与菜单栏「花费」标签 `0 ms` 秒开。
+- **Permanently Animated Dock Liquid Waves & Tighter Settings Panel**: Removed the redundant「水波动态（灵动 / 静止）」toggle from Settings so Dock water waves stay permanently animated (while still respecting macOS Accessibility Reduce Motion), tightening the Settings window height from `590pt` to `556pt`.  
+  **精简设置面板并默认固定灵动水波**：移除冗余的「水波动态（灵动 / 静止）」选项，默认始终保持灵动液态水波（同时继续尊重 macOS 系统「减弱动态效果」辅助功能设置），设置窗口基准高度同步收紧 `34pt` 至 `556pt`。
+
+### Fixed / 修复
+
+- **Token Spend Accuracy & Concurrency Hardening (14 Audit Fixes)**: Hardened all Token Spend readers and aggregators with per-thread `FileManager()` enumeration (eliminating concurrent enumerator races), streaming `message.id`/`requestId` deduplication for Claude Code, `forked_from_id` + running-total hash deduplication and `.zst` decompression for Codex, strict local-calendar timezone bucketing, and malformed-line resilience.  
+  **Token 花费统计口径与并发安全深度加固（14 项审查修复）**：在并发目录遍历中改用线程独立 `FileManager()` 消除竞态；完善 Claude Code 流式回复按 `message.id`/`requestId` 去重、Codex 分叉会话与累计总量哈希去重及 `.zst` 归档解压；统一本地日历时区分桶并加固异常日志行容错。
+
+---
+
 ## [1.4.3] - 2026-12-03
 
 ### Fixed / 修复

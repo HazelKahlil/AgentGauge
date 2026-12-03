@@ -1271,12 +1271,12 @@
     const grid = $("#appGrid");
     if (!grid.children.length) {
       grid.innerHTML = APPS.map((a) => `<li data-cat="${a[2]}"><img src="${ICON(a[0])}" alt="" loading="lazy" width="58" height="58" /><span data-app-name="${a[0]}"></span><i style="background:${a[3]}"></i></li>`).join("") +
-        `<li class="app-more" data-cat="more"><span class="more-badge">30+</span><span data-more-label></span><i style="background:#587BA3"></i></li>`;
+        `<li class="app-more" data-cat="more"><span class="more-badge">90</span><span data-more-label></span><i style="background:#587BA3"></i></li>`;
     }
     $$("[data-app-name]", grid).forEach((s) => { const a = APPS.find((x) => x[0] === s.dataset.appName); s.textContent = appName(a[1]); });
     const moreLbl = $("[data-more-label]", grid);
     if (moreLbl) moreLbl.textContent = t("apps.more");
-    const counts = { all: "30+", c: 0, a: 0 };
+    const counts = { all: "90", c: 0, a: 0 };
     APPS.forEach((a) => counts[a[2]]++);
     const fs = [["all", "apps.all"], ["c", "apps.coding"], ["a", "apps.ai"]];
     $("#appFilters").innerHTML = fs.map(([k, key]) => `<button type="button" class="filter${k === appFilter ? " on" : ""}" data-f="${k}">${t(key)}<sup>${counts[k]}</sup></button>`).join("");
@@ -1293,7 +1293,42 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v1.4.3", id: "v1-4-3", date: "2026-12-03", latest: true,
+      ver: "v2.0.0", id: "v2-0-0", date: "2026-12-04", latest: true,
+      title: [
+        "Local Token Spend engine (14 clients), 90 AI services & gateways, 44 status feeds, burn-rate & --json CLI",
+        "本地 Token 花费统计引擎（14 类客户端）、90 款 AI 服务与网关、44 官方状态源、耗尽预测与 --json CLI",
+      ],
+      summary: [
+        "Major v2.0 milestone: introduces a 100% local Token Spend engine with Menu Bar 花费 tab, 今日/7天/30天/All spans, standalone frosted Detail & Audit window, and incremental binary cache; expands quota monitoring to 90 AI services & self-hosted gateways with 44 status feeds, burn-rate forecasting, opt-in alerts, and --json CLI; and streamlines Settings with permanently animated waves.",
+        "v2.0 里程碑大版本：上线 100% 本地 Token 花费统计引擎（菜单栏「额度 | 花费」切换、今日/7天/30天/All、独立毛玻璃明细与审计窗及增量二进制缓存秒开）；全面扩展至 90 款 AI 服务与自建网关、44 个官方状态源、耗尽速率预测、按需通知与 --json CLI；同步精简设置面板并默认固定灵动水波。",
+      ],
+      groups: [
+        ["added", [
+          [
+            "<b>Local Token Spend Engine &amp; Frosted Detail/Audit Window (14 Client Families)</b>: Scans local logs for <code>Claude Code</code>, <code>Codex</code>, <code>Antigravity</code>, <code>Antigravity CLI</code>, <code>Gemini CLI</code>, <code>OpenCode</code>, <code>Kimi Code</code>, <code>Hermes</code>, <code>Pi Agent</code>, <code>Cline / Roo</code>, <code>Qwen Code</code>, <code>Factory Droid</code>, <code>Amp</code>, and <code>OpenClaw</code> with tiered &amp; cache pricing, USD/CNY display, Menu Bar <code>Quota | Spend</code> switcher (<code>Today · 7d · 30d · All</code>), 90-day heatmap, and per-source accuracy audit.",
+            "<b>本地 Token 花费统计引擎与透明审计详情窗（14 类客户端）</b>：零云端本地扫描 <code>Claude Code</code>、<code>Codex</code>、<code>Antigravity</code>、<code>Antigravity CLI</code>、<code>Gemini CLI</code>、<code>OpenCode</code>、<code>Kimi Code</code>、<code>Hermes</code>、<code>Pi Agent</code>、<code>Cline / Roo</code>、<code>Qwen Code</code>、<code>Factory Droid</code>、<code>Amp</code> 与 <code>OpenClaw</code>，内置阶梯/缓存计费、USD/CNY 切换、菜单栏 <code>额度 | 花费</code>（<code>今日 · 7天 · 30天 · All</code>）、90 天热力图与逐源口径审计。",
+          ],
+          [
+            "<b>90 AI Services &amp; Self-Hosted Gateways + 44 Official Status Feeds</b>: Expands coverage to 37 coding agents &amp; IDEs, 34 foundation models, and 19 API balance &amp; gateway providers (<code>sub2api</code>, <code>New API</code>, <code>LiteLLM</code>, <code>Bifrost</code>, <code>LLM Proxy</code>, <code>OpenAI Platform</code>, <code>xAI API</code>, <code>Vercel AI Gateway</code>, <code>SiliconFlow</code>, etc.), paired with 44 official status feeds, burn-rate ETA forecasting, opt-in local alerts, <code>0600</code> credential vault, redacted diagnostics, and <code>--json</code> CLI output.",
+            "<b>90 款 AI 服务与自建网关 + 44 官方状态源 + 耗尽预测与 <code>--json</code> CLI</b>：覆盖 37 款编程智能体/IDE、34 款大模型订阅与 19 款 API 余额/自建网关（<code>sub2api</code>、<code>New API</code>、<code>LiteLLM</code>、<code>Bifrost</code>、<code>LLM Proxy</code> 等），内置 44 个官方服务状态页聚合、耗尽速率预测、默认关闭的本地预警通知、<code>0600</code> 凭据保险箱、一键脱敏诊断与 <code>--json</code> CLI。",
+          ],
+        ]],
+        ["improved", [
+          [
+            "<b>Incremental Binary File Cache (<code>TokenSpendFileCache</code>) &amp; Streamlined Settings</b>: Caches unchanged session logs by <code>(dev, ino, size, mtime)</code> with startup warmup for ~325 ms warm rescans and <code>0 ms</code> tab clicks across 15+ GB of logs; removes the redundant static wave toggle so Dock waves stay permanently animated (while respecting macOS Reduce Motion) with a tighter <code>556pt</code> Settings window.",
+            "<b>增量二进制缓存秒开与设置面板精简</b>：按 <code>(dev, ino, size, mtime)</code> 持久化解析摘要并启动静默预热，十余 GB 日志温刷约 325 ms、菜单栏点击 <code>0 ms</code> 秒开；移除冗余的「水波动态」静止选项，默认固定灵动水波（继续尊重系统减弱动态效果）并收紧设置窗高度至 <code>556pt</code>。",
+          ],
+        ]],
+        ["fixed", [
+          [
+            "<b>14 Token Spend Accuracy &amp; Concurrency Audit Fixes</b>: Uses per-thread <code>FileManager()</code> in concurrent enumerators, hardens Claude streaming &amp; Codex fork/running-total deduplication + <code>.zst</code> decompression, and aligns calendar timezone bucketing.",
+            "<b>Token 花费统计 14 项准确性与并发安全修复</b>：并发目录枚举改用线程独立 <code>FileManager()</code> 消除竞态，加固 Claude 流式与 Codex 分叉/累计去重及 <code>.zst</code> 解压，校准本地日历时区分桶与异常日志容错。",
+          ],
+        ]],
+      ],
+    },
+    {
+      ver: "v1.4.3", id: "v1-4-3", date: "2026-12-03",
       title: ["Kimi Code Desktop Bundle ID fix for live Dock water levels", "修复 Kimi Code 桌面端 Bundle ID 缺失导致 Dock 无水位"],
       summary: ["Adds the official Kimi Code macOS desktop Bundle ID (com.kimi.code.desktop) as the primary identifier for AgentID.kimicode so /Applications/Kimi Code.app renders live Dock water levels immediately.", "将真实桌面端 Bundle ID（com.kimi.code.desktop）补全为 Kimi Code 首位主 ID，修复 /Applications/Kimi Code.app 在 Dock 上无法识别与渲染实时水位的问题。"],
       groups: [

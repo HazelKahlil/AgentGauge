@@ -307,6 +307,9 @@ public struct WindsurfProvider: LocalQuotaSource {
                     return snap
                 }
             }
+        } else if let browserSnap = await WindsurfBrowserStorageClient.fetchIfAvailable(isWorking: isRunning) {
+            EcosystemSnapshotCache.shared.setSnapshot(browserSnap, for: .windsurf)
+            return browserSnap
         } else if let cached = EcosystemSnapshotCache.shared.snapshot(for: .windsurf, maxAge: 900.0) {
             return CopilotProvider.withWorking(cached, isWorking: false)
         }
@@ -443,6 +446,9 @@ public struct DeepSeekProvider: LocalQuotaSource {
     }
 
     private static func resolveDeepSeekAPIKey() -> String? {
+        if let saved = ProviderCredentialStore.shared.apiKey(for: .deepseek) {
+            return saved
+        }
         if let envKey = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envKey.isEmpty {
             return envKey
@@ -473,9 +479,9 @@ public struct DeepSeekProvider: LocalQuotaSource {
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, http.statusCode == 200,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard case .success(let resp) = await ProviderHTTPClient.send(req, requestSecrets: [apiKey]),
+              resp.statusCode == 200,
+              let root = resp.jsonObject,
               let infos = root["balance_infos"] as? [[String: Any]],
               let first = infos.first else {
             return nil
@@ -529,8 +535,17 @@ public struct KimiProvider: LocalQuotaSource {
 
     func fetchLocalQuota() async -> QuotaSnapshot? {
         let isRunning = await CopilotProvider.isAppRunning(.kimi)
-        if let apiKey = Self.resolveMoonshotAPIKey(),
-           let snap = await Self.fetchMoonshotBalance(apiKey: apiKey, isWorking: isRunning) {
+        let site = ProviderCredentialStore.shared.selectedSite(for: .kimi)
+        let siteID = site?.id ?? "china"
+        let baseURL = site?.baseURL ?? "https://api.moonshot.cn"
+        let isIntl = (siteID == "intl")
+        let keyFromVault = ProviderCredentialStore.shared.apiKey(for: .kimi, siteID: siteID)
+        let resolvedKey: String? = {
+            if let k = keyFromVault, !k.hasPrefix("sk-kimi-") { return k }
+            return Self.resolveMoonshotAPIKey()
+        }()
+        if let apiKey = resolvedKey,
+           let snap = await Self.fetchMoonshotBalance(apiKey: apiKey, baseURL: baseURL, isIntl: isIntl, isWorking: isRunning) {
             return snap
         }
         return nil
@@ -585,16 +600,13 @@ public struct KimiProvider: LocalQuotaSource {
         return nil
     }
 
-    private static func fetchMoonshotBalance(apiKey: String, isWorking: Bool) async -> QuotaSnapshot? {
-        guard let url = URL(string: "https://api.moonshot.cn/v1/users/me/balance") else { return nil }
-        var req = URLRequest(url: url, timeoutInterval: 5.5)
-        req.httpMethod = "GET"
-        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
+    private static func fetchMoonshotBalance(apiKey: String, baseURL: String = "https://api.moonshot.cn", isIntl: Bool = false, isWorking: Bool) async -> QuotaSnapshot? {
+        guard let url = URL(string: "\(baseURL)/v1/users/me/balance") else { return nil }
+        let req = ProviderHTTPClient.makeRequest(url: url, bearer: apiKey)
 
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, http.statusCode == 200,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard case .success(let resp) = await ProviderHTTPClient.send(req, requestSecrets: [apiKey]),
+              resp.statusCode == 200,
+              let root = resp.jsonObject,
               let dataObj = root["data"] as? [String: Any],
               let total = (dataObj["available_balance"] as? NSNumber)?.doubleValue else {
             return nil
@@ -602,15 +614,15 @@ public struct KimiProvider: LocalQuotaSource {
         let voucher = (dataObj["voucher_balance"] as? NSNumber)?.doubleValue ?? 0
         return CurrencyBalanceGauge.makeSnapshot(
             agentID: .kimi,
-            planTier: "Kimi API",
-            windowLabel: "Moonshot API 可用余额",
-            symbol: "¥",
+            planTier: isIntl ? "Moonshot Intl API" : "Kimi API",
+            windowLabel: isIntl ? "Moonshot 国际站余额" : "Moonshot API 可用余额",
+            symbol: isIntl ? "$" : "¥",
             totalBalance: total,
             grantedBalance: voucher,
-            halfScale: 15.0,
+            halfScale: isIntl ? 5.0 : 15.0,
             isAvailable: total > 0,
             isWorking: isWorking,
-            sourceDescription: "Moonshot Balance API"
+            sourceDescription: isIntl ? "Moonshot Intl API" : "Moonshot Balance API"
         )
     }
 }
