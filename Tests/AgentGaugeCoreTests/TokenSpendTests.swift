@@ -1,0 +1,350 @@
+import Foundation
+import SQLite3
+import XCTest
+@testable import AgentGaugeCore
+
+final class TokenSpendTests: XCTestCase {
+
+    // MARK: - 1. Claude Code Deduplication, 1h Cache Write & Long-Context Tier
+
+    func testClaudeCodeStreamingDedupAndCrossFileClaim() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let projA = tmp.appendingPathComponent(".claude/projects/projA", isDirectory: true)
+        let projB = tmp.appendingPathComponent(".claude/projects/projB", isDirectory: true)
+        try FileManager.default.createDirectory(at: projA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: projB, withIntermediateDirectories: true)
+
+        // File 1 (earlier): 3 streaming chunks for msg_1 (last chunk must win, timestamp stays earliest),
+        // plus one `<synthetic>` error placeholder (must be skipped), plus one 1h-cache write message.
+        let file1 = """
+        {"type":"assistant","timestamp":"2026-12-01T10:00:00Z","message":{"id":"msg_1","model":"claude-opus-4-6","usage":{"input_tokens":100,"cache_creation_input_tokens":500,"cache_read_input_tokens":1000,"output_tokens":5}}}
+        {"type":"assistant","timestamp":"2026-12-01T10:00:02Z","message":{"id":"msg_1","model":"claude-opus-4-6","usage":{"input_tokens":100,"cache_creation_input_tokens":500,"cache_read_input_tokens":1000,"output_tokens":42}}}
+        {"type":"assistant","timestamp":"2026-12-01T10:00:05Z","message":{"id":"msg_1","model":"claude-opus-4-6","usage":{"input_tokens":100,"cache_creation_input_tokens":500,"cache_read_input_tokens":1000,"output_tokens":80,"cache_creation":{"ephemeral_1h_input_tokens":400,"ephemeral_5m_input_tokens":100}}}}
+        {"type":"assistant","timestamp":"2026-12-01T10:01:00Z","message":{"id":"msg_err","model":"<synthetic>","usage":{"input_tokens":999,"output_tokens":999}}}
+        """
+        try file1.write(to: projA.appendingPathComponent("session-orig.jsonl"), atomically: true, encoding: .utf8)
+
+        // File 2 (later resumed transcript): repeats msg_1 (cross-file duplicate MUST be dropped) + adds msg_2 (>200K context)
+        let file2 = """
+        {"type":"assistant","timestamp":"2026-12-01T10:05:00Z","message":{"id":"msg_1","model":"claude-opus-4-6","usage":{"input_tokens":100,"cache_creation_input_tokens":500,"cache_read_input_tokens":1000,"output_tokens":80}}}
+        {"type":"assistant","timestamp":"2026-12-01T10:06:00Z","message":{"id":"msg_2","model":"claude-opus-4-6","usage":{"input_tokens":10000,"cache_creation_input_tokens":0,"cache_read_input_tokens":210000,"output_tokens":1000}}}
+        """
+        try file2.write(to: projB.appendingPathComponent("session-resumed.jsonl"), atomically: true, encoding: .utf8)
+
+        let res = TokenSpendReaders.scanClaudeCode(home: tmp)
+        XCTAssertEqual(res.filesScanned, 2)
+        XCTAssertEqual(res.events.count, 2, "Should count msg_1 once and msg_2 once, skipping <synthetic> and all duplicates")
+        XCTAssertEqual(res.duplicatesDropped, 3, "2 intra-file streaming chunks + 1 cross-file resumed duplicate")
+
+        let m1 = try XCTUnwrap(res.events.first(where: { $0.tokens.output == 80 }))
+        XCTAssertEqual(m1.tokens.input, 100)
+        XCTAssertEqual(m1.tokens.cacheWrite, 500)
+        XCTAssertEqual(m1.tokens.cacheWrite1h, 400)
+        XCTAssertEqual(m1.tokens.cacheWrite - m1.tokens.cacheWrite1h, 100)
+        XCTAssertEqual(m1.tokens.cacheRead, 1000)
+
+        let m2 = try XCTUnwrap(res.events.first(where: { $0.tokens.output == 1000 }))
+        let lc = try XCTUnwrap(m2.tokens.longContext200k)
+        XCTAssertEqual(lc.input + lc.cacheWrite + lc.cacheRead + lc.output, 221_000, "Single request with 220K input context must be tagged for >200K tier")
+    }
+
+    func testClaude1hCacheWritePricedAtTwoXBaseInput() {
+        let pricing = TokenSpendPricing.resolve("claude-opus-4-6")!.pricing
+        // 1M 5m cache write = $6.25; 1M 1h cache write = 2.0 * $5.0 = $10.0
+        let tokens = TokenBreakdown(input: 0, cacheWrite: 2_000_000, cacheWrite1h: 1_000_000, cacheRead: 0, output: 0)
+        let cost = pricing.costBreakdown(for: tokens)
+        XCTAssertEqual(cost.cacheWrite, 16.25, accuracy: 0.0001)
+        XCTAssertEqual(cost.total, 16.25, accuracy: 0.0001)
+    }
+
+    // MARK: - 2. Codex Monotonic Differencing, Inclusive Cache Subtraction & Fork Replay Guards
+
+    func testCodexMonotonicDiffInclusiveCacheZeroDeltaAndForkAnchor() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let dir = tmp.appendingPathComponent(".codex/sessions/2026/12/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        // Parent rollout:
+        // - Turn 1: total input=10000 (cached=8000 -> fresh=2000), out=500
+        // - Duplicate identical heartbeat snapshot (zero delta -> counted as duplicate!)
+        // - Turn 2: total input=25000 (cached=20000 -> dIn=15000, dCached=12000 -> fresh=3000), out=1200 (dOut=700)
+        let parentJSONL = """
+        {"timestamp":"2026-12-01T08:00:00Z","type":"session_meta","payload":{"id":"sess_parent","model":"gpt-5.4"}}
+        {"timestamp":"2026-12-01T08:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4"}}
+        {"timestamp":"2026-12-01T08:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":8000,"output_tokens":500,"total_tokens":10500},"last_token_usage":{"input_tokens":10000,"cached_input_tokens":8000,"output_tokens":500}}}}
+        {"timestamp":"2026-12-01T08:00:06Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":8000,"output_tokens":500,"total_tokens":10500},"last_token_usage":{"input_tokens":10000,"cached_input_tokens":8000,"output_tokens":500}}}}
+        {"timestamp":"2026-12-01T08:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":25000,"cached_input_tokens":20000,"output_tokens":1200,"total_tokens":26200},"last_token_usage":{"input_tokens":15000,"cached_input_tokens":12000,"output_tokens":700}}}}
+        """
+        try parentJSONL.write(to: dir.appendingPathComponent("rollout-parent.jsonl"), atomically: true, encoding: .utf8)
+
+        // Forked child rollout:
+        // - Replays a `rollout-*` turn (must be dropped)
+        // - First real child turn carries inherited parent totals (25000/20000/1200) + child delta (4000/3000/300):
+        //   Must ONLY count child delta (fresh=1000, cached=3000, out=300)!
+        let forkJSONL = """
+        {"timestamp":"2026-12-01T08:02:00Z","type":"session_meta","payload":{"id":"sess_fork","forked_from_id":"sess_parent","model":"gpt-5.4"}}
+        {"timestamp":"2026-12-01T08:02:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"rollout-replay-1"}}
+        {"timestamp":"2026-12-01T08:02:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":25000,"cached_input_tokens":20000,"output_tokens":1200,"total_tokens":26200},"last_token_usage":{"input_tokens":15000,"cached_input_tokens":12000,"output_tokens":700}}}}
+        {"timestamp":"2026-12-01T08:02:05Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-child-1"}}
+        {"timestamp":"2026-12-01T08:02:10Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":29000,"cached_input_tokens":23000,"output_tokens":1500,"total_tokens":30500},"last_token_usage":{"input_tokens":4000,"cached_input_tokens":3000,"output_tokens":300}}}}
+        """
+        try forkJSONL.write(to: dir.appendingPathComponent("rollout-fork.jsonl"), atomically: true, encoding: .utf8)
+
+        let res = TokenSpendReaders.scanCodex(home: tmp)
+        XCTAssertEqual(res.filesScanned, 2)
+        XCTAssertEqual(res.events.count, 3, "2 parent turns + 1 child delta turn")
+        XCTAssertEqual(res.duplicatesDropped, 1, "1 zero-delta duplicate heartbeat snapshot")
+        XCTAssertGreaterThanOrEqual(res.forkReplaysDropped, 1, "Fork replay turn must be dropped & recorded")
+
+        let sum = res.events.reduce(TokenBreakdown()) { $0 + $1.tokens }
+        XCTAssertEqual(sum.input, 2000 + 3000 + 1000, "Fresh input must exclude cached_input_tokens")
+        XCTAssertEqual(sum.cacheRead, 8000 + 12000 + 3000)
+        XCTAssertEqual(sum.output, 500 + 700 + 300)
+    }
+
+    // MARK: - 3. Gemini CLI Cache Overlap Verification
+
+    func testGeminiCLICacheOverlapDetection() {
+        // Case A: input=1000 INCLUDES cached=700 (total=1100 == input + output, NOT input + cached + output)
+        // Case B: input=300 DISJOINT from cached=700 (total=1100 == input + cached + output)
+        let json = """
+        {
+          "messages": [
+            {
+              "id": "g1",
+              "type": "gemini",
+              "timestamp": "2026-12-01T09:00:00Z",
+              "model": "gemini-2.5-pro",
+              "tokens": {"input": 1000, "cached": 700, "output": 100, "thoughts": 0, "total": 1100}
+            },
+            {
+              "id": "g2",
+              "type": "gemini",
+              "timestamp": "2026-12-01T09:01:00Z",
+              "model": "gemini-2.5-pro",
+              "tokens": {"input": 300, "cached": 700, "output": 100, "thoughts": 0, "total": 1100}
+            }
+          ]
+        }
+        """
+        let events = TokenSpendReaders.parseGeminiSessionJSON(Data(json.utf8), stem: "session-test")
+        XCTAssertEqual(events.count, 2)
+        XCTAssertEqual(events[0].tokens.input, 300, "Inclusive cached must be subtracted from input")
+        XCTAssertEqual(events[0].tokens.cacheRead, 700)
+        XCTAssertEqual(events[1].tokens.input, 300, "Disjoint cached must NOT be subtracted again")
+        XCTAssertEqual(events[1].tokens.cacheRead, 700)
+    }
+
+    // MARK: - 4. OpenCode SQLite Schema & Dedup
+
+    func testOpenCodeSQLiteV1ReasoningAndDedup() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let dir = tmp.appendingPathComponent(".local/share/opencode", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dbURL = dir.appendingPathComponent("opencode.db")
+
+        try createSQLite(at: dbURL, sql: """
+        CREATE TABLE session_message (id TEXT PRIMARY KEY, type TEXT, data TEXT);
+        CREATE TABLE message (id TEXT PRIMARY KEY, time_created INTEGER, data TEXT);
+        INSERT INTO session_message VALUES (
+            'oc_1', 'assistant',
+            '{"role":"assistant","modelID":"deepseek-v4-pro","time":{"created":1796112000000},"tokens":{"input":2000,"output":400,"reasoning":100,"total":3500,"cache":{"read":1000,"write":0}}}'
+        );
+        INSERT INTO message VALUES (
+            'oc_1', 1796112000000,
+            '{"role":"assistant","modelID":"deepseek-v4-pro","time":{"created":1796112000000},"tokens":{"input":2000,"output":400,"reasoning":100,"total":3500,"cache":{"read":1000,"write":0}}}'
+        );
+        INSERT INTO message VALUES (
+            'oc_user', 1796112005000,
+            '{"role":"user","modelID":"deepseek-v4-pro","time":{"created":1796112005000},"tokens":{"input":9999,"output":9999}}'
+        );
+        """)
+
+        let res = TokenSpendReaders.scanOpenCode(home: tmp)
+        XCTAssertEqual(res.filesScanned, 1)
+        XCTAssertEqual(res.events.count, 1, "Only assistant role rows should be counted and v1/v2 duplicate id dropped")
+        XCTAssertEqual(res.duplicatesDropped, 1, "v1 message row duplicating v2 session_message id must be dropped")
+        let ev = try XCTUnwrap(res.events.first)
+        XCTAssertEqual(ev.modelID, "deepseek-v4-pro")
+        XCTAssertEqual(ev.tokens.input, 2000)
+        XCTAssertEqual(ev.tokens.cacheRead, 1000)
+        // input(2000) + output(400) + cacheRead(1000) + reasoning(100) == total(3500) -> reasoning is disjoint and included in output
+        XCTAssertEqual(ev.tokens.output, 500)
+    }
+
+    // MARK: - 5. Hermes Conservative Cache Non-Double-Count Guard
+
+    func testHermesConservativeGuardPreventsCachedSessionDoubleCount() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let dir = tmp.appendingPathComponent(".hermes", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dbURL = dir.appendingPathComponent("state.db")
+
+        try createSQLite(at: dbURL, sql: """
+        CREATE TABLE sessions (
+            id TEXT PRIMARY KEY,
+            started_at REAL,
+            model TEXT,
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            cache_read_tokens INTEGER,
+            cache_write_tokens INTEGER
+        );
+        CREATE TABLE session_model_usage (
+            session_id TEXT,
+            model TEXT,
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            cache_read_tokens INTEGER,
+            cache_write_tokens INTEGER
+        );
+        INSERT INTO sessions VALUES ('s1', 1796112000, 'deepseek-v4-flash', 5000, 1000, 0, 0);
+        INSERT INTO sessions VALUES ('s2', 1796112600, 'deepseek-v4-flash', 8000, 500, 6000, 1000);
+        INSERT INTO session_model_usage VALUES ('s2', 'deepseek-v4-flash', 8000, 500, 6000, 1000);
+        """)
+
+        let res = TokenSpendReaders.scanHermes(home: tmp)
+        XCTAssertEqual(res.events.count, 2, "s2 covered by session_model_usage must NOT be double-counted in sessions pass")
+        let s1 = try XCTUnwrap(res.events.first(where: { !$0.isPartial }))
+        XCTAssertEqual(s1.tokens.input, 5000)
+        XCTAssertEqual(s1.tokens.output, 1000)
+
+        let s2 = try XCTUnwrap(res.events.first(where: { $0.isPartial }))
+        XCTAssertEqual(s2.tokens.input, 0, "Cached Hermes session must keep ambiguous input unclassified rather than double-counting")
+        XCTAssertEqual(s2.tokens.unclassified, 8000)
+        XCTAssertEqual(s2.tokens.output, 500)
+        XCTAssertEqual(res.note, "防缓存复算口径")
+    }
+
+    // MARK: - 6. models.dev Parser First-Party Priority & Mid-Dated Alias Normalization
+
+    func testModelsDevFirstPartyPriorityAndMidDatedAlias() throws {
+        let payload = """
+        {
+          "openrouter": {
+            "models": {
+              "claude-opus-5-5": {"name": "Reseller Opus 5.5", "cost": {"input": 99.0, "output": 199.0}}
+            }
+          },
+          "anthropic": {
+            "models": {
+              "claude-opus-5-5": {
+                "name": "Claude Opus 5.5",
+                "cost": {
+                  "input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write": 5.0,
+                  "context_over_200k": {"input": 8.0, "output": 30.0, "cache_read": 0.4, "cache_write": 10.0}
+                }
+              }
+            }
+          },
+          "xai": {
+            "models": {
+              "grok-4.20-0309-reasoning": {
+                "name": "Grok 4.20 (Reasoning)",
+                "cost": {"input": 1.25, "output": 2.5, "cache_read": 0.2}
+              }
+            }
+          }
+        }
+        """
+        let catalog = try XCTUnwrap(TokenSpendPricingCatalog.parseModelsDevJSON(Data(payload.utf8)))
+
+        // First-party Anthropic MUST win over reseller OpenRouter
+        let opus = try XCTUnwrap(TokenSpendPricing.resolve("claude-opus-5-5", extraCatalog: catalog))
+        XCTAssertEqual(opus.pricing.displayName, "Claude Opus 5.5")
+        XCTAssertEqual(opus.pricing.inputPerMillion, 4.0, accuracy: 0.0001)
+        XCTAssertEqual(opus.pricing.longContextTier?.thresholdTokens, 200_000)
+
+        // Mid-dated xAI snapshot must also resolve dateless `grok-4.20-reasoning`
+        let grok = try XCTUnwrap(TokenSpendPricing.resolve("grok-4.20-reasoning", extraCatalog: catalog))
+        XCTAssertEqual(grok.pricing.displayName, "Grok 4.20 (Reasoning)")
+        XCTAssertEqual(grok.pricing.inputPerMillion, 1.25, accuracy: 0.0001)
+
+        // Truly unknown model MUST remain nil (no silent guesswork!)
+        XCTAssertNil(TokenSpendPricing.resolve("mimo-v99-unknown-test", extraCatalog: catalog))
+    }
+
+    // MARK: - 7. Single-Arithmetic Aggregator Invariants & Currency Formatting
+
+    func testAggregatorSingleArithmeticInvariantsAndFormatting() {
+        let now = Date(timeIntervalSince1970: 1_796_299_200) // 2026-12-03 12:00:00Z
+        let events = [
+            TokenSpendEvent(
+                timestamp: now.addingTimeInterval(-3600),
+                client: .claudeCode,
+                modelID: "claude-opus-4-6",
+                tokens: TokenBreakdown(input: 500_000, cacheWrite: 200_000, cacheWrite1h: 100_000, cacheRead: 2_000_000, output: 100_000)
+            ),
+            TokenSpendEvent(
+                timestamp: now.addingTimeInterval(-86_400 * 2),
+                client: .codex,
+                modelID: "gpt-5.4",
+                tokens: TokenBreakdown(input: 1_000_000, cacheWrite: 0, cacheRead: 4_000_000, output: 200_000)
+            ),
+            TokenSpendEvent(
+                timestamp: now.addingTimeInterval(-86_400 * 1),
+                client: .kimiCode,
+                modelID: "kimi (unnamed)",
+                tokens: TokenBreakdown(input: 100_000, cacheWrite: 0, cacheRead: 0, output: 50_000)
+            ),
+        ]
+        let bundle = TokenSpendAggregator.ScanBundle(
+            scannedAt: now,
+            scanDurationMs: 42,
+            clientResults: [
+                TokenSpendReaders.ClientScanResult(client: .claudeCode, events: [events[0]], filesScanned: 1, rawEvents: 3, duplicatesDropped: 2),
+                TokenSpendReaders.ClientScanResult(client: .codex, events: [events[1]], filesScanned: 1, rawEvents: 1, duplicatesDropped: 0),
+                TokenSpendReaders.ClientScanResult(client: .kimiCode, events: [events[2]], filesScanned: 1, rawEvents: 1, duplicatesDropped: 0),
+            ]
+        )
+
+        let report = TokenSpendAggregator.buildReport(from: bundle, span: .sevenDays, now: now)
+        let clientCostSum = report.clients.reduce(0.0) { $0 + $1.cost.total }
+        let modelCostSum = report.models.reduce(0.0) { $0 + $1.cost.total }
+        let dayCostSum = report.days.reduce(0.0) { $0 + $1.cost.total }
+
+        XCTAssertEqual(clientCostSum, report.totalCost.total, accuracy: 0.0001)
+        XCTAssertEqual(modelCostSum, report.totalCost.total, accuracy: 0.0001)
+        XCTAssertEqual(dayCostSum, report.totalCost.total, accuracy: 0.0001)
+        XCTAssertEqual(report.unpricedTokens, 150_000)
+        XCTAssertEqual(report.unpricedModels, ["kimi (unnamed)"])
+        XCTAssertGreaterThan(report.totalCost.cacheSavings, 0)
+
+        // Grouped currency formatting
+        XCTAssertEqual(TokenSpendCurrency.usd.format(2819.4), "$2,819")
+        XCTAssertEqual(TokenSpendCurrency.usd.format(636.12), "$636.1")
+        XCTAssertEqual(TokenSpendCurrency.usd.format(59.06), "$59.06")
+        XCTAssertEqual(TokenSpendCurrency.usd.format(32_040, compact: true), "$32.0k")
+        XCTAssertEqual(TokenSpendCurrency.cny.format(100.0, cnyPerUSD: 7.25), "¥725.0")
+    }
+
+    // MARK: - Helpers
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agentgauge-spend-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func createSQLite(at url: URL, sql: String) throws {
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var errMsg: UnsafeMutablePointer<CChar>?
+        let rc = sqlite3_exec(db, sql, nil, nil, &errMsg)
+        if rc != SQLITE_OK {
+            let msg = errMsg.map { String(cString: $0) } ?? "unknown sqlite error"
+            sqlite3_free(errMsg)
+            XCTFail("SQLite exec failed: \(msg)")
+        }
+    }
+}

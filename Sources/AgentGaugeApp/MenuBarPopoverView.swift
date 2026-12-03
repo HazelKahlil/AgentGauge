@@ -3,16 +3,50 @@ import AppKit
 import SwiftUI
 
 struct MenuBarPopoverView: View {
+    enum PopoverTab: String, CaseIterable {
+        case quota = "额度"
+        case spend = "花费"
+    }
+
     @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store = AgentGaugeStore.shared
+    @ObservedObject var spendStore = TokenSpendStore.shared
     @ObservedObject var updater = UpdateManager.shared
     let onOpenSettings: () -> Void
     let onOpenLogin: (AgentID) -> Void
     let onQuit: () -> Void
     var initialAgent: AgentID? = nil
+    var initialTab: PopoverTab = .quota
+    var offscreenSafeGlass: Bool = false
 
     @State private var selectedAgent: AgentID?
+    @State private var activeTab: PopoverTab
+    @State private var showSpendDetailSheet = false
     @Namespace private var sidebarNamespace
+    @Namespace private var tabNamespace
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(
+        store: AgentGaugeStore = .shared,
+        spendStore: TokenSpendStore = .shared,
+        onOpenSettings: @escaping () -> Void,
+        onOpenLogin: @escaping (AgentID) -> Void,
+        onQuit: @escaping () -> Void,
+        initialAgent: AgentID? = nil,
+        initialTab: PopoverTab = .quota,
+        offscreenSafeGlass: Bool = false
+    ) {
+        self.store = store
+        self.spendStore = spendStore
+        self.onOpenSettings = onOpenSettings
+        self.onOpenLogin = onOpenLogin
+        self.onQuit = onQuit
+        self.initialAgent = initialAgent
+        self.initialTab = initialTab
+        self.offscreenSafeGlass = offscreenSafeGlass
+        self._selectedAgent = State(initialValue: initialAgent)
+        self._activeTab = State(initialValue: initialTab)
+    }
 
     private var activeAgent: AgentID? {
         if let sel = selectedAgent, store.pinnedAgents.contains(sel) {
@@ -31,18 +65,25 @@ struct MenuBarPopoverView: View {
                 Divider().opacity(0.38)
             }
 
-            // Main Two-Column Split: Left = Monitored Apps, Right = Live Liquid Gauge Dashboard
-            HStack(spacing: 0) {
-                leftAppList
-                    .frame(width: 168)
-                    .background(Color.primary.opacity(0.024))
+            if activeTab == .quota {
+                // Main Two-Column Split: Left = Monitored Apps, Right = Live Liquid Gauge Dashboard
+                HStack(spacing: 0) {
+                    leftAppList
+                        .frame(width: 168)
+                        .background(Color.primary.opacity(0.024))
 
-                Divider().opacity(0.38)
+                    Divider().opacity(0.38)
 
-                rightModelDetail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    rightModelDetail
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(height: hasUpdateBanner ? 270 : 302)
+            } else {
+                MenuBarTokenSpendView(spendStore: spendStore) {
+                    showSpendDetailSheet = true
+                }
+                .frame(height: hasUpdateBanner ? 270 : 302)
             }
-            .frame(height: hasUpdateBanner ? 270 : 302)
 
             Divider().opacity(0.38)
 
@@ -50,7 +91,13 @@ struct MenuBarPopoverView: View {
                 .frame(height: 42)
         }
         .frame(width: 448, height: 344)
+        .sheet(isPresented: $showSpendDetailSheet) {
+            TokenSpendDetailSheet(spendStore: spendStore) {
+                showSpendDetailSheet = false
+            }
+        }
         .onAppear {
+            activeTab = initialTab
             if selectedAgent == nil {
                 if let initID = initialAgent, store.pinnedAgents.contains(initID) {
                     selectedAgent = initID
@@ -586,8 +633,12 @@ struct MenuBarPopoverView: View {
                 }
             }
 
-            popoverGlassCapsuleButton(prominent: false, disabled: store.isRefreshing) {
-                Task { await store.refreshAll(forceWebProbe: true) }
+            popoverGlassCapsuleButton(prominent: false, disabled: activeTab == .quota ? store.isRefreshing : spendStore.isScanning) {
+                if activeTab == .quota {
+                    Task { await store.refreshAll(forceWebProbe: true) }
+                } else {
+                    spendStore.rescan()
+                }
             } label: {
                 HStack(spacing: 3.5) {
                     Image(systemName: "arrow.clockwise")
@@ -597,7 +648,43 @@ struct MenuBarPopoverView: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 4)
+
+            // Centered Dieter-Rams / Liquid Glass 2-Segment Mode Switcher (`额度 | 花费`)
+            HStack(spacing: 2) {
+                ForEach(PopoverTab.allCases, id: \.self) { tab in
+                    let isSelected = activeTab == tab
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                            activeTab = tab
+                        }
+                        if tab == .spend {
+                            spendStore.ensureLoaded()
+                        }
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 21)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(colorScheme == .dark ? Color.white.opacity(0.15) : Color.white.opacity(0.92))
+                                        .shadow(color: Color.black.opacity(0.09), radius: 1.5, y: 0.5)
+                                        .matchedGeometryEffect(id: "popoverModeTab", in: tabNamespace)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                }
+            }
+            .padding(2)
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6))
+
+            Spacer(minLength: 4)
 
             popoverGlassCapsuleButton(prominent: false) {
                 onOpenSettings()
@@ -630,7 +717,7 @@ struct MenuBarPopoverView: View {
         action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !offscreenSafeGlass {
             if prominent {
                 Button(action: action, label: label)
                     .buttonStyle(.glassProminent)
@@ -649,7 +736,8 @@ struct MenuBarPopoverView: View {
                 label()
                     .padding(.horizontal, 9)
                     .frame(height: 24)
-                    .background(prominent ? Color.accentColor : Color.primary.opacity(0.065), in: Capsule())
+                    .background(prominent ? Color.accentColor : Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.065), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(prominent ? 0.0 : 0.09), lineWidth: 0.5))
                     .foregroundStyle(prominent ? Color.white : Color.primary)
             }
             .buttonStyle(.plain)
@@ -664,7 +752,7 @@ struct MenuBarPopoverView: View {
         action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !offscreenSafeGlass {
             Button(action: action, label: label)
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
@@ -674,7 +762,8 @@ struct MenuBarPopoverView: View {
             Button(action: action) {
                 label()
                     .frame(width: 24, height: 24)
-                    .background(Color.primary.opacity(0.065), in: Circle())
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.065), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()

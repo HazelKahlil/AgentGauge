@@ -14,6 +14,14 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
 
     static func main() {
         let argv = CommandLine.arguments
+        if argv.contains("--audit-token-spend") {
+            SpendDemoRenderer.runCLIAudit()
+            exit(0)
+        }
+        if let idx = argv.firstIndex(of: "--render-spend-demo"), idx + 1 < argv.count {
+            SpendDemoRenderer.renderDemoScreenshots(to: URL(fileURLWithPath: argv[idx + 1], isDirectory: true))
+            exit(0)
+        }
         if argv.contains("--json") {
             let filter: String? = {
                 if let idx = argv.firstIndex(of: "--agent"), idx + 1 < argv.count {

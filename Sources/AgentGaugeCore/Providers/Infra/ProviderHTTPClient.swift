@@ -426,7 +426,8 @@ public enum ProviderHTTPClient {
         path: String,
         arguments: [String],
         timeout: TimeInterval = 5.0,
-        stdinData: Data? = nil
+        stdinData: Data? = nil,
+        maxBytes: Int = 524_288
     ) -> (exitCode: Int32, stdout: Data, stderr: Data)? {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: path)
@@ -473,25 +474,25 @@ public enum ProviderHTTPClient {
 
         var outData = Data()
         var errData = Data()
-        var buf = [UInt8](repeating: 0, count: 4096)
+        var buf = [UInt8](repeating: 0, count: 16_384)
         let deadline = Date().addingTimeInterval(timeout)
 
-        func drain(_ fd: Int32, into dst: inout Data) {
-            while dst.count < 524_288 {
+        func drain(_ fd: Int32, into dst: inout Data, limit: Int) {
+            while dst.count < limit {
                 let n = Darwin.read(fd, &buf, buf.count)
                 if n > 0 { dst.append(buf, count: n) } else { break }
             }
         }
 
         while Date() < deadline {
-            drain(outFD, into: &outData)
-            drain(errFD, into: &errData)
+            drain(outFD, into: &outData, limit: maxBytes)
+            drain(errFD, into: &errData, limit: 65_536)
             if !proc.isRunning {
-                drain(outFD, into: &outData)
-                drain(errFD, into: &errData)
+                drain(outFD, into: &outData, limit: maxBytes)
+                drain(errFD, into: &errData, limit: 65_536)
                 break
             }
-            Thread.sleep(forTimeInterval: 0.015)
+            Thread.sleep(forTimeInterval: 0.01)
         }
 
         if proc.isRunning {
@@ -499,8 +500,8 @@ public enum ProviderHTTPClient {
             return nil
         }
         proc.waitUntilExit()
-        drain(outFD, into: &outData)
-        drain(errFD, into: &errData)
+        drain(outFD, into: &outData, limit: maxBytes)
+        drain(errFD, into: &errData, limit: 65_536)
         return (proc.terminationStatus, outData, errData)
     }
 

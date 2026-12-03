@@ -423,6 +423,8 @@ struct SettingsWindowView: View {
     @State private var showCatalog = false
     @State private var showBadgeStudio = false
     @State private var showMonitoringSheet = false
+    @State private var showTokenSpendSheet = false
+    @ObservedObject private var spendStore = TokenSpendStore.shared
     @State private var showUpdatePopover = false
     @State private var isSelectBarHovered = false
     @State private var isBadgeTriggerHovered = false
@@ -596,6 +598,11 @@ struct SettingsWindowView: View {
         }
         .sheet(isPresented: $showMonitoringSheet) {
             MonitoringPreferencesSheet(store: store, isPresented: $showMonitoringSheet)
+        }
+        .sheet(isPresented: $showTokenSpendSheet) {
+            TokenSpendDetailSheet(spendStore: spendStore) {
+                showTokenSpendSheet = false
+            }
         }
         .onAppear {
             onHeightChange?(currentHeight)
@@ -961,6 +968,24 @@ struct SettingsWindowView: View {
                     .font(.system(size: 12))
                     .help("配置消耗速率预测、可选本地预警通知、官方状态监测与 --json CLI")
                 Spacer()
+                Button {
+                    showTokenSpendSheet = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("Token 花费")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+
                 Button {
                     showMonitoringSheet = true
                 } label: {
