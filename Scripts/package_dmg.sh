@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 修复 Kimi Code 桌面端 Dock 识别与水位显示}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 本地 Token 花费统计、90 款 AI 服务与网关及 44 官方状态源}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,9 +170,9 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "修复 Kimi Code 缺失真实桌面端 Bundle ID（com.kimi.code.desktop）导致 /Applications/Kimi Code.app 在 Dock 无法识别及无水位显示的问题，同时保持与消费端 Kimi 严格域隔离。",
-        "包含 v1.4.2 全部更新：智能自适应 Grok Build (Cursor) 本地缓存额度、独立 Grok Bot 双图标并存，以及 Kimi Code /coding/v1/me 账号昵称与 Allegretto 等级识别。",
-        "包含 v1.4.1 默认浏览器一键直连登录同步、macOS 磁盘权限自动接续与子进程环境净化等全部更新。"
+        "全新本地 Token 花费统计引擎（14 类客户端）：菜单栏顶部新增「额度 | 花费」切换（支持 今日 · 7天 · 30天 · All）与独立毛玻璃明细/审计窗口（90 天热力图、阶梯与缓存计费、USD/CNY 切换及增量二进制缓存 0ms 秒开）。",
+        "监控生态扩展至 90 款 AI 服务与自建网关（37 编程智能体/IDE + 34 大模型订阅 + 19 API 余额与自建网关），新增 44 个官方服务状态页聚合、耗尽速率预测、按需本地通知、0600 凭据保险箱与 --json CLI 输出。",
+        "精简设置面板：移除冗余的「水波动态（静止）」开关改为默认固定灵动水波（尊重系统减弱动态效果），同步收紧设置窗口高度并包含 14 项 Token 花费准确性与并发安全修复。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",

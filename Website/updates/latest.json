@@ -1,17 +1,17 @@
 {
-  "build" : 143,
+  "build" : 200,
   "dmgUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
   "fallbackZipUrl" : "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
   "notes" : [
-    "修复 Kimi Code 缺失真实桌面端 Bundle ID（com.kimi.code.desktop）导致 /Applications/Kimi Code.app 在 Dock 无法识别及无水位显示的问题，同时保持与消费端 Kimi 严格域隔离。",
-    "包含 v1.4.2 全部更新：智能自适应 Grok Build (Cursor) 本地缓存额度、独立 Grok Bot 双图标并存，以及 Kimi Code /coding/v1/me 账号昵称与 Allegretto 等级识别。",
-    "包含 v1.4.1 默认浏览器一键直连登录同步、macOS 磁盘权限自动接续与子进程环境净化等全部更新。"
+    "全新本地 Token 花费统计引擎（14 类客户端）：菜单栏顶部新增「额度 | 花费」切换（支持 今日 · 7天 · 30天 · All）与独立毛玻璃明细/审计窗口（90 天热力图、阶梯与缓存计费、USD/CNY 切换及增量二进制缓存 0ms 秒开）。",
+    "监控生态扩展至 90 款 AI 服务与自建网关（37 编程智能体/IDE + 34 大模型订阅 + 19 API 余额与自建网关），新增 44 个官方服务状态页聚合、耗尽速率预测、按需本地通知、0600 凭据保险箱与 --json CLI 输出。",
+    "精简设置面板：移除冗余的「水波动态（静止）」开关改为默认固定灵动水波（尊重系统减弱动态效果），同步收紧设置窗口高度并包含 14 项 Token 花费准确性与并发安全修复。"
   ],
-  "publishedAt" : "2026-12-03T00:00:10Z",
-  "sha256" : "51e92d4ad7d8ead52030c32c19acb41e93d6fa3549e480d8eb29434d096fd9a4",
-  "signature" : "Dw7VcDgIZByNXbBdwb8dRM8eBgHeG37kTJXEZiygdFnwJdEK8rHshypW5/iDbRb6g+Efh2Is2wgngIPfjPNNAg==",
-  "title" : "v1.4.3 · 修复 Kimi Code 桌面端 Dock 识别与水位显示",
+  "publishedAt" : "2026-12-03T23:40:08Z",
+  "sha256" : "14c3a8a38d5d1a50ac182151c9261a31e71a6b58234ec1d9d9ff1a7cff849c70",
+  "signature" : "q0jOtjC3mXBP9uQtGKbCRVBrqd3WKkKgWI9U0FqhvnlVWAt++/keMU/SVPSsorcoL0c10mt21DSQiK2gF750BQ==",
+  "title" : "v2.0.0 · 本地 Token 花费统计、90 款 AI 服务与网关及 44 官方状态源",
   "urgency" : "recommended",
-  "version" : "1.4.3",
+  "version" : "2.0.0",
   "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 }
