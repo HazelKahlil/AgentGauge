@@ -13,6 +13,20 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     static func main() {
+        let argv = CommandLine.arguments
+        if argv.contains("--json") {
+            let filter: String? = {
+                if let idx = argv.firstIndex(of: "--agent"), idx + 1 < argv.count {
+                    return argv[idx + 1]
+                }
+                for a in argv where a.hasPrefix("--agent=") {
+                    return String(a.dropFirst("--agent=".count))
+                }
+                return nil
+            }()
+            print(QuotaJSONReport.cliJSONString(filterAgentRawValue: filter))
+            exit(0)
+        }
         SubprocessEnvSanitizer.sanitizeCurrentProcessEnvironment()
         let app = NSApplication.shared
         let delegate = AgentGaugeAppDelegate()

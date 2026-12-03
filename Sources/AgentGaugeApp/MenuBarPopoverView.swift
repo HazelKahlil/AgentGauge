@@ -338,6 +338,36 @@ struct MenuBarPopoverView: View {
                                     modelRow(win: win, snapshot: s, isFirst: idx == 0, accent: waterColor)
                                 }
 
+                                if store.burnRateForecastEnabled, let forecast = s.urgentBurnRateForecast() {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "flame.fill")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(forecast.isImminent ? Color.orange : Color.secondary)
+                                        Text(forecast.formattedSummary)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(forecast.isImminent ? Color.orange : Color.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background((forecast.isImminent ? Color.orange.opacity(0.10) : Color.primary.opacity(0.045)), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                }
+
+                                if let status = store.serviceStatuses[agentID], status.state.isIncident {
+                                    HStack(spacing: 5) {
+                                        Circle()
+                                            .fill(status.state == .majorOutage ? Color.red : Color.orange)
+                                            .frame(width: 6, height: 6)
+                                        Text(status.summaryText)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(status.state == .majorOutage ? Color.red : Color.orange)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                }
+
                                 if let sub = s.subtitle, !sub.isEmpty {
                                     HStack(spacing: 5) {
                                         Image(systemName: "sparkles")
@@ -370,17 +400,25 @@ struct MenuBarPopoverView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 10)
 
-                            if let snap, let url = agentID.webLoginURL {
+                            if let snap, agentID.supportsBrowserLoginSync, let url = agentID.webLoginURL {
                                 QuotaConnectionActions(
                                     url: url, needsLogin: snap.requiresWebLogin,
                                     onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) } },
                                     onLogin: { onOpenLogin(agentID) },
-                                    onEmbeddedLogin: { store.openEmbeddedWebLogin(for: agentID) },
+                                    onEmbeddedLogin: agentID.usesWebKitSessionForQuota ? { store.openEmbeddedWebLogin(for: agentID) } : nil,
                                     onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
                                         store.restoreLocalAutoDetection(for: agentID)
                                     } : nil
                                 )
                                 .font(.system(size: 11, weight: .semibold))
+                            } else if agentID.authKind.acceptsAPIKey || agentID.authKind.requiresGatewayURL {
+                                popoverGlassCapsuleButton(prominent: true) {
+                                    onOpenSettings()
+                                } label: {
+                                    Text("在设置中配置 \(agentID.shortName)")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .padding(.horizontal, 6)
+                                }
                             } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity {
                                 popoverGlassCapsuleButton(prominent: true) {
                                     NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())

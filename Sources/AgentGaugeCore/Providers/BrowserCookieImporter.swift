@@ -281,6 +281,92 @@ public final class BrowserCookieImporter: @unchecked Sendable {
         }
     }
 
+    /// Direct RFC 6265 Cookie header extraction for HTTP-API cookie providers (bypasses WKWebView completely).
+    public func extractCookieHeader(
+        for url: URL,
+        domainSuffixes: [String],
+        requestHosts: [String]? = nil,
+        filterNames: [String]? = nil,
+        allowInteractiveKeychain: Bool = false,
+        forcePromptAfterDenial: Bool = false
+    ) async -> (header: String, cookies: [ImportedCookieRecord], browserName: String?)? {
+        guard let host = url.host?.lowercased(), !host.isEmpty, !domainSuffixes.isEmpty else { return nil }
+        let hosts = requestHosts?.isEmpty == false ? requestHosts! : [host]
+        let defaultBundleID = await MainActor.run {
+            DefaultBrowserLauncher.defaultBrowserBundleIdentifier()
+        }
+        guard let defaultBundleID, !defaultBundleID.isEmpty else { return nil }
+
+        let extraction = await Task.detached(priority: .userInitiated) {
+            self.extractDefaultBrowserSession(
+                targetURL: url,
+                requestHosts: hosts,
+                domainSuffixes: domainSuffixes,
+                defaultBrowserBundleID: defaultBundleID,
+                allowInteractiveKeychain: allowInteractiveKeychain,
+                forcePromptAfterDenial: forcePromptAfterDenial
+            )
+        }.value
+
+        guard case .foundSession(let browserName, let records) = extraction else { return nil }
+        let filtered = Self.filterCookiesForRequest(records, url: url, filterNames: filterNames)
+        guard !filtered.isEmpty else { return nil }
+        let header = Self.formatCookieHeader(filtered)
+        guard !header.isEmpty else { return nil }
+        return (header, filtered, browserName)
+    }
+
+    private static let analyticsCookiePrefixes: [String] = [
+        "_ga", "_gid", "_gat", "_fbp", "_fbc", "_gcl_", "_hj", "_clck", "_clsk",
+        "ajs_", "intercom-", "ph_", "mp_", "amplitude_", "hubspotutk", "__hstc", "__hssc"
+    ]
+
+    public static func filterCookiesForRequest(
+        _ records: [ImportedCookieRecord],
+        url: URL,
+        filterNames: [String]? = nil
+    ) -> [ImportedCookieRecord] {
+        let reqPath = url.path.isEmpty ? "/" : url.path
+        let isHTTPS = url.scheme?.lowercased() == "https"
+        let wanted = filterNames.map { Set($0) }
+        var byName: [String: ImportedCookieRecord] = [:]
+
+        for rec in records {
+            if rec.isSecure && !isHTTPS { continue }
+            if !cookiePathMatches(cookiePath: rec.path, requestPath: reqPath) { continue }
+            if let wanted {
+                guard wanted.contains(rec.name) else { continue }
+            } else {
+                let lowerName = rec.name.lowercased()
+                if analyticsCookiePrefixes.contains(where: { lowerName.hasPrefix($0) }) { continue }
+            }
+            // Prefer longer path match (RFC 6265 §5.4)
+            if let existing = byName[rec.name], existing.path.count > rec.path.count {
+                continue
+            }
+            byName[rec.name] = rec
+        }
+        return byName.values.sorted {
+            if $0.path.count != $1.path.count { return $0.path.count > $1.path.count }
+            return $0.name < $1.name
+        }
+    }
+
+    public static func formatCookieHeader(_ records: [ImportedCookieRecord]) -> String {
+        records.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+    }
+
+    private static func cookiePathMatches(cookiePath: String, requestPath: String) -> Bool {
+        let cp = cookiePath.isEmpty ? "/" : cookiePath
+        if requestPath == cp { return true }
+        if requestPath.hasPrefix(cp) {
+            if cp.hasSuffix("/") { return true }
+            let nextIdx = requestPath.index(requestPath.startIndex, offsetBy: cp.count)
+            return nextIdx < requestPath.endIndex && requestPath[nextIdx] == "/"
+        }
+        return false
+    }
+
     // MARK: - Strict Single-Default-Browser & Single-Active-Profile Extraction
 
     public enum ExtractionResult: Sendable, Equatable {

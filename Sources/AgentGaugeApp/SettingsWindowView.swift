@@ -403,7 +403,7 @@ enum SettingsWindowMetrics {
     static let concentricCornerRadius: CGFloat = 18
     static let headerActionsWidth: CGFloat = 108
     static let preferenceControlWidth: CGFloat = 186
-    static let baseHeight: CGFloat = 556
+    static let baseHeight: CGFloat = 590
     static let permissionExtraHeight: CGFloat = 45
 
     static func height(accessibilityTrusted: Bool) -> CGFloat {
@@ -422,6 +422,7 @@ struct SettingsWindowView: View {
     @AppStorage("AgentGauge.didUseColorWheel.v2") private var didUseColorWheel = false
     @State private var showCatalog = false
     @State private var showBadgeStudio = false
+    @State private var showMonitoringSheet = false
     @State private var showUpdatePopover = false
     @State private var isSelectBarHovered = false
     @State private var isBadgeTriggerHovered = false
@@ -592,6 +593,9 @@ struct SettingsWindowView: View {
         }
         .sheet(isPresented: $showBadgeStudio) {
             BadgeCustomizationSheet(store: store, isPresented: $showBadgeStudio)
+        }
+        .sheet(isPresented: $showMonitoringSheet) {
+            MonitoringPreferencesSheet(store: store, isPresented: $showMonitoringSheet)
         }
         .onAppear {
             onHeightChange?(currentHeight)
@@ -933,7 +937,7 @@ struct SettingsWindowView: View {
 
             Divider().padding(.leading, 12).opacity(0.42)
 
-            // 5. 百分号 % (Last preference row, without leading '显示')
+            // 5. 百分号 %
             HStack(alignment: .center) {
                 Text("百分号 %")
                     .font(.system(size: 12))
@@ -949,9 +953,38 @@ struct SettingsWindowView: View {
             .padding(.horizontal, 12)
             .frame(height: 33)
 
+            Divider().padding(.leading, 12).opacity(0.42)
+
+            // 6. 监控预警与自动化（速率预测 · 可选通知 · --json CLI）
+            HStack(alignment: .center) {
+                Text("监控预警")
+                    .font(.system(size: 12))
+                    .help("配置消耗速率预测、可选本地预警通知、官方状态监测与 --json CLI")
+                Spacer()
+                Button {
+                    showMonitoringSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(store.alertSettings.enabled ? "已开启 (\(store.alertSettings.lowRemainingThresholdPercent)%)" : (store.burnRateForecastEnabled ? "速率预测" : "已关闭"))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .nativeGlassCapsuleButton()
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 33)
+
             Divider().opacity(0.48)
 
-            // 6. Fused Running Logs Footer (融合底座 · 收起态无 hover 杂色)
+            // 7. Fused Running Logs Footer (融合底座 · 收起态无 hover 杂色)
             FusedLogsFooterRow(isExpanded: $isLogsExpanded)
         }
         .nativeGlassSurface(cornerRadius: SettingsWindowMetrics.concentricCornerRadius)
@@ -1471,17 +1504,34 @@ private struct AgentListRow: View, Equatable {
                         .focusEffectDisabled()
                         .help(message)
 
-                        if snapshot != nil, let url = agentID.webLoginURL {
+                        if snapshot != nil, agentID.supportsBrowserLoginSync, let url = agentID.webLoginURL {
                             QuotaConnectionActions(
                                 url: url,
                                 needsLogin: snapshot?.requiresWebLogin == true,
                                 compact: true,
                                 onRefresh: onRefresh,
                                 onLogin: onLogin,
-                                onEmbeddedLogin: { AgentGaugeStore.shared.openEmbeddedWebLogin(for: agentID) },
+                                onEmbeddedLogin: agentID.usesWebKitSessionForQuota ? { AgentGaugeStore.shared.openEmbeddedWebLogin(for: agentID) } : nil,
                                 onRestoreLocal: onRestoreLocal
                             )
                             .font(.system(size: 10, weight: .medium))
+                        } else if agentID.authKind.acceptsAPIKey || agentID.authKind.requiresGatewayURL {
+                            Button {
+                                showDetailPopover = true
+                            } label: {
+                                HStack(alignment: .center, spacing: 3) {
+                                    Image(systemName: "key.fill")
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                    Text("配置")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                }
+                                .padding(.horizontal, 7.5)
+                                .frame(height: 20)
+                                .interactiveLiquidGlassCapsule()
+                            }
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
+                            .help("打开详情配置 API Key 或服务器地址")
                         } else {
                             Button {
                                 onRefresh()
@@ -1748,10 +1798,34 @@ private struct AgentDetailPopover: View {
                     .foregroundStyle(.secondary)
             }
 
+            if store.burnRateForecastEnabled, let forecast = liveSnap?.urgentBurnRateForecast() {
+                HStack(spacing: 5) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(forecast.isImminent ? Color.orange : Color.secondary)
+                    Text("\(forecast.windowLabel)：\(forecast.formattedSummary)")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(forecast.isImminent ? Color.orange : Color.secondary)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background((forecast.isImminent ? Color.orange.opacity(0.10) : Color.primary.opacity(0.045)), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+
+            if let statusReport = store.serviceStatuses[agentID] {
+                ServiceStatusBadgeRow(report: statusReport)
+            }
+
             if let err = liveSnap?.errorMessage, !err.isEmpty {
                 Text(err)
                     .font(.system(size: 10))
                     .foregroundStyle(.orange)
+            }
+
+            ProviderCredentialEditorView(agentID: agentID, store: store)
+
+            if let diag = store.diagnosticsByAgent[agentID], !diag.entries.isEmpty {
+                ConnectionDiagnosticsDisclosure(summary: diag)
             }
 
             Divider().opacity(0.45)
@@ -1775,23 +1849,31 @@ private struct AgentDetailPopover: View {
 
                 Spacer()
 
-                if let liveSnap, let url = agentID.webLoginURL {
+                if let liveSnap, agentID.supportsBrowserLoginSync, let url = agentID.webLoginURL {
                     QuotaConnectionActions(
                         url: url,
                         needsLogin: liveSnap.requiresWebLogin || !liveSnap.hasLiveReading,
                         onRefresh: nil,
                         onLogin: onLogin,
-                        onEmbeddedLogin: { store.openEmbeddedWebLogin(for: agentID) },
+                        onEmbeddedLogin: agentID.usesWebKitSessionForQuota ? { store.openEmbeddedWebLogin(for: agentID) } : nil,
                         onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
                             store.restoreLocalAutoDetection(for: agentID)
                         } : nil
                     )
                     .font(.system(size: 11, weight: .medium))
+                } else if let url = agentID.webLoginURL {
+                    Button("打开官网") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                    .focusEffectDisabled()
                 }
             }
         }
         .padding(12)
-        .frame(width: 268)
+        .frame(width: 296)
     }
 }
 
@@ -1970,6 +2052,7 @@ private struct AgentCatalogSheet: View {
 
     @State private var searchText: String = ""
     @State private var showInstalledOnly: Bool = false
+    @State private var selectedCategory: AgentCategory? = nil
 
     private let installedCount: Int = AgentID.allCases.filter(\.isInstalledOnMac).count
     private static let contentWidth: CGFloat = 420
@@ -1982,11 +2065,17 @@ private struct AgentCatalogSheet: View {
             if showInstalledOnly && !id.isInstalledOnMac {
                 return false
             }
+            if let cat = selectedCategory, id.category != cat {
+                return false
+            }
             if q.isEmpty { return true }
             return id.displayName.lowercased().contains(q)
                 || id.shortName.lowercased().contains(q)
+                || id.catalogDisplayName.lowercased().contains(q)
                 || id.rawValue.lowercased().contains(q)
                 || id.category.rawValue.lowercased().contains(q)
+                || id.authKind.badgeLabel.lowercased().contains(q)
+                || id.searchKeywords.contains(where: { $0.lowercased().contains(q) })
         }
     }
 
@@ -2028,7 +2117,7 @@ private struct AgentCatalogSheet: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    TextField("搜索 Claude、Cursor、Windsurf…", text: $searchText)
+                    TextField("搜索 Claude、Kiro、智谱、网关…", text: $searchText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11.5))
                     if !searchText.isEmpty {
@@ -2056,6 +2145,19 @@ private struct AgentCatalogSheet: View {
                     width: 156,
                     height: 26
                 )
+            }
+            .frame(width: Self.contentWidth)
+
+            // 3-category filter bar for browsing all 90 services cleanly
+            HStack(spacing: 5) {
+                categoryFilterPill(title: "全部分类", category: nil)
+                ForEach(AgentCategory.allCases, id: \.self) { cat in
+                    categoryFilterPill(title: cat.shortTabTitle, category: cat)
+                }
+                Spacer()
+                Text("\(filteredAgents.count) 项")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
             }
             .frame(width: Self.contentWidth)
 
@@ -2155,6 +2257,22 @@ private struct AgentCatalogSheet: View {
         .padding(.horizontal, 8.5)
         .frame(width: Self.tileWidth, height: 34)
         .nativeGlassSurface(cornerRadius: 10)
+    }
+
+    private func categoryFilterPill(title: String, category: AgentCategory?) -> some View {
+        let active = selectedCategory == category
+        return Button {
+            selectedCategory = category
+        } label: {
+            Text(title)
+                .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? .primary : .secondary)
+                .padding(.horizontal, 9)
+                .frame(height: 22)
+                .background(active ? Color.primary.opacity(0.11) : Color.primary.opacity(0.045), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
     }
 }
 

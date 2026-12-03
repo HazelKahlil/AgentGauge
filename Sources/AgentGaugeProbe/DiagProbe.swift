@@ -9,6 +9,19 @@ import Foundation
 struct DiagProbe {
     static func main() async {
         let argv = CommandLine.arguments
+        if argv.contains("--json") {
+            let filter: String? = {
+                if let idx = argv.firstIndex(of: "--agent"), idx + 1 < argv.count {
+                    return argv[idx + 1]
+                }
+                for a in argv where a.hasPrefix("--agent=") {
+                    return String(a.dropFirst("--agent=".count))
+                }
+                return nil
+            }()
+            print(QuotaJSONReport.cliJSONString(filterAgentRawValue: filter))
+            return
+        }
         if argv.contains("--verify-updater") {
             // 1. SemVer comparison edge cases
             precondition(UpdateManager.isRemoteNewer(remoteVersion: "1.3.0", remoteBuild: 130, currentVersion: "1.2.1", currentBuild: 121))

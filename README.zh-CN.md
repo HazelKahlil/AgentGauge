@@ -10,7 +10,7 @@
     <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v1.4.3-141413?style=flat-square" alt="Release v1.4.3" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
-    <img src="https://img.shields.io/badge/已支持-30%2B%20主流大模型与套餐-478577?style=flat-square" alt="30+ 主流大模型与套餐" />
+    <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/开源协议-MIT-77756f?style=flat-square" alt="MIT License" /></a>
   </p>
 
@@ -53,8 +53,8 @@
       <p><strong>11 种精选样式 · 全系光学水波</strong><br />涵盖截图顶栏时间、动态极性反相字、光圈扇叶扫描、像素 LED 点阵、博朗圆弧指针与低水位避让——统一搭载招牌微泡折射液态着色器。</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/apps-matrix.jpg" width="100%" alt="支持 30+ 主流大模型与套餐厂商" />
-      <p><strong>30+ 主流模型与套餐 · 持续扩展更多</strong><br />聚焦拥有真实订阅配额、Coding Plan 积分或官方 API 余额池的自研大模型与智能体，持续接入更多主流厂商。</p>
+      <img src="docs/assets/apps-matrix.jpg" width="100%" alt="支持 90 款主流 AI 服务、大模型与自建网关" />
+      <p><strong>90 款 AI 服务与自建网关 · 持续扩展</strong><br />完整覆盖 37 款 Coding Agent / AI IDE、34 款主流大模型订阅与 19 款 API 余额 / 自建网关，同时内置 44 个官方状态页故障监控、耗尽速率预测、脱敏连接诊断与 <code>--json</code> CLI 输出。</p>
     </td>
   </tr>
 </table>
@@ -116,12 +116,20 @@ cd AgentGauge
 
 ---
 
-## 已支持的主流模型与套餐厂商（30+ 持续扩展）
+## 已支持的 AI 服务、大模型与自建网关（共 90 款）
 
-| 类别 | 支持厂商与官方客户端 |
-| :--- | :--- |
-| **Coding Agent & AI IDE** | ChatGPT / Codex, Antigravity, Claude, Grok Build (Cursor), Grok Bot, Kimi Code, Windsurf, WorkBuddy, Trae, Kiro, VS Code (Copilot), Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm |
-| **自研大模型 · 官方套餐与 API** | Gemini, Grok, DeepSeek, Kimi, 智谱 GLM, 通义千问 Qwen, 豆包 Doubao, MiniMax, Perplexity, Le Chat (Mistral), Manus, Poe —— *持续接入更多主流厂商* |
+| 类别 | 数量 | 支持厂商、官方客户端与网关 |
+| :--- | :---: | :--- |
+| **Coding Agent & AI IDE** | **37** | ChatGPT / Codex, Antigravity, Claude, Grok Build (Cursor), Grok Bot, Kimi Code, Windsurf, WorkBuddy, Trae, Kiro (`kiro-cli` ACP), VS Code (Copilot), Gemini CLI, Grok CLI, Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm, JetBrains AI, OpenCode Go, Cline Pass, Factory (Droid), Kilo Code, Augment Code, Amp, Codebuff, Command Code, v0, Open Design, IBM Bob, GitKraken AI, xKiro, DevPass, HelmCode, TypeSafe |
+| **自研大模型与消费订阅** | **34** | Gemini, Grok, DeepSeek, Kimi, 智谱 GLM (中国站), Z.ai (国际站), 阿里云百炼 Coding Plan (Qwen), 阿里云 Token Plan, Qwen Cloud, 豆包 / 火山方舟, MiniMax (国际/国内双站), 阶跃星辰 StepFun, 小米 MiMo, Perplexity, Le Chat (Mistral), Manus, Poe, Notion AI, Raycast AI, T3 Chat, Abacus.AI, LongCat, ZoomMate, DimAgent, Ollama Cloud, Hugging Face, Synthetic, ElevenLabs, Chutes, Nous Portal, Sakana AI, Replicate, V2EX AI, Aixy |
+| **API 余额与自建网关** | **19** | sub2api, New API, LiteLLM, Bifrost, LLM Proxy, OpenAI Platform, xAI API, Vercel AI Gateway, SiliconFlow (国际站 / 中国站), DeepInfra, Venice AI, Hyper (Charm), Atlas Cloud, Neuralwatt, ClawRouter, TrustedRouter, ZenMux, Tripo 3D |
+
+### 进阶额度监控能力
+- **44 个官方服务状态页实时聚合**：覆盖 12 类官方状态平台（Statuspage、incident.io、Flashcat、Better Stack、Instatus、Upptime、Gatus、UptimeRobot、OpenCode、DeepInfra、IBM Bob、Google Cloud），按 Feed 去重缓存（5 分钟 TTL）。
+- **耗尽速率预测（Burn-Rate Forecast）**：针对报告真实周期长度的限额窗口自动估算预计耗尽剩余时间，在菜单栏、悬停卡片与详情页提前预警。
+- **按需本地通知预警（默认关闭）**：支持低额度阈值、额度满血重置恢复、连续探测失败与官方服务故障四类去重提醒。
+- **零泄密凭据保险箱与脱敏连接诊断**：API Key / 网关地址 / 会话 Cookie 独立保存于 `0600` 本地文件；详情页可一键复制自动抹除 Token、Authorization 与邮箱的诊断报告。
+- **脚本友好 CLI 输出**：`AgentGauge --json [--agent <id>]` 或 `AgentGaugeProbe --json [--agent <id>]` 零网络秒级输出最新非敏感额度快照，方便接入 tmux、SketchyBar 与终端状态栏。
 
 ---
 
@@ -144,7 +152,7 @@ AgentGauge 从底层设计上坚持 **100% 本地运行、源码完全可审计*
 AgentGauge/
 ├── Sources/
 │   ├── CNativeDockTile/      # macOS 原生 Dock 图块底层桥接
-│   ├── AgentGaugeCore/       # 16-bit 半精度 Metal 液态着色器、状态存储与 30+ 厂商 Provider
+│   ├── AgentGaugeCore/       # 16-bit 半精度 Metal 液态着色器、状态存储与 90 款服务 Provider / 监控引擎
 │   ├── AgentGaugeApp/        # 菜单栏全局看板 (MenuBarPopoverView)、悬停卡片与设置工作台
 │   ├── AgentGaugeCleanup/    # 崩溃安全的原生 Dock 图标自动还原守护进程
 │   └── AgentGaugeProbe/      # 命令行诊断与图块渲染校验工具

@@ -10,7 +10,7 @@
     <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v1.4.3-141413?style=flat-square" alt="Release v1.4.3" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/engine-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
-    <img src="https://img.shields.io/badge/supported-30%2B%20AI%20Models%20%26%20Plans-478577?style=flat-square" alt="30+ AI Models & Plans" />
+    <img src="https://img.shields.io/badge/supported-90%20AI%20Services%20%26%20Gateways-478577?style=flat-square" alt="90 AI Services & Gateways" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-77756f?style=flat-square" alt="MIT License" /></a>
   </p>
 
@@ -53,8 +53,8 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
       <p><strong>11 Curated Styles · Unified Optical Water</strong><br />Top-timer scrims, dynamic polarity-split numerals, camera aperture sweeps, pixel LED matrices, Braun arc needles, and low-water dodge — all sharing signature refracting bubble water.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/apps-matrix.jpg" width="100%" alt="30+ Supported AI Models & Coding Plans" />
-      <p><strong>30+ AI Models &amp; Plans · Continuously Growing</strong><br />Official Coding-Plan agents, AI IDEs, foundation-model subscriptions, and API currency balance pools — never fake <code>100%</code> placeholders on local wrappers.</p>
+      <img src="docs/assets/apps-matrix.jpg" width="100%" alt="90 Supported AI Services, Models & Gateways" />
+      <p><strong>90 AI Services &amp; Self-Hosted Gateways</strong><br />37 coding agents &amp; AI IDEs, 34 foundation-model subscriptions, and 19 API balance &amp; self-hosted gateway providers — plus 44 official status feeds, burn-rate forecasting, redacted diagnostics, and <code>--json</code> CLI output.</p>
     </td>
   </tr>
 </table>
@@ -112,12 +112,20 @@ cd AgentGauge
 
 ---
 
-## Supported Models & Coding Plans (30+ & Growing)
+## Supported AI Services, Models & Gateways (90 Total)
 
-| Category | Vendors & Official Desktop Apps |
-| :--- | :--- |
-| **Coding Agents & AI IDEs** | ChatGPT / Codex, Antigravity, Claude, Grok Build (Cursor), Grok Bot, Kimi Code, Windsurf, WorkBuddy, Trae, Kiro, VS Code (Copilot), Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm |
-| **Foundation Models & Token/API Plans** | Gemini, Grok, DeepSeek, Kimi, GLM (ChatGLM), Qwen, Doubao, MiniMax, Perplexity, Le Chat (Mistral), Manus, Poe — *with more providers continuously added* |
+| Category | Count | Vendors, Official Clients & Gateways |
+| :--- | :---: | :--- |
+| **Coding Agents & AI IDEs** | **37** | ChatGPT / Codex, Antigravity, Claude, Grok Build (Cursor), Grok Bot, Kimi Code, Windsurf, WorkBuddy, Trae, Kiro (`kiro-cli` ACP), VS Code (Copilot), Gemini CLI, Grok CLI, Qoder, Zed, Warp, Devin, IntelliJ IDEA, PyCharm, WebStorm, JetBrains AI, OpenCode Go, Cline Pass, Factory (Droid), Kilo Code, Augment Code, Amp, Codebuff, Command Code, v0, Open Design, IBM Bob, GitKraken AI, xKiro, DevPass, HelmCode, TypeSafe |
+| **Foundation Models & Plans** | **34** | Gemini, Grok, DeepSeek, Kimi, GLM / ChatGLM (CN), Z.ai (Intl), Alibaba Coding Plan (Qwen), Alibaba Token Plan, Qwen Cloud, Doubao / Volcengine, MiniMax (Intl/CN), StepFun, Xiaomi MiMo, Perplexity, Le Chat (Mistral), Manus, Poe, Notion AI, Raycast AI, T3 Chat, Abacus.AI, LongCat, ZoomMate, DimAgent, Ollama Cloud, Hugging Face, Synthetic, ElevenLabs, Chutes, Nous Portal, Sakana AI, Replicate, V2EX AI, Aixy |
+| **API Balances & Self-Hosted Gateways** | **19** | sub2api, New API, LiteLLM, Bifrost, LLM Proxy, OpenAI Platform, xAI API, Vercel AI Gateway, SiliconFlow (Intl / CN), DeepInfra, Venice AI, Hyper (Charm), Atlas Cloud, Neuralwatt, ClawRouter, TrustedRouter, ZenMux, Tripo 3D |
+
+### Advanced Monitoring Capabilities
+- **44 Official Service Status Feeds**: Aggregates live incident status across 12 status platforms (Statuspage, incident.io, Flashcat, Better Stack, Instatus, Upptime, Gatus, UptimeRobot, OpenCode, DeepInfra, IBM Bob, Google Cloud) with feed deduplication and 5-minute TTL caching.
+- **Burn-Rate Forecast**: Projects time-to-exhaustion on rate-limit windows that report true cycle length, surfacing early warnings across the menu bar, hover cards, and detail popovers.
+- **Opt-In Local Alerts (OFF by Default)**: Deduplicated macOS notifications for low quota, window reset recovery, consecutive probe failures, and official provider outages.
+- **0600 Local Credential Vault & Redacted Diagnostics**: Stores API keys, validated self-hosted gateway URLs, and manual session cookies in `0600` local storage; copy fully redacted connection diagnostics directly from Settings.
+- **Scriptable `--json` CLI**: Run `AgentGauge --json [--agent <id>]` or `AgentGaugeProbe --json [--agent <id>]` for instant, zero-network, non-sensitive JSON output in tmux, SketchyBar, or shell prompts.
 
 ---
 
@@ -140,7 +148,7 @@ AgentGauge is architected to be **100% local and auditable**:
 AgentGauge/
 ├── Sources/
 │   ├── CNativeDockTile/      # Low-level macOS Dock tile bridge
-│   ├── AgentGaugeCore/       # 16-bit half-float Metal shader, store & 30+ vendor providers
+│   ├── AgentGaugeCore/       # 16-bit half-float Metal shader, store, 90 providers & monitoring engine
 │   ├── AgentGaugeApp/        # MenuBarPopoverView, HoverTooltipPanel & Settings workbench
 │   ├── AgentGaugeCleanup/    # Crash-safe Dock icon restoration daemon
 │   └── AgentGaugeProbe/      # CLI diagnostics & tile verification tool

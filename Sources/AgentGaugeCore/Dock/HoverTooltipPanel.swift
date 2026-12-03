@@ -765,7 +765,21 @@ struct TooltipContentView: View {
                     .frame(height: 5)
                 }
 
-                // 3. Footer Metadata Pill (Credits / Reset Vouchers / Note)
+                // 3. Footer Metadata Pill (Credits / Reset Vouchers / Imminent Burn-Rate Warning)
+                if detailMode == .multiModel, let forecast = snapshot.urgentBurnRateForecast(), forecast.isImminent {
+                    HStack(spacing: 5) {
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.orange)
+                        Text(forecast.formattedSummary)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.orange)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.top, 1)
+                }
+
                 if detailMode == .multiModel, let sub = snapshot.subtitle, !sub.isEmpty {
                     HStack(spacing: 5) {
                         Image(systemName: "sparkles")
