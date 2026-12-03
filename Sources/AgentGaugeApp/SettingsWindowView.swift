@@ -423,12 +423,11 @@ struct SettingsWindowView: View {
     @State private var showCatalog = false
     @State private var showBadgeStudio = false
     @State private var showMonitoringSheet = false
-    @State private var showTokenSpendSheet = false
-    @ObservedObject private var spendStore = TokenSpendStore.shared
     @State private var showUpdatePopover = false
     @State private var isSelectBarHovered = false
     @State private var isBadgeTriggerHovered = false
     var onHeightChange: ((CGFloat) -> Void)?
+    var onOpenTokenSpend: (() -> Void)? = nil
 
     private var currentHeight: CGFloat {
         SettingsWindowMetrics.height(accessibilityTrusted: store.accessibilityTrusted)
@@ -598,11 +597,6 @@ struct SettingsWindowView: View {
         }
         .sheet(isPresented: $showMonitoringSheet) {
             MonitoringPreferencesSheet(store: store, isPresented: $showMonitoringSheet)
-        }
-        .sheet(isPresented: $showTokenSpendSheet) {
-            TokenSpendDetailSheet(spendStore: spendStore) {
-                showTokenSpendSheet = false
-            }
         }
         .onAppear {
             onHeightChange?(currentHeight)
@@ -969,7 +963,7 @@ struct SettingsWindowView: View {
                     .help("配置消耗速率预测、可选本地预警通知、官方状态监测与 --json CLI")
                 Spacer()
                 Button {
-                    showTokenSpendSheet = true
+                    onOpenTokenSpend?()
                 } label: {
                     HStack(spacing: 3) {
                         Text("Token 花费")

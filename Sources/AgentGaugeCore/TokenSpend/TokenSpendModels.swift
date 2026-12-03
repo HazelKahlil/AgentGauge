@@ -286,7 +286,7 @@ public enum TokenSpendSpan: String, CaseIterable, Identifiable, Codable, Sendabl
         case .today: return "今日"
         case .sevenDays: return "7天"
         case .thirtyDays: return "30天"
-        case .allTime: return "全部"
+        case .allTime: return "All"
         }
     }
 
@@ -318,9 +318,6 @@ public enum TokenSpendCurrency: String, CaseIterable, Identifiable, Codable, Sen
     public func format(_ usdAmount: Double, cnyPerUSD: Double = defaultCNYPerUSD, compact: Bool = false) -> String {
         let v = (self == .cny) ? (usdAmount * cnyPerUSD) : usdAmount
         if v <= 0.0001 { return "\(symbol)0.00" }
-        if compact && v >= 10_000 {
-            return String(format: "%@%.1fk", symbol, v / 1000.0)
-        }
         if compact && v >= 1000 {
             return String(format: "%@%.1fk", symbol, v / 1000.0)
         }
@@ -349,7 +346,7 @@ public enum TokenSpendCurrency: String, CaseIterable, Identifiable, Codable, Sen
     }
 }
 
-/// Atomic normalized token event produced by a local log reader.
+/// Atomic (or 15-minute rolled-up) normalized token event produced by a local log reader.
 public struct TokenSpendEvent: Codable, Sendable, Equatable {
     public let timestamp: Date
     public let client: TokenSpendClient
@@ -357,6 +354,8 @@ public struct TokenSpendEvent: Codable, Sendable, Equatable {
     public let tokens: TokenBreakdown
     public let dedupKey: String?
     public let isPartial: Bool
+    /// Number of underlying raw API turns represented by this event (`1` for atomic events; `>= 1` for rolled-up buckets).
+    public let eventCount: Int
 
     public init(
         timestamp: Date,
@@ -364,7 +363,8 @@ public struct TokenSpendEvent: Codable, Sendable, Equatable {
         modelID: String,
         tokens: TokenBreakdown,
         dedupKey: String? = nil,
-        isPartial: Bool = false
+        isPartial: Bool = false,
+        eventCount: Int = 1
     ) {
         self.timestamp = timestamp
         self.client = client
@@ -372,6 +372,22 @@ public struct TokenSpendEvent: Codable, Sendable, Equatable {
         self.tokens = tokens
         self.dedupKey = dedupKey
         self.isPartial = isPartial
+        self.eventCount = max(1, eventCount)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case timestamp, client, modelID, tokens, dedupKey, isPartial, eventCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.timestamp = try c.decode(Date.self, forKey: .timestamp)
+        self.client = try c.decode(TokenSpendClient.self, forKey: .client)
+        self.modelID = try c.decode(String.self, forKey: .modelID)
+        self.tokens = try c.decode(TokenBreakdown.self, forKey: .tokens)
+        self.dedupKey = try c.decodeIfPresent(String.self, forKey: .dedupKey)
+        self.isPartial = try c.decodeIfPresent(Bool.self, forKey: .isPartial) ?? false
+        self.eventCount = max(1, try c.decodeIfPresent(Int.self, forKey: .eventCount) ?? 1)
     }
 }
 

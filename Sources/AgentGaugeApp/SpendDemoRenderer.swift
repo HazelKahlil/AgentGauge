@@ -75,10 +75,21 @@ enum SpendDemoRenderer {
         let store = AgentGaugeStore.shared
         store.enablePromoDemoMode()
 
-        let spendStore = TokenSpendStore()
-        spendStore.loadBundle(realBundle, prices: prices, span: .thirtyDays)
+        // Preserve the user's real currency preference in UserDefaults while rendering both USD and CNY demos
+        let savedCurrencyPref = UserDefaults.standard.string(forKey: "AgentGauge.tokenSpendCurrency")
+        defer {
+            if let savedCurrencyPref {
+                UserDefaults.standard.set(savedCurrencyPref, forKey: "AgentGauge.tokenSpendCurrency")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "AgentGauge.tokenSpendCurrency")
+            }
+        }
 
-        // 1. Menu Bar Popover — Quota Tab with centered `额度 | 花费` switcher (Dark)
+        let spendStore = TokenSpendStore()
+        spendStore.currency = .usd
+        spendStore.loadBundle(realBundle, prices: prices, span: .allTime)
+
+        // 1. Menu Bar Popover — Quota Tab with geometrically centered `额度 | 花费` switcher (Dark)
         let quotaView = popoverBackdrop(isDark: true) {
             MenuBarPopoverView(
                 store: store,
@@ -94,7 +105,7 @@ enum SpendDemoRenderer {
         renderPNG(quotaView, size: CGSize(width: 488, height: 384), isDark: true,
                   to: outputDir.appendingPathComponent("demo-1-menubar-quota-switcher.png"))
 
-        // 2. Menu Bar Popover — Spend Tab (Dark, 30d real data)
+        // 2. Menu Bar Popover — Spend Tab (Dark, `All` real data)
         let spendDark = popoverBackdrop(isDark: true) {
             MenuBarPopoverView(
                 store: store,
@@ -108,15 +119,16 @@ enum SpendDemoRenderer {
             )
         }
         renderPNG(spendDark, size: CGSize(width: 488, height: 384), isDark: true,
-                  to: outputDir.appendingPathComponent("demo-2-menubar-spend-dark.png"))
+                  to: outputDir.appendingPathComponent("demo-2-menubar-spend-all-dark.png"))
 
-        // 3. Menu Bar Popover — Spend Tab (Light, 7d real data)
-        let spendStore7d = TokenSpendStore()
-        spendStore7d.loadBundle(realBundle, prices: prices, span: .sevenDays)
+        // 3. Menu Bar Popover — Spend Tab (Light, 30d real data in CNY to stress horizontal pill fit!)
+        let spendStore30d = TokenSpendStore()
+        spendStore30d.currency = .cny
+        spendStore30d.loadBundle(realBundle, prices: prices, span: .thirtyDays)
         let spendLight = popoverBackdrop(isDark: false) {
             MenuBarPopoverView(
                 store: store,
-                spendStore: spendStore7d,
+                spendStore: spendStore30d,
                 onOpenSettings: {},
                 onOpenLogin: { _ in },
                 onQuit: {},
@@ -126,9 +138,9 @@ enum SpendDemoRenderer {
             )
         }
         renderPNG(spendLight, size: CGSize(width: 488, height: 384), isDark: false,
-                  to: outputDir.appendingPathComponent("demo-3-menubar-spend-light.png"))
+                  to: outputDir.appendingPathComponent("demo-3-menubar-spend-cny-light.png"))
 
-        // 4. Deep-Dive Sheet — 16-week Braun Heatmap + Models + Full Accuracy Audit Table (Dark)
+        // 4. Deep-Dive Sheet — 16-week Braun Heatmap + Models + Full Accuracy Audit Table (Dark, All)
         let sheetDark = sheetBackdrop(isDark: true) {
             TokenSpendDetailSheet(spendStore: spendStore, fixedHeight: 770, onClose: {})
         }

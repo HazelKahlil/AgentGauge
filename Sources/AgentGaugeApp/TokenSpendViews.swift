@@ -19,16 +19,16 @@ private extension Color {
     static let agSage = Color.mineralHex("#478577")
     static let agTerracotta = Color.mineralHex("#C67A52")
     static let agViolet = Color.mineralHex("#857599")
+    static let agStone = Color.mineralHex("#8C8E94")
 }
 
-// MARK: - 1. Menu Bar Popover Token Spend Tab (448 x 302pt Harmony)
+// MARK: - 1. Menu Bar Popover Token Spend Tab (448 x 302pt / 270pt Harmony)
 
 struct MenuBarTokenSpendView: View {
     @ObservedObject var spendStore: TokenSpendStore
+    var isCompactHeight: Bool = false
     let onOpenDetailSheet: () -> Void
 
-    @State private var hoveredDayIndex: Int? = nil
-    @State private var hoveredHour: Int? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     private var report: TokenSpendReport { spendStore.report }
@@ -36,18 +36,24 @@ struct MenuBarTokenSpendView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerBand
-                .padding(.horizontal, 14)
-                .padding(.top, 11)
-                .padding(.bottom, 8)
+                .padding(.horizontal, 13)
+                .padding(.top, isCompactHeight ? 8 : 10)
+                .padding(.bottom, isCompactHeight ? 5 : 7)
 
             if spendStore.isScanning && !spendStore.hasScannedOnce {
                 scanningPlaceholder
             } else if report.isEmpty {
                 emptyPlaceholder
             } else {
-                chartBand
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
+                MenuBarSpendChartSection(
+                    report: report,
+                    span: spendStore.selectedSpan,
+                    currency: spendStore.currency,
+                    clientFilter: spendStore.clientFilter,
+                    isCompactHeight: isCompactHeight
+                )
+                .padding(.horizontal, 13)
+                .padding(.bottom, isCompactHeight ? 5 : 7)
 
                 Divider().opacity(0.32)
 
@@ -58,7 +64,7 @@ struct MenuBarTokenSpendView: View {
 
                 honestyFooter
                     .padding(.horizontal, 13)
-                    .frame(height: 26)
+                    .frame(height: 25)
             }
         }
         .onAppear {
@@ -69,12 +75,15 @@ struct MenuBarTokenSpendView: View {
     // MARK: Header Band
 
     private var headerBand: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2.5) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(spendStore.currency.format(report.totalCost.total))
-                        .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 20.5, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .layoutPriority(1)
                         .contentTransition(.numericText())
 
                     Button {
@@ -86,25 +95,30 @@ struct MenuBarTokenSpendView: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Color.primary.opacity(0.065), in: Capsule())
+                            .lineLimit(1)
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
-                    .help("切换美元 / 人民币折算显示")
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help("切换 USD / CNY 显示（按固定参考汇率 1 USD = 7.25 CNY 折算）")
 
                     if report.totalCost.cacheSavings >= 0.01 {
                         Text("缓存省 \(spendStore.currency.format(report.totalCost.cacheSavings, compact: true))")
-                            .font(.system(size: 9.5, weight: .semibold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 9, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(Color.agSage)
-                            .padding(.horizontal, 6)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .padding(.horizontal, 5.5)
                             .padding(.vertical, 1.5)
                             .background(Color.agSage.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
                     }
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("\(TokenSpendReport.formatCompactTokens(report.totalTokens.total)) tokens")
                         .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
 
                     if let ratio = report.totalTokens.cacheHitRatio {
                         Text("·")
@@ -112,6 +126,7 @@ struct MenuBarTokenSpendView: View {
                         Text("命中 \(Int((ratio * 100).rounded()))%")
                             .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
 
                     if let filter = spendStore.clientFilter {
@@ -126,6 +141,7 @@ struct MenuBarTokenSpendView: View {
                                     .frame(width: 5, height: 5)
                                 Text(filter.shortName)
                                     .font(.system(size: 9.5, weight: .semibold))
+                                    .lineLimit(1)
                                 Image(systemName: "xmark")
                                     .font(.system(size: 7.5, weight: .bold))
                             }
@@ -142,26 +158,25 @@ struct MenuBarTokenSpendView: View {
 
             Spacer(minLength: 4)
 
-            // Period Micro-Pills (`今日 · 7天 · 30天`)
-            HStack(spacing: 2) {
-                ForEach([TokenSpendSpan.today, .sevenDays, .thirtyDays]) { span in
+            // Period Micro-Pills (`今日 · 7天 · 30天 · All`) — fixed horizontal size prevents wrapping under large CNY values
+            HStack(spacing: 1.5) {
+                ForEach(TokenSpendSpan.allCases) { span in
                     let active = spendStore.selectedSpan == span
                     Button {
                         withAnimation(.easeOut(duration: 0.16)) {
                             spendStore.selectedSpan = span
-                            hoveredDayIndex = nil
-                            hoveredHour = nil
                         }
                     } label: {
                         Text(span.compactLabel)
-                            .font(.system(size: 10, weight: active ? .semibold : .medium))
+                            .font(.system(size: 9.5, weight: active ? .semibold : .medium))
                             .foregroundStyle(active ? .primary : .secondary)
-                            .padding(.horizontal, 7)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 3.5)
                             .background {
                                 if active {
                                     Capsule()
-                                        .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.88))
+                                        .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.90))
                                         .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
                                 }
                             }
@@ -172,191 +187,17 @@ struct MenuBarTokenSpendView: View {
             }
             .padding(2)
             .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
-        }
-    }
-
-    // MARK: Braun Rhythm Micro-Bar Chart
-
-    private var chartBand: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Text(chartCaptionLeft)
-                    .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(isHoveringChart ? .primary : .secondary)
-                    .lineLimit(1)
-
-                Spacer()
-
-                Text(chartPeakLabel)
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-            }
-
-            if spendStore.selectedSpan == .today {
-                hourlyBars
-                    .frame(height: 52)
-            } else {
-                dailyBars
-                    .frame(height: 52)
-            }
-        }
-    }
-
-    private var isHoveringChart: Bool {
-        hoveredDayIndex != nil || hoveredHour != nil
-    }
-
-    private var chartCaptionLeft: String {
-        if spendStore.selectedSpan == .today {
-            if let hr = hoveredHour, hr < report.todayHours.count {
-                let b = report.todayHours[hr]
-                return String(format: "%02d:00–%02d:59 · %@ · %@", hr, hr,
-                              spendStore.currency.format(b.cost.total),
-                              TokenSpendReport.formatCompactTokens(b.tokens.total))
-            }
-            return "今日 24 小时节奏 · \(report.eventsCount) 次请求"
-        }
-
-        if let idx = hoveredDayIndex, idx >= 0, idx < report.days.count {
-            let d = report.days[idx]
-            return "\(Self.shortDateFormatter.string(from: d.date)) · \(spendStore.currency.format(d.cost.total)) · \(TokenSpendReport.formatCompactTokens(d.tokens.total))"
-        }
-        let divisor = max(1, report.activeDays)
-        let avg = report.totalCost.total / Double(divisor)
-        let streakText = report.currentStreakDays > 0 ? " · 连续 \(report.currentStreakDays) 天" : ""
-        return "活跃日均 \(spendStore.currency.format(avg))\(streakText)"
-    }
-
-    private var chartPeakLabel: String {
-        if spendStore.selectedSpan == .today {
-            let peak = report.todayHours.map(\.cost.total).max() ?? 0
-            return peak > 0 ? "峰值 \(spendStore.currency.format(peak, compact: true))/h" : ""
-        }
-        let peak = report.days.map(\.cost.total).max() ?? 0
-        return peak > 0 ? "峰值 \(spendStore.currency.format(peak, compact: true))/日" : ""
-    }
-
-    private var dailyBars: some View {
-        let items = report.days
-        let maxVal = max(items.map(\.cost.total).max() ?? 0, 0.0001)
-        let useTokens = (items.map(\.cost.total).max() ?? 0) <= 0.0001
-        let maxTok = max(Double(items.map(\.tokens.total).max() ?? 0), 1.0)
-        let barColor = spendStore.clientFilter.map { Color.mineralHex($0.accentHex) } ?? Color.agSlate
-
-        return GeometryReader { geo in
-            let count = max(1, items.count)
-            let spacing: CGFloat = count <= 10 ? 5.0 : 2.5
-            let barW = max(3.0, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-            let maxH = geo.size.height - 13
-
-            VStack(spacing: 3) {
-                HStack(alignment: .bottom, spacing: spacing) {
-                    ForEach(Array(items.enumerated()), id: \.offset) { idx, day in
-                        let val = useTokens ? Double(day.tokens.total) : day.cost.total
-                        let frac = useTokens ? (val / maxTok) : (val / maxVal)
-                        let h: CGFloat = val > 0 ? max(4.0, CGFloat(frac) * maxH) : 2.0
-                        let isHovered = hoveredDayIndex == idx
-                        let isToday = idx == items.count - 1
-
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: count <= 10 ? 3.5 : 2.0, style: .continuous)
-                                .fill(
-                                    val > 0
-                                        ? barColor.opacity(isHovered ? 1.0 : (isToday ? 0.88 : 0.56))
-                                        : Color.primary.opacity(0.08)
-                                )
-                                .frame(width: barW, height: h)
-                        }
-                        .frame(width: barW, height: maxH)
-                        .contentShape(Rectangle())
-                        .onHover { inside in
-                            hoveredDayIndex = inside ? idx : (hoveredDayIndex == idx ? nil : hoveredDayIndex)
-                        }
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
-                }
-
-                // Clean axis endpoints (start / mid / today)
-                HStack {
-                    if let first = items.first {
-                        Text(Self.axisDateFormatter.string(from: first.date))
-                    }
-                    Spacer()
-                    if items.count >= 7 {
-                        Text(Self.axisDateFormatter.string(from: items[items.count / 2].date))
-                        Spacer()
-                    }
-                    Text("今天")
-                }
-                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.tertiary)
-            }
-        }
-    }
-
-    private var hourlyBars: some View {
-        let items = report.todayHours
-        let maxCost = items.map(\.cost.total).max() ?? 0
-        let useTokens = maxCost <= 0.0001
-        let maxTok = max(Double(items.map(\.tokens.total).max() ?? 0), 1.0)
-        let barColor = spendStore.clientFilter.map { Color.mineralHex($0.accentHex) } ?? Color.agSage
-
-        return GeometryReader { geo in
-            let spacing: CGFloat = 2.5
-            let barW = max(3.0, (geo.size.width - spacing * 23) / 24.0)
-            let maxH = geo.size.height - 13
-
-            VStack(spacing: 3) {
-                HStack(alignment: .bottom, spacing: spacing) {
-                    ForEach(items) { bucket in
-                        let val = useTokens ? Double(bucket.tokens.total) : bucket.cost.total
-                        let frac = useTokens ? (val / maxTok) : (val / max(maxCost, 0.0001))
-                        let h: CGFloat = val > 0 ? max(4.0, CGFloat(frac) * maxH) : 2.0
-                        let isHovered = hoveredHour == bucket.hour
-
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: 2.0, style: .continuous)
-                                .fill(val > 0 ? barColor.opacity(isHovered ? 1.0 : 0.70) : Color.primary.opacity(0.08))
-                                .frame(width: barW, height: h)
-                        }
-                        .frame(width: barW, height: maxH)
-                        .contentShape(Rectangle())
-                        .onHover { inside in
-                            hoveredHour = inside ? bucket.hour : (hoveredHour == bucket.hour ? nil : hoveredHour)
-                        }
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
-                }
-
-                HStack {
-                    Text("00:00")
-                    Spacer()
-                    Text("06:00")
-                    Spacer()
-                    Text("12:00")
-                    Spacer()
-                    Text("18:00")
-                    Spacer()
-                    Text("23:00")
-                }
-                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.tertiary)
-            }
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
     // MARK: Split Breakdown Band (Clients | Models + Braun Composition Strip)
 
     private var splitBreakdownBand: some View {
-        HStack(spacing: 0) {
+        let maxRows = isCompactHeight ? 3 : 4
+        return HStack(spacing: 0) {
             // Left Column: Top Local Tools (click to filter)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: isCompactHeight ? 3.5 : 4) {
                 HStack {
                     Text("按工具")
                         .font(.system(size: 9.5, weight: .semibold))
@@ -367,7 +208,7 @@ struct MenuBarTokenSpendView: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                ForEach(report.clients.prefix(4)) { item in
+                ForEach(report.clients.prefix(maxRows)) { item in
                     let isActive = spendStore.clientFilter == item.client
                     let accent = Color.mineralHex(item.client.accentHex)
                     Button {
@@ -375,11 +216,11 @@ struct MenuBarTokenSpendView: View {
                             spendStore.clientFilter = isActive ? nil : item.client
                         }
                     } label: {
-                        VStack(spacing: 2.5) {
+                        VStack(spacing: 2) {
                             HStack(spacing: 5) {
                                 Circle()
                                     .fill(accent)
-                                    .frame(width: 6, height: 6)
+                                    .frame(width: 5.5, height: 5.5)
                                 Text(item.client.shortName)
                                     .font(.system(size: 10.5, weight: isActive ? .semibold : .medium))
                                     .foregroundStyle(.primary)
@@ -390,6 +231,7 @@ struct MenuBarTokenSpendView: View {
                                      : TokenSpendReport.formatCompactTokens(item.tokens.total))
                                     .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
                                     .foregroundStyle(item.cost.total > 0.0001 ? .primary : .secondary)
+                                    .lineLimit(1)
                             }
                             GeometryReader { g in
                                 ZStack(alignment: .leading) {
@@ -401,9 +243,9 @@ struct MenuBarTokenSpendView: View {
                             }
                             .frame(height: 2.5)
                         }
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2.5)
-                        .background(isActive ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1.5)
+                        .background(isActive ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -412,13 +254,13 @@ struct MenuBarTokenSpendView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, isCompactHeight ? 5 : 7)
             .frame(width: 204)
 
             Divider().opacity(0.30)
 
-            // Right Column: Top Models + Razor-Thin 4-Part Braun Token Bar
-            VStack(alignment: .leading, spacing: 5) {
+            // Right Column: Top Models + Razor-Thin Braun Token Composition Strip
+            VStack(alignment: .leading, spacing: isCompactHeight ? 3.5 : 4) {
                 HStack {
                     Text("主力模型")
                         .font(.system(size: 9.5, weight: .semibold))
@@ -429,7 +271,7 @@ struct MenuBarTokenSpendView: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                ForEach(report.models.prefix(4)) { m in
+                ForEach(report.models.prefix(maxRows)) { m in
                     HStack(spacing: 5) {
                         Text(m.displayName)
                             .font(.system(size: 10.5, weight: .medium))
@@ -441,36 +283,40 @@ struct MenuBarTokenSpendView: View {
                             Text(spendStore.currency.format(m.cost.total))
                                 .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
                                 .foregroundStyle(.primary)
+                                .lineLimit(1)
                         } else {
                             Text("\(TokenSpendReport.formatCompactTokens(m.tokens.total)) · 未定价")
                                 .font(.system(size: 9, weight: .medium).monospacedDigit())
                                 .foregroundStyle(.tertiary)
+                                .lineLimit(1)
                         }
                     }
                     .padding(.vertical, 0.5)
                 }
 
-                Spacer(minLength: 3)
+                Spacer(minLength: 2)
 
-                // Braun 4-part Token Composition Micro-Strip
                 tokenCompositionStrip(report.totalTokens)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, isCompactHeight ? 5 : 7)
             .frame(maxWidth: .infinity)
         }
     }
 
     private func tokenCompositionStrip(_ t: TokenBreakdown) -> some View {
-        let total = max(Double(t.classifiedTotal), 1.0)
-        let fIn = Double(t.input) / total
-        let fCR = Double(t.cacheRead) / total
-        let fCW = Double(t.cacheWrite) / total
-        let fOut = Double(t.output) / total
+        // Use total (including unclassified) as denominator so partial sources like Hermes never falsely claim 100% output.
+        let hasUnclassified = t.unclassified > 0
+        let denom = max(Double(hasUnclassified ? t.total : t.classifiedTotal), 1.0)
+        let fIn = Double(t.input) / denom
+        let fCR = Double(t.cacheRead) / denom
+        let fCW = Double(t.cacheWrite) / denom
+        let fOut = Double(t.output) / denom
+        let fUncl = Double(t.unclassified) / denom
 
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 3.5) {
             GeometryReader { geo in
-                let w = max(0, geo.size.width - 3)
+                let w = max(0, geo.size.width - 4)
                 HStack(spacing: 1) {
                     if fCR > 0.005 {
                         Capsule().fill(Color.agSage).frame(width: max(2, w * fCR))
@@ -484,17 +330,33 @@ struct MenuBarTokenSpendView: View {
                     if fOut > 0.005 {
                         Capsule().fill(Color.agViolet).frame(width: max(2, w * fOut))
                     }
+                    if hasUnclassified && fUncl > 0.005 {
+                        Capsule().fill(Color.agStone.opacity(0.75)).frame(width: max(2, w * fUncl))
+                    }
                 }
             }
             .frame(height: 4.5)
 
-            HStack(spacing: 6) {
-                legendDot("缓读", frac: fCR, tokens: t.cacheRead, color: .agSage)
-                legendDot("输入", frac: fIn, tokens: t.input, color: .agSlate)
-                if t.cacheWrite > 0 {
-                    legendDot("缓写", frac: fCW, tokens: t.cacheWrite, color: .agTerracotta)
+            let legendItems: [(title: String, frac: Double, tokens: Int, color: Color)] = {
+                var items: [(String, Double, Int, Color)] = []
+                if t.cacheRead > 0 || !hasUnclassified { items.append(("缓读", fCR, t.cacheRead, .agSage)) }
+                if t.input > 0 || !hasUnclassified { items.append(("输入", fIn, t.input, .agSlate)) }
+                if t.cacheWrite > 0 { items.append(("缓写", fCW, t.cacheWrite, .agTerracotta)) }
+                if t.output > 0 || items.isEmpty { items.append(("输出", fOut, t.output, .agViolet)) }
+                if hasUnclassified && (fUncl >= 0.01 || items.count < 4) {
+                    items.append(("未分", fUncl, t.unclassified, .agStone))
                 }
-                legendDot("输出", frac: fOut, tokens: t.output, color: .agViolet)
+                // Cap at 4 legend entries (keeping largest shares) so 218pt right column NEVER truncates to `...`
+                if items.count > 4 {
+                    items = Array(items.sorted { $0.2 > $1.2 }.prefix(4))
+                }
+                return items
+            }()
+
+            HStack(spacing: 5) {
+                ForEach(Array(legendItems.enumerated()), id: \.offset) { _, item in
+                    legendDot(item.title, frac: item.frac, tokens: item.tokens, color: item.color)
+                }
             }
         }
     }
@@ -547,9 +409,9 @@ struct MenuBarTokenSpendView: View {
     private var honestyFooterText: String {
         let dropped = report.audit.reduce(0) { $0 + $1.duplicatesDropped + $1.forkReplaysDropped }
         if report.unpricedTokens > 0 {
-            return "API 牌价折算 · 已去重 \(dropped) 条 · 含 \(TokenSpendReport.formatCompactTokens(report.unpricedTokens)) 未定价"
+            return "API 牌价折算 · 全库去重 \(dropped) 条 · 含 \(TokenSpendReport.formatCompactTokens(report.unpricedTokens)) 未定价"
         }
-        return "API 牌价折算 · 本地日志已去重 \(dropped) 条"
+        return "API 牌价折算 · 全库日志已去重 \(dropped) 条"
     }
 
     private var scanningPlaceholder: some View {
@@ -582,6 +444,237 @@ struct MenuBarTokenSpendView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+
+// MARK: - Isolated Menu Bar Chart Section (Hover state never diffs parent popover!)
+
+private struct MenuBarSpendChartSection: View {
+    let report: TokenSpendReport
+    let span: TokenSpendSpan
+    let currency: TokenSpendCurrency
+    let clientFilter: TokenSpendClient?
+    let isCompactHeight: Bool
+
+    @State private var hoveredDayIndex: Int? = nil
+    @State private var hoveredHour: Int? = nil
+
+    private struct ChartBarBucket {
+        let startDate: Date
+        let endDate: Date
+        let dayCount: Int
+        let tokens: Int
+        let costUSD: Double
+        /// Normalized per-day average so trailing partial buckets in `All` mode never show an artificial cliff drop.
+        var dailyAvgCostUSD: Double { costUSD / Double(max(1, dayCount)) }
+        var dailyAvgTokens: Double { Double(tokens) / Double(max(1, dayCount)) }
+    }
+
+    private static func buildDisplayBars(from items: [TokenSpendDayBucket]) -> [ChartBarBucket] {
+        guard !items.isEmpty else { return [] }
+        if items.count <= 42 {
+            return items.map {
+                ChartBarBucket(startDate: $0.date, endDate: $0.date, dayCount: 1, tokens: $0.tokens.total, costUSD: $0.cost.total)
+            }
+        }
+        let targetBars = 36
+        let groupSize = Int(ceil(Double(items.count) / Double(targetBars)))
+        var out: [ChartBarBucket] = []
+        out.reserveCapacity(targetBars)
+        var i = 0
+        while i < items.count {
+            let end = min(i + groupSize, items.count)
+            let slice = items[i..<end]
+            let sumTok = slice.reduce(0) { $0 + $1.tokens.total }
+            let sumCost = slice.reduce(0.0) { $0 + $1.cost.total }
+            out.append(ChartBarBucket(
+                startDate: slice.first!.date,
+                endDate: slice.last!.date,
+                dayCount: end - i,
+                tokens: sumTok,
+                costUSD: sumCost
+            ))
+            i = end
+        }
+        return out
+    }
+
+    var body: some View {
+        let bars = (span == .today) ? [] : Self.buildDisplayBars(from: report.days)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(captionLeft(bars: bars))
+                    .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle((hoveredDayIndex != nil || hoveredHour != nil) ? .primary : .secondary)
+                    .lineLimit(1)
+
+                Spacer()
+
+                Text(peakLabel)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+
+            if span == .today {
+                hourlyBars
+                    .frame(height: isCompactHeight ? 42 : 48)
+            } else {
+                dailyBars(bars)
+                    .frame(height: isCompactHeight ? 42 : 48)
+            }
+        }
+        .onChange(of: span) { _, _ in
+            hoveredDayIndex = nil
+            hoveredHour = nil
+        }
+    }
+
+    private func captionLeft(bars: [ChartBarBucket]) -> String {
+        if span == .today {
+            if let hr = hoveredHour, hr < report.todayHours.count {
+                let b = report.todayHours[hr]
+                return String(format: "%02d:00–%02d:59 · %@ · %@", hr, hr,
+                              currency.format(b.cost.total),
+                              TokenSpendReport.formatCompactTokens(b.tokens.total))
+            }
+            return "今日 24 小时节奏 · \(report.eventsCount) 次请求"
+        }
+
+        if let idx = hoveredDayIndex, idx >= 0, idx < bars.count {
+            let b = bars[idx]
+            if b.dayCount == 1 {
+                return "\(Self.shortDateFormatter.string(from: b.startDate)) · \(currency.format(b.costUSD)) · \(TokenSpendReport.formatCompactTokens(b.tokens))"
+            }
+            return "\(Self.axisDateFormatter.string(from: b.startDate))–\(Self.axisDateFormatter.string(from: b.endDate)) · 日均 \(currency.format(b.dailyAvgCostUSD)) · 共 \(currency.format(b.costUSD))"
+        }
+        let divisor = max(1, report.activeDays)
+        let avg = report.totalCost.total / Double(divisor)
+        let streakText = report.currentStreakDays > 0 ? " · 连续 \(report.currentStreakDays) 天" : ""
+        return "活跃日均 \(currency.format(avg))\(streakText)"
+    }
+
+    private var peakLabel: String {
+        if span == .today {
+            let peak = report.todayHours.map(\.cost.total).max() ?? 0
+            return peak > 0 ? "峰值 \(currency.format(peak, compact: true))/h" : ""
+        }
+        let peak = report.days.map(\.cost.total).max() ?? 0
+        return peak > 0 ? "峰值 \(currency.format(peak, compact: true))/日" : ""
+    }
+
+    private func dailyBars(_ items: [ChartBarBucket]) -> some View {
+        let maxAvgCost = items.map(\.dailyAvgCostUSD).max() ?? 0
+        let maxVal = max(maxAvgCost, 0.0001)
+        let useTokens = maxAvgCost <= 0.0001
+        let maxTok = max(items.map(\.dailyAvgTokens).max() ?? 0, 1.0)
+        let barColor = clientFilter.map { Color.mineralHex($0.accentHex) } ?? Color.agSlate
+
+        return GeometryReader { geo in
+            let count = max(1, items.count)
+            let spacing: CGFloat = count <= 10 ? 5.0 : 2.5
+            let barW = max(2.0, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            let maxH = geo.size.height - 13
+
+            VStack(spacing: 3) {
+                HStack(alignment: .bottom, spacing: spacing) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { idx, bar in
+                        let val = useTokens ? bar.dailyAvgTokens : bar.dailyAvgCostUSD
+                        let frac = useTokens ? (val / maxTok) : (val / maxVal)
+                        let h: CGFloat = val > 0 ? max(4.0, CGFloat(frac) * maxH) : 2.0
+                        let isHovered = hoveredDayIndex == idx
+                        let isLatest = idx == items.count - 1
+
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            RoundedRectangle(cornerRadius: count <= 10 ? 3.5 : 2.0, style: .continuous)
+                                .fill(
+                                    val > 0
+                                        ? barColor.opacity(isHovered ? 1.0 : (isLatest ? 0.88 : 0.56))
+                                        : Color.primary.opacity(0.08)
+                                )
+                                .frame(width: barW, height: h)
+                        }
+                        .frame(width: barW, height: maxH)
+                        .contentShape(Rectangle())
+                        .onHover { inside in
+                            hoveredDayIndex = inside ? idx : (hoveredDayIndex == idx ? nil : hoveredDayIndex)
+                        }
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
+                }
+
+                HStack {
+                    if let first = items.first {
+                        Text(Self.axisDateFormatter.string(from: first.startDate))
+                    }
+                    Spacer()
+                    if items.count >= 7 {
+                        Text(Self.axisDateFormatter.string(from: items[items.count / 2].startDate))
+                        Spacer()
+                    }
+                    Text("今天")
+                }
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private var hourlyBars: some View {
+        let items = report.todayHours
+        let maxCost = items.map(\.cost.total).max() ?? 0
+        let useTokens = maxCost <= 0.0001
+        let maxTok = max(Double(items.map(\.tokens.total).max() ?? 0), 1.0)
+        let barColor = clientFilter.map { Color.mineralHex($0.accentHex) } ?? Color.agSage
+
+        return GeometryReader { geo in
+            let spacing: CGFloat = 2.5
+            let barW = max(3.0, (geo.size.width - spacing * 23) / 24.0)
+            let maxH = geo.size.height - 13
+
+            VStack(spacing: 3) {
+                HStack(alignment: .bottom, spacing: spacing) {
+                    ForEach(items) { bucket in
+                        let val = useTokens ? Double(bucket.tokens.total) : bucket.cost.total
+                        let frac = useTokens ? (val / maxTok) : (val / max(maxCost, 0.0001))
+                        let h: CGFloat = val > 0 ? max(4.0, CGFloat(frac) * maxH) : 2.0
+                        let isHovered = hoveredHour == bucket.hour
+
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            RoundedRectangle(cornerRadius: 2.0, style: .continuous)
+                                .fill(val > 0 ? barColor.opacity(isHovered ? 1.0 : 0.70) : Color.primary.opacity(0.08))
+                                .frame(width: barW, height: h)
+                        }
+                        .frame(width: barW, height: maxH)
+                        .contentShape(Rectangle())
+                        .onHover { inside in
+                            hoveredHour = inside ? bucket.hour : (hoveredHour == bucket.hour ? nil : hoveredHour)
+                        }
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
+                }
+
+                HStack {
+                    Text("00:00")
+                    Spacer()
+                    Text("06:00")
+                    Spacer()
+                    Text("12:00")
+                    Spacer()
+                    Text("18:00")
+                    Spacer()
+                    Text("23:00")
+                }
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.tertiary)
+            }
+        }
+    }
 
     private static let shortDateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -596,7 +689,7 @@ struct MenuBarTokenSpendView: View {
     }()
 }
 
-// MARK: - 2. Spacious Deep-Dive Sheet (Braun Heatmap + Full Models + Accuracy Audit)
+// MARK: - 2. Spacious Deep-Dive Window / Sheet (Braun Heatmap + Full Models + Accuracy Audit)
 
 struct TokenSpendDetailSheet: View {
     @ObservedObject var spendStore: TokenSpendStore
@@ -604,7 +697,6 @@ struct TokenSpendDetailSheet: View {
     var isStandaloneWindow: Bool = false
     let onClose: () -> Void
 
-    @State private var hoveredHeatmapDay: TokenSpendDayBucket? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     private var report: TokenSpendReport { spendStore.report }
@@ -630,7 +722,7 @@ struct TokenSpendDetailSheet: View {
 
                     Spacer()
 
-                    // Span Picker
+                    // Span Picker (`今日 · 7天 · 30天 · All`)
                     HStack(spacing: 2) {
                         ForEach(TokenSpendSpan.allCases) { span in
                             let active = spendStore.selectedSpan == span
@@ -642,16 +734,24 @@ struct TokenSpendDetailSheet: View {
                                 Text(span.compactLabel)
                                     .font(.system(size: 10.5, weight: active ? .semibold : .medium))
                                     .foregroundStyle(active ? .primary : .secondary)
+                                    .lineLimit(1)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
-                                    .background(active ? Color.primary.opacity(0.10) : Color.clear, in: Capsule())
+                                    .background {
+                                        if active {
+                                            Capsule()
+                                                .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.90))
+                                                .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
+                                        }
+                                    }
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
                         }
                     }
                     .padding(2)
-                    .background(Color.primary.opacity(0.05), in: Capsule())
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
+                    .fixedSize(horizontal: true, vertical: false)
 
                     Button {
                         spendStore.toggleCurrency()
@@ -664,6 +764,7 @@ struct TokenSpendDetailSheet: View {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
+                    .help("切换 USD / CNY 显示（按固定参考汇率 1 USD = 7.25 CNY 折算）")
 
                     Button {
                         spendStore.rescan()
@@ -691,7 +792,11 @@ struct TokenSpendDetailSheet: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: 11) {
                         kpiStrip
-                        braunHeatmapCard
+                        BraunHeatmapSection(
+                            days: report.heatmapDays,
+                            currency: spendStore.currency,
+                            cardSurface: cardSurface
+                        )
                         breakdownSplitCards
                         accuracyAuditCard
                     }
@@ -705,11 +810,12 @@ struct TokenSpendDetailSheet: View {
     }
 
     private var kpiStrip: some View {
-        HStack(spacing: 9) {
+        let promptCost = report.totalCost.input + report.totalCost.cacheWrite + report.totalCost.cacheRead
+        return HStack(spacing: 9) {
             kpiTile(
                 title: "折算花费（\(spendStore.selectedSpan.compactLabel)）",
                 value: spendStore.currency.format(report.totalCost.total),
-                sub: "输入 \(spendStore.currency.format(report.totalCost.input, compact: true)) · 输出 \(spendStore.currency.format(report.totalCost.output, compact: true))",
+                sub: "提示词 \(spendStore.currency.format(promptCost, compact: true)) · 输出 \(spendStore.currency.format(report.totalCost.output, compact: true))",
                 tint: .agSlate
             )
             kpiTile(
@@ -743,115 +849,16 @@ struct TokenSpendDetailSheet: View {
                 .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(tint)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Text(sub)
                 .font(.system(size: 9.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.82)
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
-        )
-    }
-
-    // MARK: 16-Week Braun Dot-Matrix Heatmap
-
-    private var braunHeatmapCard: some View {
-        let days = report.heatmapDays
-        let weeks = stride(from: 0, to: days.count, by: 7).map { idx in
-            Array(days[idx..<min(idx + 7, days.count)])
-        }
-        let nonZeroVals = days
-            .map { $0.cost.total > 0 ? $0.cost.total : Double($0.tokens.total) / 1_000_000.0 }
-            .filter { $0 > 0 }
-            .sorted()
-        let p25 = nonZeroVals.isEmpty ? 0.0 : nonZeroVals[nonZeroVals.count / 4]
-        let p55 = nonZeroVals.isEmpty ? 0.0 : nonZeroVals[(nonZeroVals.count * 55) / 100]
-        let p85 = nonZeroVals.isEmpty ? 0.0 : nonZeroVals[(nonZeroVals.count * 85) / 100]
-
-        func heatLevel(_ val: Double) -> Int {
-            guard val > 0 else { return 0 }
-            if val <= p25 { return 1 }
-            if val <= p55 { return 2 }
-            if val <= p85 { return 3 }
-            return 4
-        }
-
-        func cellColor(_ level: Int) -> Color {
-            switch level {
-            case 0: return Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.055)
-            case 1: return Color.agSage.opacity(colorScheme == .dark ? 0.24 : 0.22)
-            case 2: return Color.agSage.opacity(colorScheme == .dark ? 0.46 : 0.44)
-            case 3: return Color.agSage.opacity(colorScheme == .dark ? 0.74 : 0.72)
-            default: return Color.agSage.opacity(1.0)
-            }
-        }
-
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text("近 16 周消耗密度（Braun 分位点阵）")
-                    .font(.system(size: 11.5, weight: .semibold))
-                Spacer()
-                if let hd = hoveredHeatmapDay {
-                    Text("\(Self.dayFmt.string(from: hd.date)) · \(spendStore.currency.format(hd.cost.total)) · \(TokenSpendReport.formatCompactTokens(hd.tokens.total))")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.primary)
-                } else {
-                    HStack(spacing: 4) {
-                        Text("低")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
-                        ForEach(0..<5, id: \.self) { lvl in
-                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(cellColor(lvl))
-                                .frame(width: 9, height: 9)
-                        }
-                        Text("高")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-            }
-
-            HStack(spacing: 4) {
-                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
-                    VStack(spacing: 3.5) {
-                        ForEach(week) { bucket in
-                            let raw = bucket.cost.total > 0 ? bucket.cost.total : Double(bucket.tokens.total) / 1_000_000.0
-                            let lvl = heatLevel(raw)
-                            let isHovered = hoveredHeatmapDay?.date == bucket.date
-                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(cellColor(lvl))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                        .strokeBorder(isHovered ? Color.primary.opacity(0.65) : Color.clear, lineWidth: 1)
-                                )
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 9.5)
-                                .onHover { inside in
-                                    hoveredHeatmapDay = inside ? bucket : (hoveredHeatmapDay?.date == bucket.date ? nil : hoveredHeatmapDay)
-                                }
-                        }
-                    }
-                }
-            }
-
-            HStack {
-                Text("16 周前")
-                Spacer()
-                Text("8 周前")
-                Spacer()
-                Text("今天")
-            }
-            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-            .foregroundStyle(.tertiary)
-        }
-        .padding(11)
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -943,7 +950,6 @@ struct TokenSpendDetailSheet: View {
                     .foregroundStyle(.tertiary)
             }
 
-            // Table Header
             HStack(spacing: 6) {
                 Text("数据源").frame(width: 106, alignment: .leading)
                 Text("文件").frame(width: 44, alignment: .trailing)
@@ -1003,6 +1009,125 @@ struct TokenSpendDetailSheet: View {
 
     private var cardSurface: Color {
         colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.032)
+    }
+}
+
+// MARK: - Isolated 16-Week Braun Heatmap Section (Hover never re-renders KPI / Audit tables!)
+
+private struct BraunHeatmapSection: View {
+    let days: [TokenSpendDayBucket]
+    let currency: TokenSpendCurrency
+    let cardSurface: Color
+
+    @State private var hoveredDay: TokenSpendDayBucket? = nil
+    @State private var cachedWeeks: [[(bucket: TokenSpendDayBucket, level: Int)]] = []
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static func computeGrid(from days: [TokenSpendDayBucket]) -> [[(bucket: TokenSpendDayBucket, level: Int)]] {
+        let nonZeroVals = days
+            .map { $0.cost.total > 0 ? $0.cost.total : Double($0.tokens.total) / 1_000_000.0 }
+            .filter { $0 > 0 }
+            .sorted()
+        let p25 = nonZeroVals.isEmpty ? 0.0 : nonZeroVals[nonZeroVals.count / 4]
+        let p55 = nonZeroVals.isEmpty ? 0.0 : nonZeroVals[(nonZeroVals.count * 55) / 100]
+        let p85 = nonZeroVals.isEmpty ? 0.0 : nonZeroVals[(nonZeroVals.count * 85) / 100]
+
+        func level(_ val: Double) -> Int {
+            guard val > 0 else { return 0 }
+            if val <= p25 { return 1 }
+            if val <= p55 { return 2 }
+            if val <= p85 { return 3 }
+            return 4
+        }
+
+        return stride(from: 0, to: days.count, by: 7).map { idx in
+            days[idx..<min(idx + 7, days.count)].map { b in
+                let raw = b.cost.total > 0 ? b.cost.total : Double(b.tokens.total) / 1_000_000.0
+                return (b, level(raw))
+            }
+        }
+    }
+
+    private func cellColor(_ level: Int) -> Color {
+        switch level {
+        case 0: return Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.055)
+        case 1: return Color.agSage.opacity(colorScheme == .dark ? 0.24 : 0.22)
+        case 2: return Color.agSage.opacity(colorScheme == .dark ? 0.46 : 0.44)
+        case 3: return Color.agSage.opacity(colorScheme == .dark ? 0.74 : 0.72)
+        default: return Color.agSage.opacity(1.0)
+        }
+    }
+
+    var body: some View {
+        let weeks = cachedWeeks.isEmpty ? Self.computeGrid(from: days) : cachedWeeks
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("近 16 周消耗密度（Braun 分位点阵）")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Spacer()
+                if let hd = hoveredDay {
+                    Text("\(Self.dayFmt.string(from: hd.date)) · \(currency.format(hd.cost.total)) · \(TokenSpendReport.formatCompactTokens(hd.tokens.total))")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.primary)
+                } else {
+                    HStack(spacing: 4) {
+                        Text("低")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.tertiary)
+                        ForEach(0..<5, id: \.self) { lvl in
+                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                .fill(cellColor(lvl))
+                                .frame(width: 9, height: 9)
+                        }
+                        Text("高")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+
+            HStack(spacing: 4) {
+                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                    VStack(spacing: 3.5) {
+                        ForEach(week, id: \.bucket.id) { cell in
+                            let isHovered = hoveredDay?.date == cell.bucket.date
+                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                .fill(cellColor(cell.level))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                        .strokeBorder(isHovered ? Color.primary.opacity(0.65) : Color.clear, lineWidth: 1)
+                                )
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 9.5)
+                                .onHover { inside in
+                                    hoveredDay = inside ? cell.bucket : (hoveredDay?.date == cell.bucket.date ? nil : hoveredDay)
+                                }
+                        }
+                    }
+                }
+            }
+
+            HStack {
+                Text("16 周前")
+                Spacer()
+                Text("8 周前")
+                Spacer()
+                Text("今天")
+            }
+            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+            .foregroundStyle(.tertiary)
+        }
+        .padding(11)
+        .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
+        )
+        .onAppear { cachedWeeks = Self.computeGrid(from: days) }
+        .onChange(of: days) { _, newDays in
+            cachedWeeks = Self.computeGrid(from: newDays)
+            hoveredDay = nil
+        }
     }
 
     private static let dayFmt: DateFormatter = {

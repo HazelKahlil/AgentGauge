@@ -23,15 +23,36 @@ public enum TokenSpendAggregator {
         public static let empty = ScanBundle(scannedAt: .distantPast, scanDurationMs: 0, clientResults: [])
     }
 
-    /// Runs a full local scan of all detected clients off the main thread.
+    /// Runs a full (or incremental cached) local scan of all detected clients off the main thread.
+    /// Rolls up post-dedup events into exact 15-minute UTC buckets so `@MainActor` span/filter switches stay <1ms.
     public static func scanLocal(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        cacheURL: URL? = TokenSpendFileCache.defaultCacheURL(),
+        existingCache: LockedTokenSpendFileCache? = nil
     ) -> ScanBundle {
         let t0 = Date()
-        let results = TokenSpendReaders.scanAll(home: home, environment: environment)
+        let rawResults = TokenSpendReaders.scanAll(
+            home: home,
+            environment: environment,
+            cacheURL: cacheURL,
+            existingCache: existingCache
+        )
+        let compactResults = rawResults.map { r in
+            TokenSpendReaders.ClientScanResult(
+                client: r.client,
+                events: TokenSpendFileCache.rollUp15Min(r.events),
+                filesScanned: r.filesScanned,
+                rawEvents: r.rawEvents,
+                duplicatesDropped: r.duplicatesDropped,
+                forkReplaysDropped: r.forkReplaysDropped,
+                compressedDecoded: r.compressedDecoded,
+                compressedSkipped: r.compressedSkipped,
+                note: r.note
+            )
+        }
         let ms = max(1, Int((Date().timeIntervalSince(t0) * 1000).rounded()))
-        return ScanBundle(scannedAt: Date(), scanDurationMs: ms, clientResults: results)
+        return ScanBundle(scannedAt: Date(), scanDurationMs: ms, clientResults: compactResults)
     }
 
     /// Aggregates a `ScanBundle` into a `TokenSpendReport` using ONE unified pricing & bucketing pass.
@@ -86,6 +107,7 @@ public enum TokenSpendAggregator {
         var modelEvents: [String: Int] = [:]
 
         var auditEntries: [TokenSpendAuditEntry] = []
+        var allActiveDays: Set<Date> = []
         var hasPartial = false
         var hasSkippedZst = false
 
@@ -98,14 +120,28 @@ public enum TokenSpendAggregator {
             return resolved
         }
 
+        // Memoize local calendar day & hour per 15-minute UTC slot (avoids 70K+ ICU Calendar allocations)
+        var slotDayHourMemo: [Int64: (day: Date, hour: Int)] = [:]
+        func dayAndHour(for date: Date) -> (day: Date, hour: Int) {
+            let slot = Int64(floor(date.timeIntervalSince1970 / 900.0))
+            if let hit = slotDayHourMemo[slot] { return hit }
+            let day = calendar.startOfDay(for: date)
+            let hour = calendar.component(.hour, from: date)
+            let res = (day, hour)
+            slotDayHourMemo[slot] = res
+            return res
+        }
+
         for clientRes in bundle.clientResults {
             if clientRes.compressedSkipped > 0 { hasSkippedZst = true }
             var auditTokens = 0
             var auditUnpriced = 0
             var auditCostUSD = 0.0
+            var auditCounted = 0
 
             for ev in clientRes.events {
                 if ev.isPartial { hasPartial = true }
+                let count = max(1, ev.eventCount)
                 let resolved = lookupPrice(ev.modelID)
                 let evCost = resolved.map { $0.pricing.costBreakdown(for: ev.tokens) } ?? TokenCostBreakdown()
                 let evUnpriced = (resolved == nil) ? ev.tokens.total : ev.tokens.unclassified
@@ -113,16 +149,22 @@ public enum TokenSpendAggregator {
                 auditTokens += ev.tokens.total
                 auditUnpriced += evUnpriced
                 auditCostUSD += evCost.total
+                auditCounted += count
 
-                // Filter client for heatmap & report if user drilled into one client
+                // Filter client for heatmap, streak & report if user drilled into one client
                 if let filter = clientFilter, ev.client != filter { continue }
 
-                let evDay = calendar.startOfDay(for: ev.timestamp)
-                if evDay >= heatmapStart && evDay <= todayStart {
+                let (evDay, evHour) = dayAndHour(for: ev.timestamp)
+                // Guard against clock-skew future timestamps so `sum(days) == totalCost` always holds.
+                if evDay > todayStart { continue }
+                if ev.tokens.total > 0 {
+                    allActiveDays.insert(evDay)
+                }
+                if evDay >= heatmapStart {
                     heatmapTokens[evDay] = (heatmapTokens[evDay] ?? TokenBreakdown()) + ev.tokens
                     heatmapCosts[evDay] = (heatmapCosts[evDay] ?? TokenCostBreakdown()) + evCost
                     heatmapUnpriced[evDay, default: 0] += evUnpriced
-                    heatmapEvents[evDay, default: 0] += 1
+                    heatmapEvents[evDay, default: 0] += count
                 }
 
                 // Check selected span
@@ -131,7 +173,7 @@ public enum TokenSpendAggregator {
                 totalTokens = totalTokens + ev.tokens
                 totalCost = totalCost + evCost
                 totalUnpricedTokens += evUnpriced
-                totalEvents += 1
+                totalEvents += count
                 if resolved == nil {
                     unpricedModelSet.insert(ev.modelID)
                 }
@@ -139,19 +181,18 @@ public enum TokenSpendAggregator {
                 dayTokens[evDay] = (dayTokens[evDay] ?? TokenBreakdown()) + ev.tokens
                 dayCosts[evDay] = (dayCosts[evDay] ?? TokenCostBreakdown()) + evCost
                 dayUnpriced[evDay, default: 0] += evUnpriced
-                dayEvents[evDay, default: 0] += 1
+                dayEvents[evDay, default: 0] += count
 
                 if evDay == todayStart {
-                    let hr = calendar.component(.hour, from: ev.timestamp)
-                    hourTokens[hr] = (hourTokens[hr] ?? TokenBreakdown()) + ev.tokens
-                    hourCosts[hr] = (hourCosts[hr] ?? TokenCostBreakdown()) + evCost
-                    hourEvents[hr, default: 0] += 1
+                    hourTokens[evHour] = (hourTokens[evHour] ?? TokenBreakdown()) + ev.tokens
+                    hourCosts[evHour] = (hourCosts[evHour] ?? TokenCostBreakdown()) + evCost
+                    hourEvents[evHour, default: 0] += count
                 }
 
                 clientTokens[ev.client] = (clientTokens[ev.client] ?? TokenBreakdown()) + ev.tokens
                 clientCosts[ev.client] = (clientCosts[ev.client] ?? TokenCostBreakdown()) + evCost
                 clientUnpriced[ev.client, default: 0] += evUnpriced
-                clientEvents[ev.client, default: 0] += 1
+                clientEvents[ev.client, default: 0] += count
 
                 let mKey = resolved?.canonicalKey ?? TokenSpendPricing.normalizeModelID(ev.modelID)
                 let mName = resolved?.pricing.displayName ?? (mKey.isEmpty ? "Unknown" : mKey)
@@ -159,7 +200,7 @@ public enum TokenSpendAggregator {
                 modelCosts[mKey] = (modelCosts[mKey] ?? TokenCostBreakdown()) + evCost
                 modelDisplay[mKey] = mName
                 modelPriced[mKey] = (resolved != nil)
-                modelEvents[mKey, default: 0] += 1
+                modelEvents[mKey, default: 0] += count
             }
 
             if clientRes.filesScanned > 0 || !clientRes.events.isEmpty || clientRes.compressedSkipped > 0 {
@@ -167,7 +208,7 @@ public enum TokenSpendAggregator {
                     client: clientRes.client,
                     filesScanned: clientRes.filesScanned,
                     rawEvents: clientRes.rawEvents,
-                    countedEvents: clientRes.events.count,
+                    countedEvents: auditCounted,
                     duplicatesDropped: clientRes.duplicatesDropped,
                     forkReplaysDropped: clientRes.forkReplaysDropped,
                     compressedDecoded: clientRes.compressedDecoded,
@@ -231,16 +272,16 @@ public enum TokenSpendAggregator {
             hCur = calendar.startOfDay(for: next)
         }
 
-        // Active days & current streak (counting backwards from today or yesterday)
+        // Active days & current streak (counting backwards across FULL history, never capped at 112 days)
         let activeDaysCount = dayTokens.values.filter { $0.total > 0 }.count
         var streak = 0
         var sDay = todayStart
-        if (heatmapTokens[sDay]?.total ?? 0) == 0,
+        if !allActiveDays.contains(sDay),
            let yesterday = calendar.date(byAdding: .day, value: -1, to: todayStart),
-           (heatmapTokens[yesterday]?.total ?? 0) > 0 {
-            sDay = yesterday
+           allActiveDays.contains(calendar.startOfDay(for: yesterday)) {
+            sDay = calendar.startOfDay(for: yesterday)
         }
-        while (heatmapTokens[sDay]?.total ?? 0) > 0 {
+        while allActiveDays.contains(sDay) {
             streak += 1
             guard let prev = calendar.date(byAdding: .day, value: -1, to: sDay) else { break }
             sDay = calendar.startOfDay(for: prev)
@@ -314,16 +355,57 @@ public enum TokenSpendAggregator {
     }
 }
 
-/// Observable store driving both the Menu Bar `花费` tab and the spacious Deep-Dive Sheet.
+/// Single-flight background coordinator that keeps `LockedTokenSpendFileCache` resident in RAM
+/// (zero repeated binary plist decoding on 60s refreshes) and joins concurrent scan requests cleanly.
+public actor TokenSpendScanCoordinator {
+    public static let shared = TokenSpendScanCoordinator()
+
+    private var residentCache: LockedTokenSpendFileCache?
+    private var inFlightScan: Task<TokenSpendAggregator.ScanBundle, Never>?
+
+    public func scan() async -> TokenSpendAggregator.ScanBundle {
+        if let existing = inFlightScan {
+            return await existing.value
+        }
+
+        let cacheURL = TokenSpendFileCache.defaultCacheURL()
+        let activeCache: LockedTokenSpendFileCache
+        if let existing = residentCache {
+            activeCache = existing
+        } else {
+            let loaded = await Task.detached(priority: .utility) {
+                LockedTokenSpendFileCache(TokenSpendFileCache.load(from: cacheURL))
+            }.value
+            residentCache = loaded
+            activeCache = loaded
+        }
+
+        let task = Task.detached(priority: .utility) {
+            TokenSpendAggregator.scanLocal(cacheURL: cacheURL, existingCache: activeCache)
+        }
+        inFlightScan = task
+        let bundle = await task.value
+        inFlightScan = nil
+        return bundle
+    }
+}
+
+/// Observable store driving both the Menu Bar `花费` tab and the spacious Deep-Dive Window.
 @MainActor
 public final class TokenSpendStore: ObservableObject {
     public static let shared = TokenSpendStore()
 
     @Published public var selectedSpan: TokenSpendSpan = .sevenDays {
-        didSet { rebuildReport() }
+        didSet {
+            guard !suppressRebuild else { return }
+            rebuildReport()
+        }
     }
     @Published public var clientFilter: TokenSpendClient? = nil {
-        didSet { rebuildReport() }
+        didSet {
+            guard !suppressRebuild else { return }
+            rebuildReport()
+        }
     }
     @Published public var currency: TokenSpendCurrency = {
         if let raw = UserDefaults.standard.string(forKey: "AgentGauge.tokenSpendCurrency"),
@@ -342,7 +424,9 @@ public final class TokenSpendStore: ObservableObject {
 
     private var lastBundle: TokenSpendAggregator.ScanBundle = .empty
     private var livePrices: [String: ModelAPIPricing] = [:]
-    private var scanTask: Task<Void, Never>?
+    private var scanGeneration: UInt64 = 0
+    private var suppressRebuild = false
+    private static let autoRefreshTTL: TimeInterval = 60
 
     public init() {}
 
@@ -352,29 +436,46 @@ public final class TokenSpendStore: ObservableObject {
         prices: [String: ModelAPIPricing] = [:],
         span: TokenSpendSpan? = nil
     ) {
+        suppressRebuild = true
         self.lastBundle = bundle
         self.livePrices = prices
         self.hasScannedOnce = true
         if let span { self.selectedSpan = span }
+        suppressRebuild = false
         rebuildReport()
     }
 
-    public func ensureLoaded() {
+    /// Quietly warms the incremental cache off-main-thread right after app startup so clicking `花费` is instant (0ms).
+    public func warmInBackground() {
         guard !hasScannedOnce, !isScanning else { return }
         rescan()
     }
 
+    /// Ensures spend data is present; silently refreshes incrementally if stale (>60s) without hiding current UI.
+    public func ensureLoaded() {
+        if !hasScannedOnce {
+            guard !isScanning else { return }
+            rescan()
+            return
+        }
+        if !isScanning && Date().timeIntervalSince(lastBundle.scannedAt) > Self.autoRefreshTTL {
+            rescan()
+        }
+    }
+
     public func rescan() {
-        scanTask?.cancel()
+        guard !isScanning else { return }
+        scanGeneration &+= 1
+        let gen = scanGeneration
         isScanning = true
-        scanTask = Task { [weak self] in
+        Task { [weak self] in
             async let pricesTask = TokenSpendPricingCatalog.shared.loadPrices()
-            async let bundleTask = Task.detached(priority: .utility) {
-                TokenSpendAggregator.scanLocal()
-            }.value
+            async let bundleTask = TokenSpendScanCoordinator.shared.scan()
             let (prices, bundle) = await (pricesTask, bundleTask)
-            guard !Task.isCancelled, let self else { return }
-            self.livePrices = prices
+            guard let self, self.scanGeneration == gen else { return }
+            if !prices.isEmpty {
+                self.livePrices = prices
+            }
             self.lastBundle = bundle
             self.hasScannedOnce = true
             self.isScanning = false

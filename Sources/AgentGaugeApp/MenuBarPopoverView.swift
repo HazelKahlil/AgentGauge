@@ -10,7 +10,7 @@ struct MenuBarPopoverView: View {
 
     @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store = AgentGaugeStore.shared
-    @ObservedObject var spendStore = TokenSpendStore.shared
+    let spendStore: TokenSpendStore
     @ObservedObject var updater = UpdateManager.shared
     let onOpenSettings: () -> Void
     let onOpenLogin: (AgentID) -> Void
@@ -22,7 +22,6 @@ struct MenuBarPopoverView: View {
 
     @State private var selectedAgent: AgentID?
     @State private var activeTab: PopoverTab
-    @State private var showSpendDetailSheet = false
     @Namespace private var sidebarNamespace
     @Namespace private var tabNamespace
     @Environment(\.colorScheme) private var colorScheme
@@ -82,12 +81,11 @@ struct MenuBarPopoverView: View {
                 }
                 .frame(height: hasUpdateBanner ? 270 : 302)
             } else {
-                MenuBarTokenSpendView(spendStore: spendStore) {
-                    if let onOpenTokenSpend {
-                        onOpenTokenSpend()
-                    } else {
-                        showSpendDetailSheet = true
-                    }
+                MenuBarTokenSpendView(
+                    spendStore: spendStore,
+                    isCompactHeight: hasUpdateBanner
+                ) {
+                    onOpenTokenSpend?()
                 }
                 .frame(height: hasUpdateBanner ? 270 : 302)
             }
@@ -98,11 +96,6 @@ struct MenuBarPopoverView: View {
                 .frame(height: 42)
         }
         .frame(width: 448, height: 344)
-        .sheet(isPresented: $showSpendDetailSheet) {
-            TokenSpendDetailSheet(spendStore: spendStore) {
-                showSpendDetailSheet = false
-            }
-        }
         .onAppear {
             activeTab = initialTab
             if selectedAgent == nil {
@@ -627,37 +620,58 @@ struct MenuBarPopoverView: View {
     // MARK: - Bottom Action Bar (Native macOS 26 Liquid Glass Buttons)
 
     private var bottomActionBar: some View {
-        HStack(spacing: 8) {
-            popoverGlassCapsuleButton(prominent: false) {
-                store.isMasterEnabled.toggle()
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(store.isMasterEnabled ? Color.green : Color.secondary.opacity(0.5))
-                        .frame(width: 6.5, height: 6.5)
-                    Text(store.isMasterEnabled ? "运行中" : "已暂停")
-                        .font(.system(size: 11, weight: .medium))
+        ZStack {
+            HStack(spacing: 8) {
+                popoverGlassCapsuleButton(prominent: false) {
+                    store.isMasterEnabled.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(store.isMasterEnabled ? Color.green : Color.secondary.opacity(0.5))
+                            .frame(width: 6.5, height: 6.5)
+                        Text(store.isMasterEnabled ? "运行中" : "已暂停")
+                            .font(.system(size: 11, weight: .medium))
+                    }
                 }
-            }
 
-            popoverGlassCapsuleButton(prominent: false, disabled: activeTab == .quota ? store.isRefreshing : spendStore.isScanning) {
                 if activeTab == .quota {
-                    Task { await store.refreshAll(forceWebProbe: true) }
+                    popoverGlassCapsuleButton(prominent: false, disabled: store.isRefreshing) {
+                        Task { await store.refreshAll(forceWebProbe: true) }
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .medium))
+                            Text("刷新")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                    }
                 } else {
-                    spendStore.rescan()
+                    SpendRefreshPillButton(spendStore: spendStore, offscreenSafeGlass: offscreenSafeGlass)
                 }
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10, weight: .medium))
-                    Text("刷新")
-                        .font(.system(size: 11, weight: .medium))
+
+                Spacer(minLength: 4)
+
+                popoverGlassCapsuleButton(prominent: false) {
+                    onOpenSettings()
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 10, weight: .medium))
+                        Text("设置")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                }
+
+                popoverGlassIconButton(helpText: "退出 AgentGauge") {
+                    onQuit()
+                } label: {
+                    Image(systemName: "power")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            Spacer(minLength: 4)
-
-            // Centered Dieter-Rams / Liquid Glass 2-Segment Mode Switcher (`额度 | 花费`)
+            // Geometrically centered Dieter-Rams / Liquid Glass 2-Segment Mode Switcher (`额度 | 花费`)
             HStack(spacing: 2) {
                 ForEach(PopoverTab.allCases, id: \.self) { tab in
                     let isSelected = activeTab == tab
@@ -690,27 +704,6 @@ struct MenuBarPopoverView: View {
             .padding(2)
             .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6))
-
-            Spacer(minLength: 4)
-
-            popoverGlassCapsuleButton(prominent: false) {
-                onOpenSettings()
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 10, weight: .medium))
-                    Text("设置")
-                        .font(.system(size: 11, weight: .medium))
-                }
-            }
-
-            popoverGlassIconButton(helpText: "退出 AgentGauge") {
-                onQuit()
-            } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
         }
         .padding(.horizontal, 11)
     }
@@ -775,6 +768,47 @@ struct MenuBarPopoverView: View {
             .buttonStyle(.plain)
             .focusEffectDisabled()
             .help(helpText)
+        }
+    }
+}
+
+/// Isolated refresh button for the `花费` tab so `MenuBarPopoverView` root never observes `TokenSpendStore`.
+private struct SpendRefreshPillButton: View {
+    @ObservedObject var spendStore: TokenSpendStore
+    let offscreenSafeGlass: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let label = HStack(spacing: 3.5) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 10, weight: .medium))
+            Text("刷新")
+                .font(.system(size: 11, weight: .medium))
+        }
+        if #available(macOS 26.0, *), !offscreenSafeGlass {
+            Button {
+                spendStore.rescan()
+            } label: {
+                label
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .disabled(spendStore.isScanning)
+        } else {
+            Button {
+                spendStore.rescan()
+            } label: {
+                label
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.065), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
+                    .foregroundStyle(Color.primary)
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .disabled(spendStore.isScanning)
         }
     }
 }

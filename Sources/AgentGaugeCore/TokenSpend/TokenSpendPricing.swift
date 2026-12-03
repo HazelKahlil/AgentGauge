@@ -504,8 +504,32 @@ public enum TokenSpendPricing {
         guard !cleaned.isEmpty else { return nil }
 
         for candidate in candidateKeys(for: cleaned) {
-            if let hit = extraCatalog[candidate] { return (candidate, hit) }
-            if let hit = catalog[candidate] { return (candidate, hit) }
+            let liveHit = extraCatalog[candidate]
+            let curatedHit = catalog[candidate]
+
+            if let live = liveHit {
+                // Never let a `$0 / $0` placeholder from live feed overwrite a non-zero curated official rate;
+                // and preserve curated `longContextTier` when live feed omits tier metadata.
+                if let curated = curatedHit {
+                    if live.inputPerMillion <= 0 && live.outputPerMillion <= 0 && (curated.inputPerMillion > 0 || curated.outputPerMillion > 0) {
+                        return (candidate, curated)
+                    }
+                    if live.longContextTier == nil, let curatedTier = curated.longContextTier {
+                        let merged = ModelAPIPricing(
+                            displayName: live.displayName,
+                            inputPerMillion: live.inputPerMillion,
+                            outputPerMillion: live.outputPerMillion,
+                            cacheReadPerMillion: live.cacheReadPerMillion,
+                            cacheWrite5mPerMillion: live.cacheWrite5mPerMillion,
+                            cacheWrite1hMultiplier: live.cacheWrite1hMultiplier,
+                            longContextTier: curatedTier
+                        )
+                        return (candidate, merged)
+                    }
+                }
+                return (candidate, live)
+            }
+            if let curated = curatedHit { return (candidate, curated) }
         }
         return nil
     }
@@ -517,9 +541,13 @@ public enum TokenSpendPricing {
         while let slash = s.firstIndex(of: "/") {
             s = String(s[s.index(after: slash)...])
         }
-        // Drop Bedrock/Vertex prefixes (`us.anthropic.`, `global.anthropic.`, `publishers/google/models/`)
-        for prefix in ["us.anthropic.", "eu.anthropic.", "global.anthropic.", "anthropic."] {
-            if s.hasPrefix(prefix) { s = String(s.dropFirst(prefix.count)) }
+        // Drop Bedrock regional prefixes (`us.anthropic.`, `eu.anthropic.`, `apac.anthropic.`, `au.anthropic.`, `global.anthropic.`, `anthropic.`)
+        if let range = s.range(of: #"^(?:[a-z0-9-]+\.)?anthropic\."#, options: .regularExpression) {
+            s = String(s[range.upperBound...])
+        }
+        // Drop Vertex AI `@YYYYMMDD` version suffix (e.g. `claude-opus-4-6@20260205`)
+        if let at = s.firstIndex(of: "@") {
+            s = String(s[..<at])
         }
         // Drop `:free`, `:thinking`, `[1m]` suffixes
         if let bracket = s.firstIndex(of: "[") {
@@ -558,16 +586,22 @@ public enum TokenSpendPricing {
             }
         }
 
-        // Strip trailing 8-digit date stamp (`-20250929`, `-20251101`) or `-05-06` preview stamp
+        // Strip trailing date stamps:
+        // MUST check full `-YYYY-MM-DD` BEFORE `-MM-DD` so OpenAI snapshots like `gpt-5.4-2026-03-05`
+        // become `gpt-5.4` instead of corrupting into `gpt-5.4-2026`!
         for base in out {
-            if let range = base.range(of: #"-\d{8}$"#, options: .regularExpression) {
+            if let range = base.range(of: #"-\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) {
                 push(String(base[..<range.lowerBound]))
             }
-            if let range = base.range(of: #"-\d{2}-\d{2}$"#, options: .regularExpression) {
+            if let range = base.range(of: #"-\d{8}$"#, options: .regularExpression) {
                 push(String(base[..<range.lowerBound]))
             }
             if let range = base.range(of: #"-preview-\d{2}-\d{2}$"#, options: .regularExpression) {
                 push(String(base[..<range.lowerBound]) + "-preview")
+                push(String(base[..<range.lowerBound]))
+            }
+            if base.range(of: #"-\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) == nil,
+               let range = base.range(of: #"-\d{2}-\d{2}$"#, options: .regularExpression) {
                 push(String(base[..<range.lowerBound]))
             }
         }
@@ -618,12 +652,18 @@ public actor TokenSpendPricingCatalog {
     private static let ttlSeconds: TimeInterval = 24 * 3600
 
     private var memoryCache: DiskCache?
-    private var lastAttemptAt: Date?
+    private var lastFailureAt: Date?
+    private var inFlightFetch: Task<[String: ModelAPIPricing]?, Never>?
 
     public static func cacheFileURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         return base.appendingPathComponent("AgentGauge/model-prices-v2.json")
+    }
+
+    /// Reads the last saved `models.dev` catalog from disk (call off `@MainActor`).
+    public static func loadCachedPricesSync() -> [String: ModelAPIPricing] {
+        readDiskCache()?.prices ?? [:]
     }
 
     public func loadPrices(forceRefresh: Bool = false) async -> [String: ModelAPIPricing] {
@@ -639,18 +679,38 @@ public actor TokenSpendPricingCatalog {
                 }
             }
         }
-        if !forceRefresh, let last = lastAttemptAt, now.timeIntervalSince(last) < 300 {
+        if !forceRefresh, let lastFail = lastFailureAt, now.timeIntervalSince(lastFail) < 300 {
             return memoryCache?.prices ?? [:]
         }
-        lastAttemptAt = now
 
-        if let fetched = await Self.fetchFromModelsDev() {
-            let snap = DiskCache(fetchedAt: now, prices: fetched)
+        // Reuse one non-cancellable in-flight network task so cancelling a caller's UI task
+        // never aborts the shared fetch or poisons the 5-minute failure cooldown.
+        let task: Task<[String: ModelAPIPricing]?, Never>
+        if let existing = inFlightFetch {
+            task = existing
+        } else {
+            let created = Task.detached(priority: .utility) {
+                await Self.fetchFromModelsDev()
+            }
+            inFlightFetch = created
+            task = created
+        }
+
+        let fetched = await task.value
+        if inFlightFetch == task {
+            inFlightFetch = nil
+        }
+
+        if let fetched {
+            let snap = DiskCache(fetchedAt: Date(), prices: fetched)
             memoryCache = snap
+            lastFailureAt = nil
             Self.writeDiskCache(snap)
             return fetched
+        } else {
+            lastFailureAt = Date()
+            return memoryCache?.prices ?? [:]
         }
-        return memoryCache?.prices ?? [:]
     }
 
     public static func parseModelsDevJSON(_ data: Data) -> [String: ModelAPIPricing]? {
@@ -734,7 +794,8 @@ public actor TokenSpendPricingCatalog {
     private static func fetchFromModelsDev() async -> [String: ModelAPIPricing]? {
         var req = URLRequest(url: sourceURL)
         req.timeoutInterval = 12.0
-        req.setValue("AgentGauge/1.4", forHTTPHeaderField: "User-Agent")
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+        req.setValue("AgentGauge/\(ver)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await ProviderHTTPClient.noRedirectSession.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200 else {
             return nil

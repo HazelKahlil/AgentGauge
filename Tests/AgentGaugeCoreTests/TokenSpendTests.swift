@@ -96,7 +96,7 @@ final class TokenSpendTests: XCTestCase {
 
         let res = TokenSpendReaders.scanCodex(home: tmp)
         XCTAssertEqual(res.filesScanned, 2)
-        XCTAssertEqual(res.events.count, 3, "2 parent turns + 1 child delta turn")
+        XCTAssertEqual(res.events.reduce(0) { $0 + $1.eventCount }, 3, "2 parent turns (15m rolled-up) + 1 child delta turn")
         XCTAssertEqual(res.duplicatesDropped, 1, "1 zero-delta duplicate heartbeat snapshot")
         XCTAssertGreaterThanOrEqual(res.forkReplaysDropped, 1, "Fork replay turn must be dropped & recorded")
 
@@ -324,6 +324,168 @@ final class TokenSpendTests: XCTestCase {
         XCTAssertEqual(TokenSpendCurrency.usd.format(59.06), "$59.06")
         XCTAssertEqual(TokenSpendCurrency.usd.format(32_040, compact: true), "$32.0k")
         XCTAssertEqual(TokenSpendCurrency.cny.format(100.0, cnyPerUSD: 7.25), "¥725.0")
+        XCTAssertEqual(TokenSpendSpan.allTime.compactLabel, "All")
+    }
+
+    // MARK: - 8. Gemini 4 Carbon Audit Regression Guards (P0 / P1 / P2)
+
+    func testOpenAIDatedSnapshotsVertexAtBedrockRegionAndZeroOverrideGuards() throws {
+        // OpenAI `-YYYY-MM-DD` must NOT be corrupted to `-YYYY`
+        let gpt54 = try XCTUnwrap(TokenSpendPricing.resolve("gpt-5.4-2026-03-05"))
+        XCTAssertEqual(gpt54.canonicalKey, "gpt-5.4")
+        XCTAssertGreaterThan(gpt54.pricing.inputPerMillion, 0)
+
+        let o3 = try XCTUnwrap(TokenSpendPricing.resolve("o3-2025-04-16"))
+        XCTAssertEqual(o3.canonicalKey, "o3")
+
+        // Vertex `@YYYYMMDD` & Bedrock regional prefixes (`apac.anthropic.`, `au.anthropic.`)
+        let vertex = try XCTUnwrap(TokenSpendPricing.resolve("claude-opus-4-6@20260205"))
+        XCTAssertEqual(vertex.canonicalKey, "claude-opus-4-6")
+
+        let bedrock = try XCTUnwrap(TokenSpendPricing.resolve("apac.anthropic.claude-sonnet-4-6"))
+        XCTAssertEqual(bedrock.canonicalKey, "claude-sonnet-4-6")
+
+        // Live `$0 / $0` placeholder MUST NOT overwrite non-zero curated rate,
+        // and missing live `longContextTier` MUST inherit curated tier!
+        let badLive: [String: ModelAPIPricing] = [
+            "gpt-5.4": ModelAPIPricing(displayName: "GPT-5.4 Free", inputPerMillion: 0, outputPerMillion: 0),
+            "claude-opus-4-6": ModelAPIPricing(displayName: "Claude Opus 4.6", inputPerMillion: 5.0, outputPerMillion: 25.0, longContextTier: nil),
+        ]
+        let guardedGPT = try XCTUnwrap(TokenSpendPricing.resolve("gpt-5.4", extraCatalog: badLive))
+        XCTAssertGreaterThan(guardedGPT.pricing.inputPerMillion, 0)
+
+        let mergedOpus = try XCTUnwrap(TokenSpendPricing.resolve("claude-opus-4-6", extraCatalog: badLive))
+        XCTAssertEqual(mergedOpus.pricing.longContextTier?.thresholdTokens, 200_000)
+    }
+
+    func testGenericStreamingLastChunkWinsAndInclusivePromptTokensSubtracted() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let dir = tmp.appendingPathComponent(".qwen/projects/demo", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let jsonl = """
+        {"type":"user","timestamp":"2026-12-01T10:00:00+0800","message":{"id":"u1","role":"user","model":"qwen3-coder","usage":{"prompt_tokens":999,"completion_tokens":999}}}
+        {"type":"assistant","timestamp":"2026-12-01T10:00:01+0800","message":{"id":"a1","role":"assistant","model":"qwen3-coder","usage":{"prompt_tokens":10000,"cached_tokens":7000,"completion_tokens":5}}}
+        {"type":"assistant","timestamp":"2026-12-01T10:00:05+0800","message":{"id":"a1","role":"assistant","model":"qwen3-coder","usage":{"prompt_tokens":10000,"cached_tokens":7000,"completion_tokens":420}}}
+        {"type":"assistant","timestamp":"2026-12-01T10:01:00+0800","message":{"id":"a2","role":"assistant","model":"<synthetic>","usage":{"prompt_tokens":500,"completion_tokens":500}}}
+        """
+        try jsonl.write(to: dir.appendingPathComponent("session.jsonl"), atomically: true, encoding: .utf8)
+
+        let res = TokenSpendReaders.scanQwenCode(home: tmp)
+        XCTAssertEqual(res.events.count, 1, "Must filter user & <synthetic> and keep only 1 merged assistant reply")
+        XCTAssertEqual(res.duplicatesDropped, 1)
+        let ev = try XCTUnwrap(res.events.first)
+        XCTAssertEqual(ev.tokens.input, 3000, "OpenAI prompt_tokens must subtract cached_tokens")
+        XCTAssertEqual(ev.tokens.cacheRead, 7000)
+        XCTAssertEqual(ev.tokens.output, 420, "Streaming last chunk output must win over first chunk (5)")
+    }
+
+    func testCodexOutOfOrderSnapshotDoesNotLowerHighWaterMark() {
+        let jsonl = """
+        {"timestamp":"2026-12-01T08:00:00Z","type":"session_meta","payload":{"id":"s1","model":"gpt-5.4"}}
+        {"timestamp":"2026-12-01T08:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":80000,"output_tokens":1000,"total_tokens":101000},"last_token_usage":{"input_tokens":100000,"cached_input_tokens":80000,"output_tokens":1000}}}}
+        {"timestamp":"2026-12-01T08:00:06Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":15000,"cached_input_tokens":10000,"output_tokens":200,"total_tokens":15200},"last_token_usage":{"input_tokens":5000,"cached_input_tokens":3000,"output_tokens":50}}}}
+        {"timestamp":"2026-12-01T08:00:10Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":120000,"cached_input_tokens":95000,"output_tokens":1500,"total_tokens":121500},"last_token_usage":{"input_tokens":20000,"cached_input_tokens":15000,"output_tokens":500}}}}
+        """
+        let parsed = TokenSpendReaders.parseCodexJSONL(Data(jsonl.utf8))
+        XCTAssertEqual(parsed.events.count, 2, "Out-of-order stale snapshot must be skipped without lowering high-water mark")
+        let sum = parsed.events.reduce(TokenBreakdown()) { $0 + $1.tokens }
+        XCTAssertEqual(sum.input, 20000 + 5000)
+        XCTAssertEqual(sum.cacheRead, 80000 + 15000)
+        XCTAssertEqual(sum.output, 1000 + 500)
+    }
+
+    func testIncrementalFileCacheColdEqualsWarmAndSQLiteWALInvalidates() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let cacheURL = tmp.appendingPathComponent("test-cache.bplist")
+
+        // Create Claude + Codex + OpenCode fixtures under temp home
+        let claudeDir = tmp.appendingPathComponent(".claude/projects/p1", isDirectory: true)
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        try """
+        {"type":"assistant","timestamp":"2026-12-01T10:00:00Z","message":{"id":"c1","model":"claude-opus-4-6","usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":5000,"output_tokens":200}}}
+        """.write(to: claudeDir.appendingPathComponent("s.jsonl"), atomically: true, encoding: .utf8)
+
+        let ocDir = tmp.appendingPathComponent(".local/share/opencode", isDirectory: true)
+        try FileManager.default.createDirectory(at: ocDir, withIntermediateDirectories: true)
+        let ocDB = ocDir.appendingPathComponent("opencode.db")
+        try createSQLite(at: ocDB, sql: """
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE message (id TEXT PRIMARY KEY, time_created INTEGER, data TEXT);
+        INSERT INTO message VALUES ('m1', 1796112000000, '{"role":"assistant","modelID":"deepseek-v4-pro","time":{"created":1796112000000},"tokens":{"input":1000,"output":200,"cache":{"read":500,"write":0}}}');
+        """)
+
+        // Cold scan (populates disk cache)
+        let cold = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL)
+        let coldReport = TokenSpendAggregator.buildReport(from: cold, span: .allTime, now: Date(timeIntervalSince1970: 1_796_299_200))
+
+        // Warm scan (reads disk cache)
+        let warm = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL)
+        let warmReport = TokenSpendAggregator.buildReport(from: warm, span: .allTime, now: Date(timeIntervalSince1970: 1_796_299_200))
+
+        XCTAssertEqual(coldReport.totalTokens, warmReport.totalTokens)
+        XCTAssertEqual(coldReport.totalCost.total, warmReport.totalCost.total, accuracy: 0.0001)
+        XCTAssertEqual(coldReport.eventsCount, warmReport.eventsCount)
+
+        // Mutate SQLite in WAL mode (new row in `-wal` without checkpointing main `.db`) -> cache MUST invalidate!
+        try createSQLite(at: ocDB, sql: """
+        INSERT INTO message VALUES ('m2', 1796115600000, '{"role":"assistant","modelID":"deepseek-v4-pro","time":{"created":1796115600000},"tokens":{"input":2000,"output":300,"cache":{"read":0,"write":0}}}');
+        """)
+        let afterWAL = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL)
+        let afterReport = TokenSpendAggregator.buildReport(from: afterWAL, span: .allTime, now: Date(timeIntervalSince1970: 1_796_299_200))
+        XCTAssertEqual(afterReport.eventsCount, coldReport.eventsCount + 1, "SQLite WAL write must invalidate cached OpenCode DB")
+        XCTAssertEqual(afterReport.totalTokens.input, coldReport.totalTokens.input + 2000)
+    }
+
+    func testKimiDualDirectoryDedupAndLongStreakPlusFutureTimestampGuard() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let d1 = tmp.appendingPathComponent(".kimi-code/sessions/s1", isDirectory: true)
+        let d2 = tmp.appendingPathComponent(".kimi/sessions/s1", isDirectory: true)
+        try FileManager.default.createDirectory(at: d1, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: d2, withIntermediateDirectories: true)
+        let rec = """
+        {"type":"usage.record","time":1796112000,"model":"kimi-k2.5","usage":{"inputOther":500,"inputCacheCreation":0,"inputCacheRead":1000,"output":100}}
+        """
+        try rec.write(to: d1.appendingPathComponent("wire.jsonl"), atomically: true, encoding: .utf8)
+        try rec.write(to: d2.appendingPathComponent("wire.jsonl"), atomically: true, encoding: .utf8)
+
+        let kimi = TokenSpendReaders.scanKimiCode(home: tmp)
+        XCTAssertEqual(kimi.events.count, 1, "Identical usage.record copied across .kimi-code and .kimi must dedup globally")
+        XCTAssertEqual(kimi.duplicatesDropped, 1)
+
+        // Streak > 112 days + future timestamp guard
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 1_796_299_200)
+        let todayStart = cal.startOfDay(for: now)
+        var events: [TokenSpendEvent] = (0..<125).map { d in
+            TokenSpendEvent(
+                timestamp: cal.date(byAdding: .day, value: -d, to: todayStart)!.addingTimeInterval(3600),
+                client: .codex,
+                modelID: "gpt-5.4",
+                tokens: TokenBreakdown(input: 1000, output: 100)
+            )
+        }
+        // Add a future clock-skew event (+5 days) — must be excluded so `sum(days) == totalCost` holds!
+        events.append(TokenSpendEvent(
+            timestamp: cal.date(byAdding: .day, value: 5, to: todayStart)!.addingTimeInterval(3600),
+            client: .codex,
+            modelID: "gpt-5.4",
+            tokens: TokenBreakdown(input: 999_000, output: 99_000)
+        ))
+        let bundle = TokenSpendAggregator.ScanBundle(
+            scannedAt: now, scanDurationMs: 1,
+            clientResults: [TokenSpendReaders.ClientScanResult(client: .codex, events: events, filesScanned: 1, rawEvents: events.count)]
+        )
+        let report = TokenSpendAggregator.buildReport(from: bundle, span: .allTime, now: now, calendar: cal)
+        XCTAssertEqual(report.currentStreakDays, 125, "Streak must not be artificially capped at 112-day heatmap window")
+        let dayCostSum = report.days.reduce(0.0) { $0 + $1.cost.total }
+        XCTAssertEqual(dayCostSum, report.totalCost.total, accuracy: 0.0001, "Future timestamp must not break sum(days) == totalCost")
     }
 
     // MARK: - Helpers

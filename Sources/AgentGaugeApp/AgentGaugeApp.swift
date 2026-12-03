@@ -76,6 +76,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         store.start()
         if !CommandLine.arguments.contains("--promo-demo-data") {
             UpdateManager.shared.start()
+            // Quietly pre-warm the incremental Token Spend file cache after UI settles so clicking `花费` is instant (0ms).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                TokenSpendStore.shared.warmInBackground()
+            }
         }
 
         if promoPopoverAgent != nil {
@@ -229,12 +233,12 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         return img
     }
 
-    private func updateWindowActivation() {
-        if WebUsageFetcher.shared.hasOpenLoginWindows
-            || settingsWindow?.isVisible == true
-            || tokenSpendWindow?.isVisible == true {
+    private func updateWindowActivation(closing: NSWindow? = nil) {
+        let hasSettings = (settingsWindow?.isVisible == true && settingsWindow !== closing)
+        let hasTokenSpend = (tokenSpendWindow?.isVisible == true && tokenSpendWindow !== closing)
+        if WebUsageFetcher.shared.hasOpenLoginWindows || hasSettings || hasTokenSpend {
             NSApp.setActivationPolicy(.regular)
-        } else if AgentGaugeStore.shared.accessibilityTrusted {
+        } else {
             NSApp.setActivationPolicy(.accessory)
         }
     }
@@ -281,13 +285,12 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         hosting.safeAreaRegions = []
         window.contentView = hosting
 
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: window,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.updateWindowActivation() }
-        }
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak window] _ in
+                self?.updateWindowActivation(closing: window)
+            }
+            .store(in: &cancellables)
 
         self.tokenSpendWindow = window
         centerWindowOnActiveScreen(window)
@@ -328,29 +331,33 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .managed]
         window.isReleasedWhenClosed = false
 
-        let rootView = SettingsWindowView { [weak window] newHeight in
-            guard let window else { return }
-            let currentHeight = window.frame.height
-            guard abs(currentHeight - newHeight) > 0.5 else { return }
-            var frame = window.frame
-            let delta = newHeight - currentHeight
-            frame.size.height = newHeight
-            frame.origin.y -= delta
-            frame.size.width = SettingsWindowMetrics.width
-            window.setFrame(frame, display: true, animate: false)
-        }
+        let rootView = SettingsWindowView(
+            onHeightChange: { [weak window] newHeight in
+                guard let window else { return }
+                let currentHeight = window.frame.height
+                guard abs(currentHeight - newHeight) > 0.5 else { return }
+                var frame = window.frame
+                let delta = newHeight - currentHeight
+                frame.size.height = newHeight
+                frame.origin.y -= delta
+                frame.size.width = SettingsWindowMetrics.width
+                window.setFrame(frame, display: true, animate: false)
+            },
+            onOpenTokenSpend: { [weak self] in
+                self?.openTokenSpendWindow()
+            }
+        )
         let hosting = NSHostingView(rootView: rootView)
         hosting.sizingOptions = []
         hosting.safeAreaRegions = []
         window.contentView = hosting
 
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: window,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.updateWindowActivation() }
-        }
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak window] _ in
+                self?.updateWindowActivation(closing: window)
+            }
+            .store(in: &cancellables)
 
         self.settingsWindow = window
         centerWindowOnActiveScreen(window)
