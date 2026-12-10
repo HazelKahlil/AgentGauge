@@ -1344,6 +1344,7 @@ public final class AgentGaugeStore: ObservableObject {
     private var attemptedWebDiscovery: Set<AgentID> = []
     private var displayedWebReadings: Set<AgentID> = []
     private var lastWebStamp: [AgentID: Int] = [:]
+    private var geminiNativeQuotaState = GeminiNativeQuotaState.undiscovered
     // An explicit source choice survives logout; a periodic refresh must not switch accounts.
     @Published private(set) var preferredWeb: Set<AgentID> {
         didSet { defaults.set(preferredWeb.map(\.rawValue), forKey: "AgentGauge.preferredWeb") }
@@ -1397,7 +1398,15 @@ public final class AgentGaugeStore: ObservableObject {
         let useWeb = checkingLogin || preferredWeb.contains(id) || (id == .gemini && webAuthVerified.contains(id))
         var native: QuotaSnapshot?
         var capturedDiag: QuotaResponseLog.Summary?
-        if !id.usesWebKitSessionForQuota {
+        var geminiPanel: GeminiNativeQuotaState.Presentation?
+        if let gemini = provider as? GeminiProvider, !checkingLogin, !preferredWeb.contains(id) {
+            let read = await gemini.fetchNativeAppQuota()
+            guard isCurrent() else { return nil }
+            geminiPanel = geminiNativeQuotaState.present(read)
+        }
+        if let geminiPanel {
+            native = geminiPanel.snapshot
+        } else if !id.usesWebKitSessionForQuota {
             let captured = await ProviderRefreshContext.$allowInteractiveKeychain.withValue(allowInteractiveKeychain) {
                 await ProviderRefreshContext.$forcePromptAfterDenial.withValue(forcePromptAfterDenial) {
                     await ProviderRefreshContext.$forceRefresh.withValue(forceWebProbe) {
@@ -1578,7 +1587,8 @@ public final class AgentGaugeStore: ObservableObject {
             preserve = sameWebSession && previous?.remainingPercent != nil && fresh.remainingPercent == nil
                 && !fresh.requiresWebLogin && (fresh.accountEmail == nil || fresh.accountEmail == previous?.accountEmail)
         } else {
-            preserve = !previouslyWeb && (previous.map { Self.shouldPreservePreviousQuota(previous: $0, fresh: fresh) } ?? false)
+            preserve = geminiPanel == nil && !previouslyWeb
+                && (previous.map { Self.shouldPreservePreviousQuota(previous: $0, fresh: fresh) } ?? false)
         }
 
         if !preserve {
@@ -1632,10 +1642,12 @@ public final class AgentGaugeStore: ObservableObject {
 
         overlayManager.updateSnapshots(snapshots)
         if !checkingLogin, let effective = snapshots[id] {
-            let events = alertEngine.evaluateSnapshot(effective, settings: alertSettings)
-            if !events.isEmpty {
-                persistAlertMemory()
-                QuotaNotificationDispatcher.deliver(events)
+            if geminiPanel?.isFresh != false {
+                let events = alertEngine.evaluateSnapshot(effective, settings: alertSettings)
+                if !events.isEmpty {
+                    persistAlertMemory()
+                    QuotaNotificationDispatcher.deliver(events)
+                }
             }
             scheduleJSONReportPersist()
         }

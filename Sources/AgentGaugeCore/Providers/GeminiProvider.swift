@@ -62,12 +62,17 @@ final class GeminiSnapshotCache: @unchecked Sendable {
 
 /// Reads standalone Google Gemini (`Gemini.app` / `gemini.google.com/usage`) quota with strict product isolation:
 /// - NEVER borrows from `Antigravity` (`Antigravity.app` has a completely separate developer quota pool & reset schedule!).
-/// - Parses Consumer Gemini's official `用量限额 / Usage limits` (`当前用量` + `每周限额`) via `gemini.google.com/usage`.
+/// - Reads consumer quotas from the native usage panel or the official Gemini website.
 /// - Only falls back to `Gemini CLI` (`cloudcode-pa.googleapis.com`) when `Gemini.app` is not installed on this Mac.
 public struct GeminiProvider: LocalQuotaSource {
     public let agentID: AgentID = .gemini
+    let fetchNativeAppQuota: @Sendable () async -> GeminiNativeQuotaRead?
 
-    public init() {}
+    public init() { self.init(fetchNativeAppQuota: GeminiNativeQuotaReader.fetch) }
+
+    init(fetchNativeAppQuota: @escaping @Sendable () async -> GeminiNativeQuotaRead?) {
+        self.fetchNativeAppQuota = fetchNativeAppQuota
+    }
 
     public static func invalidateCache() {
         GeminiSnapshotCache.shared.invalidate()
@@ -86,6 +91,8 @@ public struct GeminiProvider: LocalQuotaSource {
     }
 
     public func fetchSnapshot() async -> QuotaSnapshot {
+        let preferredWeb = UserDefaults.standard.stringArray(forKey: "AgentGauge.preferredWeb") ?? []
+        if !preferredWeb.contains(agentID.rawValue), let panel = await fetchNativeAppQuota()?.snapshot { return panel }
         let verified = UserDefaults.standard.stringArray(forKey: "AgentGauge.webAuthVerified") ?? []
         if !verified.contains(agentID.rawValue), let local = await fetchLocalQuota() { return local }
         return await WebSessionQuota.fetch(agentID)
