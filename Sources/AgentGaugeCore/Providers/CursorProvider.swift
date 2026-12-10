@@ -1,5 +1,7 @@
 import AppKit
+import CommonCrypto
 import Foundation
+import Security
 import SQLite3
 
 public struct CursorLocalAuth: Sendable {
@@ -119,12 +121,13 @@ public struct CursorProvider: LocalQuotaSource {
         }
 
         // 1. Primary path: Direct Desktop API (zero WebView, deduplicated per account identity!)
-        if let token = localAuth.accessToken {
+        if let token = localAuth.accessToken, !token.hasPrefix(Self.safeStoragePrefix) {
             if let snapshot = await CursorAPISingleFlight.shared.run(identityKey: identityKey, operation: {
                 if let s = await fetchFromDesktopAPI(auth: localAuth, accessToken: token, isWorking: isWorking) {
                     return s
                 }
                 if let rt = localAuth.refreshToken,
+                   !rt.hasPrefix(Self.safeStoragePrefix),
                    let refreshed = await Self.refreshCursorAccessToken(refreshToken: rt),
                    let s = await fetchFromDesktopAPI(auth: localAuth, accessToken: refreshed, isWorking: isWorking) {
                     return s
@@ -143,6 +146,7 @@ public struct CursorProvider: LocalQuotaSource {
         }
 
         if localAuth.accessToken != nil {
+            let isEncryptedUnreadable = localAuth.accessToken?.hasPrefix(Self.safeStoragePrefix) == true
             return QuotaSnapshot(
                 agentID: .cursor,
                 remainingPercent: nil,
@@ -151,7 +155,9 @@ public struct CursorProvider: LocalQuotaSource {
                 isWorking: isWorking,
                 sourceDescription: "\(brandName) 本地账号",
                 requiresWebLogin: false,
-                errorMessage: "\(brandName) 接口网络波动（已保留同账号上次额度）"
+                errorMessage: isEncryptedUnreadable
+                    ? "请允许访问钥匙串「Cursor Safe Storage」以解密 \(brandName) 凭据"
+                    : "\(brandName) 接口网络波动（已保留同账号上次额度）"
             )
         }
 
@@ -579,15 +585,147 @@ public struct CursorProvider: LocalQuotaSource {
             profileAuthId = profJson["authId"] as? String
         }
 
+        let rawAccess = map["cursorAuth/accessToken"]?.nilIfEmpty
+        let rawRefresh = map["cursorAuth/refreshToken"]?.nilIfEmpty
+
         return CursorLocalAuth(
-            accessToken: map["cursorAuth/accessToken"]?.nilIfEmpty,
-            refreshToken: map["cursorAuth/refreshToken"]?.nilIfEmpty,
+            accessToken: rawAccess.map { Self.decryptSafeStorageTokenIfNeeded($0) ?? $0 },
+            refreshToken: rawRefresh.map { Self.decryptSafeStorageTokenIfNeeded($0) ?? $0 },
             email: map["cursorAuth/cachedEmail"]?.nilIfEmpty,
             membershipType: map["cursorAuth/stripeMembershipType"]?.nilIfEmpty,
             signUpType: map["cursorAuth/cachedSignUpType"]?.nilIfEmpty,
             authId: map["cursorAuth/stripeMembershipAuthId"]?.nilIfEmpty ?? profileAuthId,
             displayName: displayName?.nilIfEmpty
         )
+    }
+
+    // MARK: - Cursor / Grok Build v3.33+ `cursor-safe-storage:v1:` Decryption
+
+    static let safeStoragePrefix = "cursor-safe-storage:v1:"
+
+    private final class SafeStorageKeyCache: @unchecked Sendable {
+        static let shared = SafeStorageKeyCache()
+        private let lock = NSLock()
+        private let keychainQueue = DispatchQueue(label: "com.agentgauge.cursor.safestorage.keychain")
+        private var cachedKey: Data?
+        private var deniedAt: Date?
+
+        func derivedKey() -> Data? {
+            lock.lock()
+            if let key = cachedKey {
+                lock.unlock()
+                return key
+            }
+            if let deniedAt, Date().timeIntervalSince(deniedAt) < 120.0 {
+                lock.unlock()
+                return nil
+            }
+            lock.unlock()
+
+            return keychainQueue.sync {
+                lock.lock()
+                if let key = cachedKey {
+                    lock.unlock()
+                    return key
+                }
+                if let deniedAt, Date().timeIntervalSince(deniedAt) < 120.0 {
+                    lock.unlock()
+                    return nil
+                }
+                lock.unlock()
+
+                for service in ["Cursor Safe Storage", "Grok Build Safe Storage"] {
+                    if let password = Self.queryKeychainPassword(service: service),
+                       let key = BrowserCookieImporter.deriveChromiumKey(safeStoragePassword: password) {
+                        lock.lock()
+                        cachedKey = key
+                        deniedAt = nil
+                        lock.unlock()
+                        return key
+                    }
+                }
+
+                lock.lock()
+                deniedAt = Date()
+                lock.unlock()
+                return nil
+            }
+        }
+
+        private static func queryKeychainPassword(service: String) -> String? {
+            let query: [CFString: Any] = [
+                kSecClass: kSecClassGenericPassword,
+                kSecAttrService: service,
+                kSecMatchLimit: kSecMatchLimitOne,
+                kSecReturnData: true
+            ]
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            guard status == errSecSuccess,
+                  let data = item as? Data,
+                  let raw = String(data: data, encoding: .utf8) else {
+                return nil
+            }
+            let cleaned = raw.trimmingCharacters(in: .newlines)
+            return cleaned.isEmpty ? nil : cleaned
+        }
+    }
+
+    /// Decrypts Cursor / Grok Build `cursor-safe-storage:v1:<base64>` Electron `safeStorage` tokens.
+    /// Plaintext JWTs (without the prefix) pass through unchanged.
+    static func decryptSafeStorageTokenIfNeeded(_ rawValue: String) -> String? {
+        guard rawValue.hasPrefix(safeStoragePrefix) else {
+            return rawValue
+        }
+        guard let derivedKey = SafeStorageKeyCache.shared.derivedKey() else {
+            return nil
+        }
+        return decryptSafeStorageToken(rawValue, derivedKey: derivedKey)
+    }
+
+    /// Pure decryption helper (testable without touching Keychain).
+    static func decryptSafeStorageToken(_ rawValue: String, derivedKey: Data) -> String? {
+        guard rawValue.hasPrefix(safeStoragePrefix) else {
+            return rawValue
+        }
+        let b64 = String(rawValue.dropFirst(safeStoragePrefix.count))
+        guard let payload = Data(base64Encoded: b64),
+              derivedKey.count == kCCKeySizeAES128,
+              payload.count > 3,
+              payload.prefix(3) == Data([0x76, 0x31, 0x30]) else { // "v10"
+            return nil
+        }
+
+        let ciphertext = Data(payload.dropFirst(3))
+        guard !ciphertext.isEmpty, ciphertext.count % kCCBlockSizeAES128 == 0 else {
+            return nil
+        }
+
+        let iv = [UInt8](repeating: 0x20, count: kCCBlockSizeAES128) // 16 ASCII spaces
+        var outBuffer = [UInt8](repeating: 0, count: ciphertext.count + kCCBlockSizeAES128)
+        var decryptedCount: size_t = 0
+
+        let status = derivedKey.withUnsafeBytes { keyPtr in
+            ciphertext.withUnsafeBytes { cipherPtr in
+                CCCrypt(
+                    CCOperation(kCCDecrypt),
+                    CCAlgorithm(kCCAlgorithmAES128),
+                    CCOptions(kCCOptionPKCS7Padding),
+                    keyPtr.baseAddress,
+                    kCCKeySizeAES128,
+                    iv,
+                    cipherPtr.baseAddress,
+                    ciphertext.count,
+                    &outBuffer,
+                    outBuffer.count,
+                    &decryptedCount
+                )
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        let plaintext = String(data: Data(outBuffer.prefix(decryptedCount)), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return plaintext?.nilIfEmpty
     }
 
     static func querySQLiteKeyValues(dbPath: String, sql: String, immutable: Bool) -> [String: String]? {
