@@ -141,7 +141,7 @@ struct MenuBarPopoverView: View {
                     .frame(width: 90)
 
             case .installing(let m):
-                Text("正在原子覆盖并重启至 v\(m.version)…")
+                Text("正在安装并重启至 v\(m.version)…")
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 4)

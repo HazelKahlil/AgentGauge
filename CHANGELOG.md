@@ -8,6 +8,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.2.0] - 2026-12-11
+
+### Added / 新增
+
+- **60 Curated Lightweight Vector Menu Bar Icons + Custom Icon Import & 3 Live Proportions**: Ships 60 crisp monochrome vector SVG template icons across 4 thematic categories (Gauges, AI Agents, Compute, Focus & Mascots — including the custom steaming coffee carafe) alongside the signature Default Liquid Vessel, arbitrary custom icon import (`.svg` / `.png` / `.jpg` / `.icns`, automatically normalized to clean monochrome macOS templates), and 3 live size proportions (`Small 16pt` / `Standard 18pt` / `Large 20pt`).  
+  **60 款精选轻量矢量菜单栏图标 + 自定义导入与三档比例**：除招牌默认液态量规外，内置 60 款手工精选单色矢量 SVG 模板图标（量规仪表、AI 智能体、算力工具、效率专注与萌宠微标，含专属冒热气咖啡壶），支持自由导入本地 `.svg`/`.png`/`.jpg`/`.icns` 自动适配深浅色，并提供「小 `16pt` / 标准 `18pt` / 大 `20pt`」实时比例调节。
+- **Pure AppKit Right-Click Switcher & Unified Side-Expansion Interaction**: Right-clicking the top menu bar icon opens a pure AppKit panel with a 6×2 quick-pick visual grid, live `Small | Standard | Large` scale switcher, and a native side-expanding submenu (`All 60 Icons ▸`, zero-scroll 8×8 grid) supporting single-click live preview and double-click to close. In Settings, `Menu Bar Icon → Change` now opens a unified side-anchored popover (`arrowEdge: .trailing`) instead of a center-blocking modal sheet.  
+  **纯 AppKit 右键快捷面板与统一侧边展开交互**：右键点击顶部菜单栏图标即可打开原生 AppKit 视觉面板，提供 6×2 常用快选格、实时「小 / 标准 / 大」比例切换与原生侧边展开子菜单（`全部 60 款图标 ▸`，8×8 零滚动矩阵），支持单击即时预览、双击选中关闭；设置页更换图标统一改为右侧锚定弹窗，不再居中弹窗遮挡界面。
+- **Unmistakable Update Discovery & Native Top-Left macOS `AgentGauge` App Menu**: Installs a complete native macOS top-left `AgentGauge` application menu (`About AgentGauge`, dynamic `Check for Updates…`, `Settings…`, `Menu Bar Icons…`, `Local Token Spend…`), adds an interactive clickable update pill right beside the version number, a prominent in-window update banner inside Settings, a coral-red unread update indicator dot on the status bar icon, and a highlighted update banner in the Menu Bar popover.  
+  **更醒目的远程更新提示与原生左上角 `AgentGauge` 应用菜单**：补全 macOS 左上角原生菜单（关于、动态「检查更新…」、设置、菜单栏图标、本地 Token 花费）；版本号旁新增可点击状态胶囊，设置窗顶部与菜单栏浮窗新增高亮更新横幅，顶部状态栏图标同步亮起珊瑚红未读更新提示点，有新版本一目了然。
+
+### Changed & Fixed / 优化与修复
+
+- **Instant Zero-Lag Icon Switching & 3× Faster `@2x` Dirty-Rect Rendering**: Eliminated the `@Published` `willSet` stale-read bug and `NSMenu` modal tracking lag by switching to a synchronous post-mutation `didChange` signal with immediate `CATransaction.flush()` status-bar repaints (`< 0.2ms` switch latency). Added background `@2x` Retina SVG pre-rasterization, pre-tinted `CGImage` blitting (zero `beginTransparencyLayer` overhead), surgical dirty-rect hover invalidation (`< 0.1ms` per hover move, cutting full 73-tile redraws from `37.4 ms` to `11.98 ms`), and per-tile isolated hover state in Settings.  
+  **彻底根治菜单栏图标点击不换 / 慢半拍与悬停卡顿**：将 `@Published` 赋值前触发改为赋值后同步 `didChange` + 无动画 `CATransaction.flush()` 立即提交，点击即刻切换不再延迟或漏切；后台预渲染全部 60 枚 `@2x` 视网膜位图并改用预着色 `CGImage` 直绘 + 脏矩形局部重绘（每次悬停仅重绘 2 格 `< 0.1ms`，全量 73 格双面板绘制从 `37.4 ms` 提速至 `11.98 ms`），设置页侧边弹窗同步拆分为单格独立悬停。
+
+---
+
 ## [2.1.0] - 2026-12-11
 
 ### Added / 新增

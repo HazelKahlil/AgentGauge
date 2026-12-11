@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 多账号持久化计费账本、90/90 全量图标、⌘V 粘贴修复与并行加速}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 60 款精选矢量菜单栏图标、纯 AppKit 侧边快选、零延迟切换与全入口醒目更新提示}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,9 +170,9 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "多账号持久化计费账本（16 类客户端）：回补 Codex 历史 SQLite 库、修复 Antigravity 关闭态 WAL 数据库 99% 漏读、新增 WorkBuddy 与 Grok 解析及 2026 主力模型牌价；跨账号自动归类、日志轮转不丢历史、同号严格去重，菜单栏新增「按工具 / 按账号」与「今年」统计。",
-        "补齐全部 90/90 高清模型图标、彻底修复 ⌘V 无法粘贴 API Key（附一键粘贴与自动清洗），优化 DeepSeek / Kimi 秒级直连识别及 20–50 倍多核并行扫描与 120Hz 界面流畅度。",
-        "整合社区修复：支持 Grok Build v3.33+ 加密凭据静默解密（后台不弹窗）、Gemini.app 原生用量面板读取与 5 分钟读数保留、Codex CLI 失效软链自动恢复。"
+        "60 款精选轻量矢量菜单栏图标 + 自定义导入与三档比例（小 / 标准 / 大）：含专属冒热气咖啡壶与默认液态量规，支持任意导入本地图标自动适配深浅色。",
+        "纯 AppKit 右键视觉面板与统一侧边展开交互：右键顶部图标即现 6×2 快选、比例条与侧边 8×8 零滚动矩阵（单击即时预览、双击关闭）；设置页统一改为右侧锚定弹窗，并彻底消除点击不换与悬停卡顿（悬停 < 0.1ms、全量提速 3.1 倍）。",
+        "全入口醒目更新提醒与左上角原生 AgentGauge 菜单：补齐 macOS 左上角关于/检查更新/设置菜单，版本号旁新增交互状态胶囊、设置与菜单栏新增高亮更新横幅，顶部图标同步亮起珊瑚红更新提示点。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",

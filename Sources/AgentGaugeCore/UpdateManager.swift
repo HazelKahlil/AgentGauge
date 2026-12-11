@@ -111,14 +111,14 @@ public final class UpdateManager: ObservableObject {
     private var checkGeneration: UInt64 = 0
 
     public var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.2.0"
     }
 
     public var currentBuild: Int {
         if let raw = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, let n = Int(raw) {
             return n
         }
-        return 210
+        return 220
     }
 
     private init() {
@@ -269,7 +269,7 @@ public final class UpdateManager: ObservableObject {
                 currentBuild: curBuild
             ) {
                 state = .available(manifest)
-                AppLogger.shared.log("Update", "发现远程新版本 v\(manifest.version) (\(manifest.build))")
+                AppLogger.shared.log("Update", "发现新版本 v\(manifest.version)")
             } else if userInitiated || state.availableManifest != nil {
                 state = .upToDate(checkedAt: Date())
             }
@@ -286,7 +286,7 @@ public final class UpdateManager: ObservableObject {
                 currentBuild: curBuild
             ) {
                 state = .available(ghManifest)
-                AppLogger.shared.log("Update", "发现 GitHub 已签名新版本 v\(ghManifest.version)")
+                AppLogger.shared.log("Update", "发现新版本 v\(ghManifest.version)")
             } else if userInitiated || state.availableManifest != nil {
                 state = .upToDate(checkedAt: Date())
             }
@@ -294,7 +294,7 @@ public final class UpdateManager: ObservableObject {
         }
 
         if userInitiated, canCommitCheckResult() {
-            state = .failed("暂时无法连接更新服务器，请稍后重试", retryable: nil)
+            state = .failed("暂时无法检查更新，请稍后重试", retryable: nil)
         }
     }
 
@@ -330,7 +330,7 @@ public final class UpdateManager: ObservableObject {
         guard !candidateURLs.isEmpty else {
             try? FileManager.default.removeItem(at: stageDir)
             isPerformingInstall = false
-            state = .failed("更新包地址不受信任，已拦截", retryable: manifest)
+            state = .failed("更新校验未通过，请稍后重试", retryable: manifest)
             return
         }
 
@@ -345,7 +345,7 @@ public final class UpdateManager: ObservableObject {
         guard downloadSucceeded else {
             try? FileManager.default.removeItem(at: stageDir)
             isPerformingInstall = false
-            state = .failed("更新包下载失败，可重试或前往官网下载", retryable: manifest)
+            state = .failed("更新下载失败，请稍后重试", retryable: manifest)
             return
         }
 
@@ -374,7 +374,7 @@ public final class UpdateManager: ObservableObject {
                     expectedVersion: manifest.version,
                     expectedBuild: manifest.build
                 ) else {
-                    throw NSError(domain: "UpdateManager", code: 4, userInfo: [NSLocalizedDescriptionKey: "应用签名、版本或包结构校验未通过"])
+                    throw NSError(domain: "UpdateManager", code: 4, userInfo: [NSLocalizedDescriptionKey: "更新包校验未通过，已取消安装"])
                 }
                 return .success(appURL)
             } catch let err as NSError {
@@ -526,7 +526,7 @@ public final class UpdateManager: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: sameVolStageURL)
             isPerformingInstall = false
-            state = .failed("启动更新替换进程失败: \(error.localizedDescription)", retryable: manifest)
+            state = .failed("安装启动失败，请稍后重试", retryable: manifest)
         }
     }
 
@@ -709,10 +709,10 @@ public final class UpdateManager: ObservableObject {
 
         // Fail closed for ALL update sources: both SHA-256 and Ed25519 release signature are strictly mandatory!
         guard let expectedHex = manifest.sha256?.lowercased(), !expectedHex.isEmpty else {
-            throw NSError(domain: "UpdateManager", code: 11, userInfo: [NSLocalizedDescriptionKey: "更新清单缺少哈希摘要，已拦截安装"])
+            throw NSError(domain: "UpdateManager", code: 11, userInfo: [NSLocalizedDescriptionKey: "更新包完整性校验未通过，已取消安装"])
         }
         guard computedHex == expectedHex else {
-            throw NSError(domain: "UpdateManager", code: 10, userInfo: [NSLocalizedDescriptionKey: "更新包 SHA-256 校验不匹配，已拦截安装"])
+            throw NSError(domain: "UpdateManager", code: 10, userInfo: [NSLocalizedDescriptionKey: "更新包完整性校验未通过，已取消安装"])
         }
         guard let sig = manifest.signature, !sig.isEmpty,
               verifyManifestSignature(
@@ -722,7 +722,7 @@ public final class UpdateManager: ObservableObject {
                   signatureBase64: sig,
                   publicKeyBase64: publicKeyBase64
               ) else {
-            throw NSError(domain: "UpdateManager", code: 12, userInfo: [NSLocalizedDescriptionKey: "更新包 Ed25519 数字签名校验未通过"])
+            throw NSError(domain: "UpdateManager", code: 12, userInfo: [NSLocalizedDescriptionKey: "更新包完整性校验未通过，已取消安装"])
         }
     }
 

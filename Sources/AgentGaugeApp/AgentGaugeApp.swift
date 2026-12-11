@@ -393,7 +393,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "AgentGauge",
             .applicationVersion: "v\(updater.currentVersion)",
-            .version: "build \(updater.currentBuild)",
+            .version: "",
             .credits: credits
         ])
     }

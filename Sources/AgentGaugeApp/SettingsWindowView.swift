@@ -915,11 +915,11 @@ struct SettingsWindowView: View {
     private var versionUpdateHelpText: String {
         switch updater.state {
         case .available(let m):
-            return "发现新版本 v\(m.version)，点击查看更新详情并一键覆盖升级"
+            return "发现新版本 v\(m.version)，点击查看更新详情"
         case .checking:
-            return "正在检查远程版本更新…"
+            return "正在检查更新…"
         default:
-            return "当前版本 v\(updater.currentVersion) · 点击检查更新（也可在左上角 AgentGauge 菜单中检查）"
+            return "当前版本 v\(updater.currentVersion) · 点击检查更新"
         }
     }
 
@@ -982,7 +982,7 @@ struct SettingsWindowView: View {
                     .frame(width: 110)
 
             case .installing(let m):
-                Text("正在验签并原子升级至 v\(m.version)…")
+                Text("正在安装 v\(m.version)…")
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -3315,9 +3315,9 @@ private struct UpdateInspectorPopover: View {
                     .foregroundStyle(Color.accentColor)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("远程更新与版本管理")
+                    Text("软件更新")
                         .font(.system(size: 12.5, weight: .semibold))
-                    Text("当前版本 v\(updater.currentVersion) (Build \(updater.currentBuild))")
+                    Text("当前版本 v\(updater.currentVersion)")
                         .font(.system(size: 10).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -3356,7 +3356,7 @@ private struct UpdateInspectorPopover: View {
                         HStack(spacing: 5) {
                             Image(systemName: "bolt.horizontal.circle.fill")
                                 .font(.system(size: 11))
-                            Text("一键覆盖更新至 v\(m.version) 并自动重启")
+                            Text("立即更新至 v\(m.version)")
                                 .font(.system(size: 11, weight: .semibold))
                         }
                         .frame(maxWidth: .infinity)
@@ -3386,7 +3386,7 @@ private struct UpdateInspectorPopover: View {
                 HStack(spacing: 7) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("已通过签名校验，正在覆盖安装 v\(m.version) 并自动重启…")
+                    Text("正在安装 v\(m.version) 并准备重启…")
                         .font(.system(size: 11, weight: .medium))
                 }
 
@@ -3394,7 +3394,7 @@ private struct UpdateInspectorPopover: View {
                 HStack(spacing: 7) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("正在连接全球 CDN 检查远程推送…")
+                    Text("正在检查更新…")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -3415,7 +3415,7 @@ private struct UpdateInspectorPopover: View {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                     if let m = retryable {
-                        Button("重试覆盖更新 v\(m.version)") {
+                        Button("重试更新 v\(m.version)") {
                             Task { await updater.installUpdate(m) }
                         }
                         .controlSize(.small)
@@ -3424,7 +3424,7 @@ private struct UpdateInspectorPopover: View {
                 }
 
             case .idle:
-                Text("支持 Ed25519 数字签名与 SHA-256 双重校验，发现新版本时自动在菜单栏与顶部提示一键无感覆盖升级。")
+                Text("发现新版本时会在菜单栏与设置页提示，支持一键安装并自动重启。")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

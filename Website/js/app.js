@@ -1293,7 +1293,40 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v2.1.0", id: "v2-1-0", date: "2026-12-11", latest: true,
+      ver: "v2.2.0", id: "v2-2-0", date: "2026-12-11", latest: true,
+      title: [
+        "60 curated vector menu bar icons, side-expanding AppKit switcher, zero-lag rendering & unmistakable updates",
+        "60 款精选矢量菜单栏图标、纯 AppKit 侧边快选、零延迟切换与全位置醒目更新提示",
+      ],
+      summary: [
+        "Adds 60 curated lightweight SVG menu bar icons + custom icon import + Small/Standard/Large scaling, a pure AppKit right-click visual switcher with side-expanding 8×8 submenu & trailing Settings popover, native top-left macOS App menu + vivid update badges/banners, and zero-lag post-mutation icon switching with @2x dirty-rect CGImage blitting.",
+        "上线 60 款精选轻量矢量菜单栏图标 + 自定义导入与小/标准/大三档比例，纯 AppKit 右键 6×2 快选与侧边 8×8 零滚动子菜单、设置页侧边锚定弹窗、左上角原生 macOS 应用菜单与全入口醒目更新提醒，并彻底根治点击不换与悬停卡顿。",
+      ],
+      groups: [
+        ["added", [
+          [
+            "<b>60 Curated Lightweight Vector Menu Bar Icons + Custom Import &amp; Scaling</b>: Ships 60 crisp monochrome SVG template icons (including the custom steaming coffee carafe) alongside the Default Liquid Vessel, arbitrary custom image import, and live <code>Small 16pt / Standard 18pt / Large 20pt</code> proportions.",
+            "<b>60 款精选轻量矢量图标 + 自定义导入与三档比例</b>：内置 60 款单色矢量 SVG 模板图标（含专属冒热气咖啡壶）与默认液态量规，支持任意导入本地图片并实时切换「小 / 标准 / 大」三档比例。",
+          ],
+          [
+            "<b>Pure AppKit Right-Click Switcher &amp; Unified Side-Expansion Grammar</b>: Right-click the status bar icon for a 6×2 quick-pick grid, live scale toggle, and side-expanding <code>All 60 Icons ▸</code> 8×8 submenu (single-click live preview, double-click to close); Settings opens a unified trailing popover instead of a center sheet.",
+            "<b>纯 AppKit 右键视觉面板与统一侧边展开交互</b>：右键顶部图标即现 6×2 常用快选、比例调节与侧边展开 <code>全部 60 款图标 ▸</code> 8×8 零滚动矩阵（单击实时预览、双击关闭）；设置页同步统一为侧边弹窗。",
+          ],
+          [
+            "<b>Unmistakable Update Discovery &amp; Native macOS App Menu</b>: Adds the native top-left <code>AgentGauge</code> menu (<code>About</code>, dynamic <code>Check for Updates…</code>, <code>Settings…</code>, <code>Menu Bar Icons…</code>, <code>Local Token Spend…</code>), clickable version pill, prominent update banners in Settings &amp; Popover, and a coral-red update dot on the status bar icon.",
+            "<b>全入口醒目更新提示与原生左上角应用菜单</b>：补齐左上角 <code>AgentGauge</code> 原生菜单（关于、检查更新、设置、图标、花费），版本号旁新增交互胶囊、设置与菜单栏新增高亮更新横幅、顶部图标新增珊瑚红未读提示点。",
+          ],
+        ]],
+        ["fixed", [
+          [
+            "<b>Instant Zero-Lag Switching &amp; 3× Faster <code>@2x</code> Dirty-Rect Rendering</b>: Replaces <code>@Published</code> <code>willSet</code> observers with synchronous post-mutation <code>didChange</code> + <code>CATransaction.flush()</code> repaints, background <code>@2x</code> pre-rasterized <code>CGImage</code> blits, and 2-tile dirty-rect hover invalidation (<code>&lt; 0.1ms</code> hover, 3.1× faster full redraw).",
+            "<b>彻底消除点击不换 / 慢半拍与悬停卡顿</b>：改为赋值后同步 <code>didChange</code> + <code>CATransaction.flush()</code> 零延迟刷新顶部图标，配合后台 <code>@2x</code> 预着色 <code>CGImage</code> 直绘与 2 格脏矩形局部重绘（悬停 <code>&lt; 0.1ms</code>，全量提速 3.1 倍）。",
+          ],
+        ]],
+      ],
+    },
+    {
+      ver: "v2.1.0", id: "v2-1-0", date: "2026-12-11", latest: false,
       title: [
         "Multi-account persistent spend ledger, 90/90 model icons, Cmd+V paste fix & 20-50x faster scanning",
         "多账号持久化计费账本、90/90 全量模型图标、⌘V 粘贴修复与全链路 20–50 倍提速",

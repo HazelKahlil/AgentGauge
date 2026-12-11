@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v2.1.0-141413?style=flat-square" alt="Release v2.1.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v2.2.0-141413?style=flat-square" alt="Release v2.2.0" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/engine-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/supported-90%20AI%20Services%20%26%20Gateways-478577?style=flat-square" alt="90 AI Services & Gateways" />
@@ -61,8 +61,9 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ---
 
-## What's New in v2.1.0 (See [CHANGELOG.md](./CHANGELOG.md))
+## What's New in v2.2.0 (See [CHANGELOG.md](./CHANGELOG.md))
 
+- **60 Curated Vector Menu Bar Icons, Side-Expanding AppKit Switcher, Zero-Lag Rendering & Unmistakable Updates (`v2.2.0`)**: Ships 60 curated lightweight monochrome SVG menu bar icons (plus the Default Liquid Vessel, arbitrary custom icon import, and live `Small / Standard / Large` scaling), a pure AppKit right-click visual switcher (`6×2` quick grid + live scale bar + side-expanding `8×8` zero-scroll submenu with single-click live preview & double-click close) paired with a unified trailing Settings popover, a native top-left macOS `AgentGauge` menu + clickable version pill + prominent update banners & coral status-bar dot, and zero-lag post-mutation switching (`< 0.2ms` repaint) with `@2x` pre-tinted `CGImage` dirty-rect blitting (`< 0.1ms` hover, 3.1× faster full redraw).
 - **Multi-Account Persistent Spend Ledger, WAL Recovery, 90/90 Brand Icons & Cmd+V Paste Fix (`v2.1.0`)**: Recovers rotated Codex SQLite history (`state_5.sqlite` + backups, zero double-counting) and closed WAL-mode Antigravity IDE/CLI databases (`immutable=1` URI), adds **WorkBuddy** & **Grok CLI / Build** readers (16 client families), tracks and classifies multiple accounts permanently across account switches with a new `This Year (今年)` span, completes all 90/90 high-res model brand icons, fixes macOS `⌘V` paste everywhere with one-click Paste, adds curated 2026 flagship model pricing, accelerates DeepSeek direct-API probing & parallel scanning, and integrates Grok Build v3.33+ Keychain decryption, native `Gemini.app` Usage reading, and Codex CLI stale-symlink recovery.
 - **Local Token Spend Engine, Menu Bar `花费` Tab & Frosted Detail/Audit Window (`v2.0.0`)**: 100% local zero-cloud token cost analyzer across 14 coding-agent client families (`Claude Code`, `Codex`, `Antigravity`, `Antigravity CLI`, `Gemini CLI`, `OpenCode`, `Kimi Code`, `Hermes`, `Pi Agent`, `Cline / Roo`, `Qwen Code`, `Factory Droid`, `Amp`, `OpenClaw`) with tiered & cache-token pricing, USD/CNY toggle, Menu Bar `Quota | Spend` switcher (`Today · 7d · 30d · All`), standalone frosted Detail & Audit window with 90-day heatmap & per-source dedup transparency, and an incremental binary file cache (`TokenSpendFileCache`) for ~325 ms warm scans & instant `0 ms` clicks across 15+ GB of local logs.
 - **90 AI Services & Self-Hosted Gateways, 44 Official Status Feeds, Burn-Rate & `--json` CLI (`v2.0.0`)**: Expanded to 37 Coding Agents & AI IDEs, 34 Foundation Model subscriptions, and 19 API balance & self-hosted gateway providers (`sub2api`, `New API`, `LiteLLM`, `Bifrost`, `LLM Proxy`, `OpenAI Platform`, `xAI API`, `Vercel AI Gateway`, `SiliconFlow`, etc.), plus 44 official status feeds, burn-rate time-to-exhaustion forecasting, opt-in local alerts (OFF by default), `0600` credential vault, redacted diagnostics, and scriptable `--json` CLI output; streamlined Settings by removing the redundant static wave toggle (permanently animated waves respecting macOS Reduce Motion, tighter `556pt` height).
@@ -90,7 +91,7 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ### Download Installer (`.dmg`)
 
-- **Official OTA download**: [**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg) (`v2.1.0`, Apple Silicon)
+- **Official OTA download**: [**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg) (`v2.2.0`, Apple Silicon)
 - [Previous GitHub releases](https://github.com/HazelKahlil/AgentGauge/releases)
 
 1. Open `AgentGauge-macOS.dmg` and drag **AgentGauge** into `/Applications` (or double-click `双击一键覆盖旧版.command` when upgrading from `v1.1–v1.2.1`; `v1.3.0+` supports one-click in-app OTA updates).
