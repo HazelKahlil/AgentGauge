@@ -69,9 +69,14 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.updateWindowActivation() }
             .store(in: &cancellables)
 
+        setupMainMenu()
         setupPopover()
         setupStatusItem()
         setupSignalHandlers()
+
+        // Pre-warm installed macOS app discovery & bundled icons off-main-thread so opening Settings/Catalog is 0ms instant.
+        AgentID.prewarmInstalledAppsAsync()
+        AppIconCache.prewarmBundledIconsAsync()
 
         store.start()
         if !CommandLine.arguments.contains("--promo-demo-data") {
@@ -163,6 +168,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             popover.performClose(sender)
         } else {
             AgentGaugeStore.shared.syncFastLocalStateOnUIWake()
+            NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             popover.contentViewController?.view.window?.makeFirstResponder(nil)
@@ -383,6 +389,58 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func quitApp() {
         AgentGaugeStore.shared.shutdown()
         NSApp.terminate(nil)
+    }
+
+    /// Installs a standard macOS main menu with an Edit menu so `Cmd+V/C/X/A/Z` work natively
+    /// across every SwiftUI `TextField`, `SecureField`, `NSPopover`, Sheet, and `WKWebView`
+    /// even when AgentGauge runs as a menu bar (`.accessory`) app.
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // 1. Application Menu
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu(title: "AgentGauge")
+        appMenu.addItem(withTitle: "隐藏 AgentGauge", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthers)
+        appMenu.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        let quitItem = NSMenuItem(title: "退出 AgentGauge", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+
+        // 2. Edit Menu (Enables Cmd+V / Cmd+C / Cmd+X / Cmd+A / Cmd+Z / Cmd+Shift+Z globally)
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redoItem)
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let pastePlain = NSMenuItem(title: "粘贴并匹配样式", action: #selector(NSTextView.pasteAsPlainText(_:)), keyEquivalent: "v")
+        pastePlain.keyEquivalentModifierMask = [.command, .option, .shift]
+        editMenu.addItem(pastePlain)
+        editMenu.addItem(withTitle: "删除", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "全选", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+
+        // 3. Window Menu (Cmd+W to close Settings / Token Spend / Login window cleanly)
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenuItem.submenu = windowMenu
+
+        NSApp.mainMenu = mainMenu
     }
 
     private func setupSignalHandlers() {

@@ -364,7 +364,7 @@ public final class ServiceStatusMonitor: @unchecked Sendable {
         let req = ProviderHTTPClient.makeRequest(
             url: feed.fetchURL,
             extraHeaders: ["Accept": accept, "User-Agent": ProviderHTTPClient.standardBrowserUserAgent],
-            timeout: 8.0
+            timeout: 4.5
         )
         guard case .success(let resp) = await ProviderHTTPClient.send(req),
               (200..<300).contains(resp.statusCode),

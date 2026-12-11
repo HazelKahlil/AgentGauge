@@ -44,8 +44,9 @@ public enum ProviderHTTPClient {
 
     public static let noRedirectSession: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 10.0
-        cfg.timeoutIntervalForResource = 15.0
+        cfg.timeoutIntervalForRequest = 7.0
+        cfg.timeoutIntervalForResource = 11.0
+        cfg.httpMaximumConnectionsPerHost = 6
         cfg.httpShouldSetCookies = false
         cfg.httpCookieStorage = nil
         cfg.urlCache = nil

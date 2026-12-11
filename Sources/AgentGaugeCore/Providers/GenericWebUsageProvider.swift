@@ -146,8 +146,8 @@ public struct GenericWebUsageProvider: UsageProvider {
           const usedFrac = text.match(/(?:used|已使用|已用)[^\\d]{0,16}([\\d,]+(?:\\.\\d+)?)\\s*\\/\\s*([\\d,]+(?:\\.\\d+)?)/i);
           const remFrac = text.match(/(?:remaining|left|剩余|可用)[^\\d]{0,16}([\\d,]+(?:\\.\\d+)?)\\s*\\/\\s*([\\d,]+(?:\\.\\d+)?)/i);
           const genericFrac = text.match(/(?:credits?|requests?|prompts?|points?|quota|tokens?|积分|额度|用量|配额|算力|次数)[\\s\\S]{0,36}?([\\d,]+(?:\\.\\d+)?)\\s*\\/\\s*([\\d,]+(?:\\.\\d+)?)/i);
-          const cashBal = text.match(/(?:账户余额|可用余额|现金余额|Available\\s*Balance|Balance)[\\s:：]{0,12}([¥￥$])\\s*([\\d,]+(?:\\.\\d+)?)/i);
-          const cashBalSuffix = text.match(/(?:账户余额|可用余额|现金余额|Available\\s*Balance|Balance)[\\s:：]{0,12}([\\d,]+(?:\\.\\d+)?)\\s*(CNY|RMB|USD|元)/i);
+          const cashBal = text.match(/(?:总余额|账户余额|可用余额|现金余额|充值余额|Total\\s*Balance|Available\\s*Balance|Balance)[\\s:：\\n]{0,20}([¥￥$])\\s*([\\d,]+(?:\\.\\d+)?)/i);
+          const cashBalSuffix = text.match(/(?:总余额|账户余额|可用余额|现金余额|充值余额|Total\\s*Balance|Available\\s*Balance|Balance)[\\s:：\\n]{0,20}([\\d,]+(?:\\.\\d+)?)\\s*(CNY|RMB|USD|元)/i);
 
           const toNum = (s) => parseFloat(String(s).replace(/,/g, ''));
 

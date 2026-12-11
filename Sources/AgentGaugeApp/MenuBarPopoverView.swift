@@ -435,49 +435,52 @@ struct MenuBarPopoverView: View {
                             .animation(.spring(response: 0.28, dampingFraction: 0.84), value: agentID)
                         }
                     } else {
-                        VStack(spacing: 10) {
-                            Spacer()
-                            Image(systemName: snap?.requiresWebLogin == true ? "person.crop.circle.badge.exclamationmark" : "waveform.path.ecg")
-                                .font(.system(size: 22, weight: .light))
-                                .foregroundStyle(.tertiary)
-
-                            Text(QuotaSnapshot.unavailableCardText(for: snap, isProbing: store.isFetchingFirstSnapshot(for: agentID)))
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 10)
-
-                            if let snap, agentID.supportsBrowserLoginSync, let url = agentID.webLoginURL {
-                                QuotaConnectionActions(
-                                    url: url, needsLogin: snap.requiresWebLogin,
-                                    onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) } },
-                                    onLogin: { onOpenLogin(agentID) },
-                                    onEmbeddedLogin: agentID.usesWebKitSessionForQuota ? { store.openEmbeddedWebLogin(for: agentID) } : nil,
-                                    onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
-                                        store.restoreLocalAutoDetection(for: agentID)
-                                    } : nil
-                                )
-                                .font(.system(size: 11, weight: .semibold))
-                            } else if agentID.authKind.acceptsAPIKey || agentID.authKind.requiresGatewayURL {
-                                popoverGlassCapsuleButton(prominent: true) {
-                                    onOpenSettings()
-                                } label: {
-                                    Text("在设置中配置 \(agentID.shortName)")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .padding(.horizontal, 6)
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 9) {
+                                if !(agentID.authKind.acceptsAPIKey || agentID.authKind.requiresGatewayURL) {
+                                    Spacer(minLength: 26)
                                 }
-                            } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity {
-                                popoverGlassCapsuleButton(prominent: true) {
-                                    NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
-                                } label: {
-                                    Text("打开 \(agentID.shortName) 登录")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .padding(.horizontal, 6)
+
+                                Image(systemName: snap?.requiresWebLogin == true ? "person.crop.circle.badge.exclamationmark" : "waveform.path.ecg")
+                                    .font(.system(size: 20, weight: .light))
+                                    .foregroundStyle(.tertiary)
+
+                                Text(QuotaSnapshot.unavailableCardText(for: snap, isProbing: store.isFetchingFirstSnapshot(for: agentID) || store.refreshingAgents.contains(agentID)))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 8)
+
+                                if agentID.authKind.acceptsAPIKey || agentID.authKind.requiresGatewayURL {
+                                    ProviderCredentialEditorView(agentID: agentID, store: store, compact: true)
+                                        .padding(9)
+                                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+
+                                if let snap, agentID.supportsBrowserLoginSync, let url = agentID.webLoginURL {
+                                    QuotaConnectionActions(
+                                        url: url, needsLogin: snap.requiresWebLogin,
+                                        onRefresh: { Task { await store.refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: true) } },
+                                        onLogin: { onOpenLogin(agentID) },
+                                        onEmbeddedLogin: agentID.usesWebKitSessionForQuota ? { store.openEmbeddedWebLogin(for: agentID) } : nil,
+                                        onRestoreLocal: store.hasPreferredWebOverride(for: agentID) ? {
+                                            store.restoreLocalAutoDetection(for: agentID)
+                                        } : nil
+                                    )
+                                    .font(.system(size: 11, weight: .semibold))
+                                } else if let appURL = agentID.installedAppURL, agentID == .grokbot || agentID == .antigravity {
+                                    popoverGlassCapsuleButton(prominent: true) {
+                                        NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
+                                    } label: {
+                                        Text("打开 \(agentID.shortName) 登录")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .padding(.horizontal, 6)
+                                    }
                                 }
                             }
-                            Spacer()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
                         }
-                        .frame(maxWidth: .infinity)
                     }
                 }
                 .padding(13)
@@ -870,7 +873,7 @@ private struct InteractivePlanBadgeButton: View {
             item.state = (choice == currentChoice) ? .on : .off
             menu.addItem(item)
         }
-        withExtendedLifetime(proxy) {
+        _ = withExtendedLifetime(proxy) {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchorView.bounds.height + 4), in: anchorView)
         }
     }

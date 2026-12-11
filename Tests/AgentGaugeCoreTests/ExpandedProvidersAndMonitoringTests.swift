@@ -834,4 +834,98 @@ final class ExpandedProvidersAndMonitoringTests: XCTestCase {
         XCTAssertFalse(filteredJSON.contains("\"deepseek\""))
         XCTAssertFalse(filteredJSON.contains("private-user@example.invalid"), "JSON report MUST NEVER leak account emails or secrets")
     }
+
+    // MARK: - 6. Icon Coverage, Credential Sanitization, DeepSeek Parser & Fast Direct-API Routing
+
+    func testAll90AgentIconsExistAndAreValidPNGs() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // AgentGaugeCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+        let iconsDir = repoRoot.appendingPathComponent("Resources/AgentIcons", isDirectory: true)
+
+        var missing: [String] = []
+        var invalid: [String] = []
+        let pngMagic: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+
+        for id in AgentID.allCases {
+            let fileURL = iconsDir.appendingPathComponent("\(id.rawValue).png")
+            guard let data = try? Data(contentsOf: fileURL), data.count >= 24 else {
+                missing.append(id.rawValue)
+                continue
+            }
+            let header = Array(data.prefix(8))
+            guard header == pngMagic else {
+                invalid.append("\(id.rawValue) (not PNG)")
+                continue
+            }
+            // PNG IHDR width (bytes 16..19) & height (bytes 20..23), big-endian UInt32
+            let w = data.subdata(in: 16..<20).withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
+            let h = data.subdata(in: 20..<24).withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
+            if w < 128 || h < 128 {
+                invalid.append("\(id.rawValue) (\(w)x\(h))")
+            }
+        }
+
+        XCTAssertTrue(missing.isEmpty, "Missing icons in Resources/AgentIcons: \(missing.joined(separator: ", "))")
+        XCTAssertTrue(invalid.isEmpty, "Invalid icons in Resources/AgentIcons: \(invalid.joined(separator: ", "))")
+    }
+
+    func testCredentialSanitizerStripsWhitespaceQuotesAndBearerPrefix() {
+        XCTAssertEqual(ProviderCredentialStore.sanitizeAPIKey("  sk-deepseek-12345 \n"), "sk-deepseek-12345")
+        XCTAssertEqual(ProviderCredentialStore.sanitizeAPIKey("Bearer sk-deepseek-12345"), "sk-deepseek-12345")
+        XCTAssertEqual(ProviderCredentialStore.sanitizeAPIKey("Authorization: Bearer \"sk-deepseek-12345\""), "sk-deepseek-12345")
+        XCTAssertEqual(ProviderCredentialStore.sanitizeAPIKey("`sk-quoted-999`"), "sk-quoted-999")
+        XCTAssertEqual(ProviderCredentialStore.sanitizeAPIKey("  bearer   sk-lower-abc\t"), "sk-lower-abc")
+        XCTAssertEqual(ProviderCredentialStore.sanitizeAPIKey("tok_devin_123\nhttps://app.devin.ai/org/acme"), "tok_devin_123\nhttps://app.devin.ai/org/acme")
+        XCTAssertNil(ProviderCredentialStore.sanitizeAPIKey("   \n\t  "))
+        XCTAssertNil(ProviderCredentialStore.sanitizeAPIKey("\"\""))
+    }
+
+    func testDeepSeekBalanceParserHandlesNumericAndMultiCurrency() throws {
+        // Multi-currency payload: USD is 0.00, CNY has ¥28.50 (as numeric & string fields) -> must select CNY
+        let multiCurrency = Data("""
+        {
+          "is_available": true,
+          "balance_infos": [
+            {"currency": "USD", "total_balance": "0.00", "granted_balance": "0.00", "topped_up_balance": "0.00"},
+            {"currency": "CNY", "total_balance": 28.5, "granted_balance": "3.50", "topped_up_balance": "25.00"}
+          ]
+        }
+        """.utf8)
+        let snap = try XCTUnwrap(DeepSeekProvider.parseDeepSeekBalance(multiCurrency, isWorking: false))
+        XCTAssertEqual(snap.agentID, .deepseek)
+        XCTAssertEqual(snap.balanceDisplay, "¥28.50")
+        XCTAssertEqual(snap.dockBalanceShort, "¥29")
+        XCTAssertNotNil(snap.remainingPercent)
+        XCTAssertTrue(snap.subtitle?.contains("可用余额 ¥28.50") == true)
+        XCTAssertTrue(snap.subtitle?.contains("含赠金 ¥3.50") == true)
+
+        // Zero balance must report 0% and exhausted, never fake 100%
+        let exhausted = Data("""
+        {
+          "is_available": false,
+          "balance_infos": [
+            {"currency": "CNY", "total_balance": "0.00", "granted_balance": "0.00", "topped_up_balance": "0.00"}
+          ]
+        }
+        """.utf8)
+        let zeroSnap = try XCTUnwrap(DeepSeekProvider.parseDeepSeekBalance(exhausted, isWorking: false))
+        XCTAssertEqual(zeroSnap.remainingPercent, 0.0)
+        XCTAssertEqual(zeroSnap.windows.first?.isExhausted, true)
+    }
+
+    func testCredentialStorePersistsSanitizedKeyWithoutMutationLeak() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ag-cred-sanitize-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let fileURL = tmpDir.appendingPathComponent("credentials.json")
+        let store = ProviderCredentialStore(fileURL: fileURL)
+
+        store.setAPIKey("  Authorization: Bearer \"sk-deepseek-clean-001\"\n", for: .deepseek)
+        XCTAssertEqual(store.apiKey(for: .deepseek), "sk-deepseek-clean-001")
+
+        let reloaded = ProviderCredentialStore(fileURL: fileURL)
+        XCTAssertEqual(reloaded.apiKey(for: .deepseek), "sk-deepseek-clean-001")
+    }
 }

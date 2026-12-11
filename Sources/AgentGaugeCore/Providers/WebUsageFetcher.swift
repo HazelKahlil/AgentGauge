@@ -246,7 +246,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
                 self.timeoutTask?.cancel()
                 self.timeoutTask = Task { @MainActor [weak self] in
                     do {
-                        try await Task.sleep(nanoseconds: 18_000_000_000)
+                        try await Task.sleep(nanoseconds: 11_000_000_000)
                     } catch {
                         // Cancelled cleanly — never finish a newer or already-settled request!
                         return
@@ -256,7 +256,7 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
                 }
 
                 // Keep JS/CSS bundles cached so SPA pages hydrate in <1s without main-thread stalls!
-                wv.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 15))
+                wv.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 10))
             }
         } onCancel: {
             Task { @MainActor in self.finishPending(requestID: reqID, result: .transientFailure) }
@@ -273,19 +273,19 @@ public final class WebUsageFetcher: NSObject, WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === hiddenWebView else { return }
         // Start polling right after DOM commit so slow 3rd-party analytics subresources NEVER cause timeouts!
-        startDOMPolling(for: webView, requestID: activeRequestID, initialDelayNs: 1_200_000_000)
+        startDOMPolling(for: webView, requestID: activeRequestID, initialDelayNs: 500_000_000)
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === hiddenWebView else { return }
-        startDOMPolling(for: webView, requestID: activeRequestID, initialDelayNs: 450_000_000)
+        startDOMPolling(for: webView, requestID: activeRequestID, initialDelayNs: 150_000_000)
     }
 
     private func startDOMPolling(for webView: WKWebView, requestID reqID: UInt64, initialDelayNs: UInt64) {
         guard reqID == activeRequestID, let script = pendingScript else { return }
         pollTask?.cancel()
         pollTask = Task { @MainActor [weak self] in
-            let delays: [UInt64] = [initialDelayNs, 1_000_000_000, 1_300_000_000, 1_600_000_000, 2_000_000_000, 2_400_000_000]
+            let delays: [UInt64] = [initialDelayNs, 350_000_000, 600_000_000, 900_000_000, 1_200_000_000, 1_600_000_000]
             var lastData: Data? = nil
             for (idx, delay) in delays.enumerated() {
                 do {

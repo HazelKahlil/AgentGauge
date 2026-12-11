@@ -7,13 +7,17 @@ import SwiftUI
 struct ProviderCredentialEditorView: View {
     let agentID: AgentID
     @ObservedObject var store: AgentGaugeStore
+    var compact: Bool = false
 
     @State private var selectedSiteID: String = ""
     @State private var apiKeyDraft: String = ""
     @State private var gatewayDraft: String = ""
     @State private var cookieDraft: String = ""
     @State private var showManualCookie: Bool = false
-    @State private var savedBanner: Bool = false
+    @State private var revealSecret: Bool = false
+    @State private var isConnecting: Bool = false
+    @State private var statusFeedback: (ok: Bool, text: String)? = nil
+    @State private var pastedField: String? = nil
 
     private var authKind: ProviderAuthKind { agentID.authKind }
     private var siteOptions: [ProviderSiteOption] { agentID.siteOptions }
@@ -24,8 +28,10 @@ struct ProviderCredentialEditorView: View {
 
     var body: some View {
         if shouldShowEditor {
-            VStack(alignment: .leading, spacing: 7) {
-                Divider().opacity(0.45)
+            VStack(alignment: .leading, spacing: compact ? 6 : 7) {
+                if !compact {
+                    Divider().opacity(0.45)
+                }
 
                 // 1) Multi-site segmented picker (e.g. MiniMax Intl/CN, Qoder, StepFun, Helmcode, Qwen, Kimi)
                 if siteOptions.count >= 2 {
@@ -40,13 +46,7 @@ struct ProviderCredentialEditorView: View {
                                 Button {
                                     selectedSiteID = opt.id
                                     loadDrafts(forSite: opt.id)
-                                    store.saveCredentials(
-                                        for: agentID,
-                                        apiKey: apiKeyDraft,
-                                        gatewayURL: gatewayDraft,
-                                        manualCookie: cookieDraft,
-                                        siteID: opt.id
-                                    )
+                                    commitCredentials()
                                 } label: {
                                     Text(opt.shortLabel)
                                         .font(.system(size: 10, weight: active ? .semibold : .medium))
@@ -67,16 +67,23 @@ struct ProviderCredentialEditorView: View {
                 // 2) Self-hosted Gateway URL field
                 if case .keyAndGateway(_, let gatewayPlaceholder, _, _) = authKind {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("服务器地址")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text("服务器地址")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            pasteInlineButton(fieldID: "gateway") { raw in
+                                gatewayDraft = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
+                        }
                         TextField(gatewayPlaceholder, text: $gatewayDraft)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 11))
+                            .onSubmit { commitCredentials() }
                     }
                 }
 
-                // 3) API Key / Bearer Token SecureField
+                // 3) API Key / Bearer Token field (Supports Cmd+V, one-click Paste, Show/Hide, and Enter to connect)
                 if authKind.acceptsAPIKey {
                     let placeholder: String = {
                         switch authKind {
@@ -93,12 +100,15 @@ struct ProviderCredentialEditorView: View {
                         default: return nil
                         }
                     }()
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
+                    VStack(alignment: .leading, spacing: 3.5) {
+                        HStack(spacing: 6) {
                             Text("凭据 / API Key")
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(.secondary)
                             Spacer()
+                            pasteInlineButton(fieldID: "apikey") { raw in
+                                apiKeyDraft = ProviderCredentialStore.sanitizeAPIKey(raw) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
                             if let helpURL {
                                 Button("获取 Key") {
                                     NSWorkspace.shared.open(helpURL)
@@ -109,14 +119,37 @@ struct ProviderCredentialEditorView: View {
                                 .focusEffectDisabled()
                             }
                         }
-                        SecureField(placeholder, text: $apiKeyDraft)
+
+                        HStack(spacing: 4) {
+                            Group {
+                                if revealSecret {
+                                    TextField(placeholder, text: $apiKeyDraft)
+                                } else {
+                                    SecureField(placeholder, text: $apiKeyDraft)
+                                }
+                            }
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11))
+                            .font(.system(size: 11, design: revealSecret ? .monospaced : .default))
+                            .onSubmit { commitCredentials() }
+
+                            Button {
+                                revealSecret.toggle()
+                            } label: {
+                                Image(systemName: revealSecret ? "eye.slash" : "eye")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 22, height: 22)
+                                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
+                            .help(revealSecret ? "隐藏凭据" : "显示凭据以核对")
+                        }
                     }
                 }
 
                 // 4) Optional collapsible manual Cookie header field for browser-session providers
-                if authKind.acceptsManualCookie {
+                if authKind.acceptsManualCookie && !compact {
                     VStack(alignment: .leading, spacing: 4) {
                         Button {
                             withAnimation(.snappy(duration: 0.18)) { showManualCookie.toggle() }
@@ -139,9 +172,16 @@ struct ProviderCredentialEditorView: View {
                         .focusEffectDisabled()
 
                         if showManualCookie {
-                            SecureField("Cookie: session=...", text: $cookieDraft)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 10.5))
+                            HStack(spacing: 4) {
+                                SecureField("Cookie: session=...", text: $cookieDraft)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 10.5))
+                                    .onSubmit { commitCredentials() }
+
+                                pasteInlineButton(fieldID: "cookie") { raw in
+                                    cookieDraft = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                                }
+                            }
                         }
                     }
                 }
@@ -150,29 +190,38 @@ struct ProviderCredentialEditorView: View {
                 if authKind.acceptsAPIKey || authKind.requiresGatewayURL || showManualCookie {
                     HStack(spacing: 6) {
                         Button {
-                            store.saveCredentials(
-                                for: agentID,
-                                apiKey: apiKeyDraft,
-                                gatewayURL: gatewayDraft,
-                                manualCookie: cookieDraft,
-                                siteID: selectedSiteID.isEmpty ? nil : selectedSiteID
-                            )
-                            savedBanner = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { savedBanner = false }
+                            commitCredentials()
                         } label: {
-                            HStack(spacing: 3.5) {
-                                Image(systemName: savedBanner ? "checkmark" : "key.fill")
-                                    .font(.system(size: 9, weight: .semibold))
-                                Text(savedBanner ? "已保存并刷新" : "保存并连接")
-                                    .font(.system(size: 10.5, weight: .semibold))
+                            HStack(spacing: 4) {
+                                if isConnecting {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .scaleEffect(0.72)
+                                    Text("连接中…")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                } else if let fb = statusFeedback, fb.ok {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text(fb.text)
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                } else {
+                                    Image(systemName: "key.fill")
+                                        .font(.system(size: 9, weight: .semibold))
+                                    Text("保存并连接")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                }
                             }
                             .padding(.horizontal, 9)
                             .frame(height: 22)
-                            .background(Color.accentColor.opacity(0.16), in: Capsule())
-                            .foregroundStyle(Color.accentColor)
+                            .background(
+                                (statusFeedback?.ok == true ? Color.green : Color.accentColor).opacity(0.16),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(statusFeedback?.ok == true ? Color.green : Color.accentColor)
                         }
                         .buttonStyle(.plain)
                         .focusEffectDisabled()
+                        .disabled(isConnecting)
 
                         if ProviderCredentialStore.shared.hasAnyCredential(for: agentID)
                             || ProviderCredentialStore.shared.gatewayURL(for: agentID) != nil {
@@ -180,25 +229,100 @@ struct ProviderCredentialEditorView: View {
                                 apiKeyDraft = ""
                                 gatewayDraft = ""
                                 cookieDraft = ""
+                                statusFeedback = nil
                                 store.clearCredentials(for: agentID)
                             }
                             .font(.system(size: 10.5, weight: .medium))
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
                             .focusEffectDisabled()
+                            .disabled(isConnecting)
                         }
 
                         Spacer()
-                        Text("0600 本机加密权限")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
+                        if !compact {
+                            Text("0600 本机加密权限")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
             }
             .onAppear {
-                let site = ProviderCredentialStore.shared.selectedSiteID(for: agentID) ?? siteOptions.first?.id ?? ""
-                selectedSiteID = site
-                loadDrafts(forSite: site)
+                syncInitialDrafts()
+            }
+            .onChange(of: agentID) { _, _ in
+                statusFeedback = nil
+                isConnecting = false
+                revealSecret = false
+                syncInitialDrafts()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pasteInlineButton(fieldID: String, apply: @escaping (String) -> Void) -> some View {
+        let justPasted = (pastedField == fieldID)
+        Button {
+            if let raw = NSPasteboard.general.string(forType: .string),
+               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                apply(raw)
+                pastedField = fieldID
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    if pastedField == fieldID { pastedField = nil }
+                }
+            }
+        } label: {
+            HStack(spacing: 2.5) {
+                Image(systemName: justPasted ? "checkmark" : "doc.on.clipboard")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(justPasted ? "已粘贴" : "粘贴")
+                    .font(.system(size: 9.5, weight: .medium))
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 17)
+            .background((justPasted ? Color.green : Color.primary).opacity(justPasted ? 0.14 : 0.07), in: Capsule())
+            .foregroundStyle(justPasted ? Color.green : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .help("从剪贴板一键粘贴（也可直接使用 ⌘V）")
+    }
+
+    private func syncInitialDrafts() {
+        let site = ProviderCredentialStore.shared.selectedSiteID(for: agentID) ?? siteOptions.first?.id ?? ""
+        selectedSiteID = site
+        loadDrafts(forSite: site)
+    }
+
+    private func commitCredentials() {
+        guard !isConnecting else { return }
+        if authKind.acceptsAPIKey, let clean = ProviderCredentialStore.sanitizeAPIKey(apiKeyDraft) {
+            apiKeyDraft = clean
+        }
+        isConnecting = true
+        statusFeedback = nil
+        let targetAgent = agentID
+        let keyVal = apiKeyDraft
+        let gwVal = gatewayDraft
+        let ckVal = cookieDraft
+        let siteVal = selectedSiteID.isEmpty ? nil : selectedSiteID
+        Task { @MainActor in
+            let snap = await store.saveCredentialsAndRefresh(
+                for: targetAgent,
+                apiKey: keyVal,
+                gatewayURL: gwVal,
+                manualCookie: ckVal,
+                siteID: siteVal
+            )
+            isConnecting = false
+            if let snap, snap.hasLiveReading {
+                statusFeedback = (true, "已连接")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    if statusFeedback?.ok == true { statusFeedback = nil }
+                }
+            } else {
+                statusFeedback = nil
             }
         }
     }

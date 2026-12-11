@@ -143,11 +143,54 @@ public final class ProviderCredentialStore: @unchecked Sendable {
         return out
     }
 
+    // MARK: - Sanitization Helpers
+
+    /// Normalizes a pasted API key / bearer token by stripping accidental surrounding whitespace,
+    /// newlines, quotes, and leading `Bearer ` prefixes (while preserving multi-line `token\norgURL` pairs such as Devin).
+    public static func sanitizeAPIKey(_ raw: String?) -> String? {
+        guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else {
+            return nil
+        }
+        let quotePairs: [(Character, Character)] = [("\"", "\""), ("'", "'"), ("`", "`")]
+        var changed = true
+        while changed {
+            changed = false
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed != s {
+                s = trimmed
+                changed = true
+            }
+            for (open, close) in quotePairs {
+                if s.count >= 2, s.first == open, s.last == close {
+                    s = String(s.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+                    changed = true
+                }
+            }
+            if s.lowercased().hasPrefix("authorization:") {
+                s = String(s.dropFirst("authorization:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                changed = true
+            }
+            if s.lowercased().hasPrefix("bearer ") {
+                s = String(s.dropFirst("bearer ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                changed = true
+            }
+        }
+        s = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        if s.contains("\n") {
+            let lines = s.split(separator: "\n", omittingEmptySubsequences: true)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            // Preserve intentional multi-line credentials like Devin (`token\nhttps://app.devin.ai/org/...`)
+            let looksMultiPart = lines.count >= 2 && lines.dropFirst().contains { $0.contains("://") || $0.contains("/") }
+            s = looksMultiPart ? lines.joined(separator: "\n") : lines.joined()
+        }
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? nil : s
+    }
+
     // MARK: - Writes
 
     public func setAPIKey(_ raw: String?, for agentID: AgentID, siteID: String? = nil) {
-        let cleaned = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let value = (cleaned?.isEmpty ?? true) ? nil : cleaned
+        let value = Self.sanitizeAPIKey(raw)
         mutate(agentID) { e in
             let activeSite = siteID ?? (agentID.siteOptions.isEmpty ? nil : (e.selectedSiteID ?? agentID.siteOptions.first?.id))
             if let activeSite {

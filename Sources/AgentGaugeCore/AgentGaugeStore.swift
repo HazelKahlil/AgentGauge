@@ -36,6 +36,8 @@ public final class AgentGaugeStore: ObservableObject {
     }
 
     @Published public var isRefreshing: Bool = false
+    @Published public var refreshingAgents: Set<AgentID> = []
+    private var inFlightRefreshCounts: [AgentID: Int] = [:]
     @Published public var accessibilityTrusted: Bool = false
 
     @Published public var isMasterEnabled: Bool {
@@ -552,6 +554,27 @@ public final class AgentGaugeStore: ObservableObject {
         manualCookie: String? = nil,
         siteID: String? = nil
     ) {
+        Task {
+            _ = await saveCredentialsAndRefresh(
+                for: agentID,
+                apiKey: apiKey,
+                gatewayURL: gatewayURL,
+                manualCookie: manualCookie,
+                siteID: siteID
+            )
+        }
+    }
+
+    /// Saves per-agent credentials into the `0600` vault, cancels any competing browser-login sync,
+    /// switches priority back to direct API when an API key / gateway is saved, and awaits the live probe result.
+    @discardableResult
+    public func saveCredentialsAndRefresh(
+        for agentID: AgentID,
+        apiKey: String?,
+        gatewayURL: String? = nil,
+        manualCookie: String? = nil,
+        siteID: String? = nil
+    ) async -> QuotaSnapshot? {
         let vault = ProviderCredentialStore.shared
         if let siteID {
             vault.setSelectedSiteID(siteID, for: agentID)
@@ -565,16 +588,30 @@ public final class AgentGaugeStore: ObservableObject {
         if agentID.authKind.acceptsManualCookie {
             vault.setManualCookie(manualCookie, for: agentID, siteID: siteID)
         }
+
+        // Cancel any lingering browser-login polling so the saved credential refreshes immediately
+        // instead of being dropped by `loginCheckGeneration[id] != nil` or hijacked by `preferredWeb`!
+        cancelBrowserLoginSync(for: agentID)
+        let hasDirectKey = ProviderCredentialStore.sanitizeAPIKey(apiKey) != nil
+        let hasGateway = !(gatewayURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        if hasDirectKey || hasGateway {
+            preferredWeb.remove(agentID)
+            browserSyncedAgents.remove(agentID)
+            lastWebStamp[agentID] = nil
+        }
+
         ProviderRegistry.invalidateCaches(for: agentID)
-        Task {
-            await refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: false)
-            if agentID == .minimax {
-                await refreshServiceStatuses(force: true)
+        let snap = await refreshAndReturn(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: false)
+        if agentID == .minimax {
+            Task { [weak self] in
+                await self?.refreshServiceStatuses(force: true)
             }
         }
+        return snap
     }
 
     public func clearCredentials(for agentID: AgentID) {
+        cancelBrowserLoginSync(for: agentID)
         ProviderCredentialStore.shared.clearAll(for: agentID)
         ProviderRegistry.invalidateCaches(for: agentID)
         Task { await refresh(agentID: agentID, forceWebProbe: true, allowKeychainPrompt: false) }
@@ -1303,7 +1340,10 @@ public final class AgentGaugeStore: ObservableObject {
         }
 
         let activeProviders = providers.filter { enabledAgents.contains($0.agentID) }
-        async let statusTask: Void = refreshServiceStatuses(force: forceWebProbe)
+        // Fire external status-page checks independently so slow status feeds NEVER block quota refresh completion!
+        Task { [weak self] in
+            await self?.refreshServiceStatuses(force: forceWebProbe)
+        }
         await withTaskGroup(of: Void.self) { group in
             for provider in activeProviders {
                 let id = provider.agentID
@@ -1320,18 +1360,22 @@ public final class AgentGaugeStore: ObservableObject {
                 }
             }
         }
-        await statusTask
     }
 
     public func refresh(agentID: AgentID, forceWebProbe: Bool = false, allowKeychainPrompt: Bool = false) async {
-        guard !promoFrozen else { return }
+        _ = await refreshAndReturn(agentID: agentID, forceWebProbe: forceWebProbe, allowKeychainPrompt: allowKeychainPrompt)
+    }
+
+    @discardableResult
+    public func refreshAndReturn(agentID: AgentID, forceWebProbe: Bool = false, allowKeychainPrompt: Bool = false) async -> QuotaSnapshot? {
+        guard !promoFrozen else { return nil }
         if forceWebProbe {
             ProviderRegistry.invalidateCaches(for: agentID)
         }
-        guard let provider = providers.first(where: { $0.agentID == agentID }) else { return }
+        guard let provider = providers.first(where: { $0.agentID == agentID }) else { return nil }
         let isBrowserManaged = browserSyncedAgents.contains(agentID)
         let shouldSyncFromBrowser = allowKeychainPrompt || isBrowserManaged
-        await refreshProvider(
+        return await refreshProvider(
             provider,
             forceWebProbe: forceWebProbe,
             requireBrowserCookieSync: isBrowserManaged,
@@ -1375,9 +1419,19 @@ public final class AgentGaugeStore: ObservableObject {
 
         let firstSnapshotPending = snapshots[id] == nil
         if firstSnapshotPending { initialProbes[id, default: 0] += 1 }
+        inFlightRefreshCounts[id, default: 0] += 1
+        refreshingAgents.insert(id)
         defer {
             if firstSnapshotPending, let count = initialProbes[id] {
                 initialProbes[id] = count > 1 ? count - 1 : nil
+            }
+            if let rc = inFlightRefreshCounts[id] {
+                if rc > 1 {
+                    inFlightRefreshCounts[id] = rc - 1
+                } else {
+                    inFlightRefreshCounts[id] = nil
+                    refreshingAgents.remove(id)
+                }
             }
         }
 

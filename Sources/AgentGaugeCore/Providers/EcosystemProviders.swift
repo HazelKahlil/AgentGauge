@@ -433,16 +433,24 @@ public struct DeepSeekProvider: LocalQuotaSource {
         let isRunning = await CopilotProvider.isAppRunning(.deepseek)
         let isWorking = Self.checkDeepSeekWorking()
 
-        if let apiKey = Self.resolveDeepSeekAPIKey(),
-           let apiSnap = await Self.fetchDeepSeekBalance(apiKey: apiKey, isWorking: isWorking) {
-            return apiSnap
+        guard let rawKey = Self.resolveDeepSeekAPIKey(),
+              let apiKey = ProviderCredentialStore.sanitizeAPIKey(rawKey) else {
+            return nil // No API key configured -> allow optional WebSessionQuota fallback
         }
 
-        if isRunning, let cached = EcosystemSnapshotCache.shared.snapshot(for: .deepseek, maxAge: 600.0) {
+        let ttl: TimeInterval = (isRunning || isWorking) ? 60.0 : 180.0
+        if !ProviderRefreshContext.forceRefresh,
+           let cached = EcosystemSnapshotCache.shared.snapshot(for: .deepseek, maxAge: ttl) {
             return CopilotProvider.withWorking(cached, isWorking: isWorking)
         }
 
-        return nil
+        // An API key IS explicitly configured -> return direct API result or explicit fast error
+        // (NEVER return nil and stall for 18s inside hidden WKWebView!).
+        let result = await Self.fetchDeepSeekBalance(apiKey: apiKey, isWorking: isWorking)
+        if result.remainingPercent != nil {
+            EcosystemSnapshotCache.shared.setSnapshot(result, for: .deepseek)
+        }
+        return result
     }
 
     private static func resolveDeepSeekAPIKey() -> String? {
@@ -472,27 +480,26 @@ public struct DeepSeekProvider: LocalQuotaSource {
         return nil
     }
 
-    private static func fetchDeepSeekBalance(apiKey: String, isWorking: Bool) async -> QuotaSnapshot? {
-        guard let url = URL(string: "https://api.deepseek.com/user/balance") else { return nil }
-        var req = URLRequest(url: url, timeoutInterval: 5.5)
-        req.httpMethod = "GET"
-        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-
-        guard case .success(let resp) = await ProviderHTTPClient.send(req, requestSecrets: [apiKey]),
-              resp.statusCode == 200,
-              let root = resp.jsonObject,
+    public static func parseDeepSeekBalance(_ data: Data, isWorking: Bool = false) -> QuotaSnapshot? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let infos = root["balance_infos"] as? [[String: Any]],
-              let first = infos.first else {
+              !infos.isEmpty else {
             return nil
         }
 
-        let currency = (first["currency"] as? String) ?? "CNY"
+        // Prefer the currency entry with the highest positive balance (handles accounts with both CNY and 0.00 USD)
+        let selected = infos.max { lhs, rhs in
+            let lt = ProviderHTTPClient.doubleValue(lhs["total_balance"]) ?? 0
+            let rt = ProviderHTTPClient.doubleValue(rhs["total_balance"]) ?? 0
+            return lt < rt
+        } ?? infos[0]
+
+        let currency = (selected["currency"] as? String) ?? "CNY"
         let isUSD = currency.uppercased() == "USD"
         let symbol = isUSD ? "$" : "¥"
-        let total = Double((first["total_balance"] as? String) ?? "0") ?? 0
-        let granted = Double((first["granted_balance"] as? String) ?? "0") ?? 0
-        let isAvail = (root["is_available"] as? Bool) ?? (total > 0)
+        let total = ProviderHTTPClient.doubleValue(selected["total_balance"]) ?? 0
+        let granted = ProviderHTTPClient.doubleValue(selected["granted_balance"]) ?? 0
+        let isAvail = ProviderHTTPClient.boolValue(root["is_available"]) ?? (total > 0)
 
         return CurrencyBalanceGauge.makeSnapshot(
             agentID: .deepseek,
@@ -506,6 +513,51 @@ public struct DeepSeekProvider: LocalQuotaSource {
             isWorking: isWorking,
             sourceDescription: "DeepSeek Balance API"
         )
+    }
+
+    private static func fetchDeepSeekBalance(apiKey: String, isWorking: Bool) async -> QuotaSnapshot {
+        guard let url = URL(string: "https://api.deepseek.com/user/balance") else {
+            return ProviderHTTPClient.unavailable(.deepseek, message: "DeepSeek 接口地址无效", isWorking: isWorking)
+        }
+        let req = ProviderHTTPClient.makeRequest(url: url, bearer: apiKey, timeout: 5.0)
+
+        switch await ProviderHTTPClient.send(req, requestSecrets: [apiKey]) {
+        case .failure(let err):
+            return ProviderHTTPClient.unavailable(
+                .deepseek,
+                message: "连接 DeepSeek API 失败：\(err.localizedDescription)",
+                source: "DeepSeek API",
+                isWorking: isWorking
+            )
+        case .success(let resp):
+            if resp.statusCode == 401 || resp.statusCode == 403 {
+                return ProviderHTTPClient.authRejected(.deepseek, isAPIKey: true, statusCode: resp.statusCode)
+            }
+            if resp.statusCode == 402 {
+                return CurrencyBalanceGauge.makeSnapshot(
+                    agentID: .deepseek,
+                    planTier: "DeepSeek API",
+                    windowLabel: "DeepSeek API 可用余额",
+                    symbol: "¥",
+                    totalBalance: 0,
+                    grantedBalance: 0,
+                    halfScale: 15.0,
+                    isAvailable: false,
+                    isWorking: isWorking,
+                    sourceDescription: "DeepSeek Balance API"
+                )
+            }
+            if resp.statusCode == 429 {
+                return ProviderHTTPClient.unavailable(.deepseek, message: "DeepSeek 请求频率受限（HTTP 429），稍后重试", source: "DeepSeek API", isWorking: isWorking)
+            }
+            guard resp.statusCode == 200 else {
+                return ProviderHTTPClient.unavailable(.deepseek, message: "DeepSeek 接口返回 HTTP \(resp.statusCode)", source: "DeepSeek API", isWorking: isWorking)
+            }
+            guard let snap = parseDeepSeekBalance(resp.data, isWorking: isWorking) else {
+                return ProviderHTTPClient.unavailable(.deepseek, message: "DeepSeek 余额响应格式无法解析", source: "DeepSeek API", isWorking: isWorking)
+            }
+            return snap
+        }
     }
 
     private static func checkDeepSeekWorking() -> Bool {
@@ -544,11 +596,22 @@ public struct KimiProvider: LocalQuotaSource {
             if let k = keyFromVault, !k.hasPrefix("sk-kimi-") { return k }
             return Self.resolveMoonshotAPIKey()
         }()
-        if let apiKey = resolvedKey,
-           let snap = await Self.fetchMoonshotBalance(apiKey: apiKey, baseURL: baseURL, isIntl: isIntl, isWorking: isRunning) {
-            return snap
+        guard let rawKey = resolvedKey,
+              let apiKey = ProviderCredentialStore.sanitizeAPIKey(rawKey) else {
+            return nil
         }
-        return nil
+
+        let ttl: TimeInterval = isRunning ? 60.0 : 180.0
+        if !ProviderRefreshContext.forceRefresh,
+           let cached = EcosystemSnapshotCache.shared.snapshot(for: .kimi, maxAge: ttl) {
+            return CopilotProvider.withWorking(cached, isWorking: isRunning)
+        }
+
+        let snap = await Self.fetchMoonshotBalance(apiKey: apiKey, baseURL: baseURL, isIntl: isIntl, isWorking: isRunning)
+        if snap.remainingPercent != nil {
+            EcosystemSnapshotCache.shared.setSnapshot(snap, for: .kimi)
+        }
+        return snap
     }
 
     static func resolveMoonshotAPIKey(
@@ -600,30 +663,42 @@ public struct KimiProvider: LocalQuotaSource {
         return nil
     }
 
-    private static func fetchMoonshotBalance(apiKey: String, baseURL: String = "https://api.moonshot.cn", isIntl: Bool = false, isWorking: Bool) async -> QuotaSnapshot? {
-        guard let url = URL(string: "\(baseURL)/v1/users/me/balance") else { return nil }
-        let req = ProviderHTTPClient.makeRequest(url: url, bearer: apiKey)
-
-        guard case .success(let resp) = await ProviderHTTPClient.send(req, requestSecrets: [apiKey]),
-              resp.statusCode == 200,
-              let root = resp.jsonObject,
-              let dataObj = root["data"] as? [String: Any],
-              let total = (dataObj["available_balance"] as? NSNumber)?.doubleValue else {
-            return nil
+    private static func fetchMoonshotBalance(apiKey: String, baseURL: String = "https://api.moonshot.cn", isIntl: Bool = false, isWorking: Bool) async -> QuotaSnapshot {
+        let source = isIntl ? "Moonshot Intl API" : "Moonshot Balance API"
+        guard let url = URL(string: "\(baseURL)/v1/users/me/balance") else {
+            return ProviderHTTPClient.unavailable(.kimi, message: "Moonshot 接口地址无效", source: source, isWorking: isWorking)
         }
-        let voucher = (dataObj["voucher_balance"] as? NSNumber)?.doubleValue ?? 0
-        return CurrencyBalanceGauge.makeSnapshot(
-            agentID: .kimi,
-            planTier: isIntl ? "Moonshot Intl API" : "Kimi API",
-            windowLabel: isIntl ? "Moonshot 国际站余额" : "Moonshot API 可用余额",
-            symbol: isIntl ? "$" : "¥",
-            totalBalance: total,
-            grantedBalance: voucher,
-            halfScale: isIntl ? 5.0 : 15.0,
-            isAvailable: total > 0,
-            isWorking: isWorking,
-            sourceDescription: isIntl ? "Moonshot Intl API" : "Moonshot Balance API"
-        )
+        let req = ProviderHTTPClient.makeRequest(url: url, bearer: apiKey, timeout: 5.0)
+
+        switch await ProviderHTTPClient.send(req, requestSecrets: [apiKey]) {
+        case .failure(let err):
+            return ProviderHTTPClient.unavailable(.kimi, message: "连接 Moonshot API 失败：\(err.localizedDescription)", source: source, isWorking: isWorking)
+        case .success(let resp):
+            if resp.statusCode == 401 || resp.statusCode == 403 {
+                return ProviderHTTPClient.authRejected(.kimi, isAPIKey: true, statusCode: resp.statusCode)
+            }
+            guard resp.statusCode == 200 else {
+                return ProviderHTTPClient.unavailable(.kimi, message: "Moonshot 接口返回 HTTP \(resp.statusCode)", source: source, isWorking: isWorking)
+            }
+            guard let root = resp.jsonObject,
+                  let dataObj = root["data"] as? [String: Any],
+                  let total = ProviderHTTPClient.doubleValue(dataObj["available_balance"]) else {
+                return ProviderHTTPClient.unavailable(.kimi, message: "Moonshot 余额响应无法解析", source: source, isWorking: isWorking)
+            }
+            let voucher = ProviderHTTPClient.doubleValue(dataObj["voucher_balance"]) ?? 0
+            return CurrencyBalanceGauge.makeSnapshot(
+                agentID: .kimi,
+                planTier: isIntl ? "Moonshot Intl API" : "Kimi API",
+                windowLabel: isIntl ? "Moonshot 国际站余额" : "Moonshot API 可用余额",
+                symbol: isIntl ? "$" : "¥",
+                totalBalance: total,
+                grantedBalance: voucher,
+                halfScale: isIntl ? 5.0 : 15.0,
+                isAvailable: total > 0,
+                isWorking: isWorking,
+                sourceDescription: source
+            )
+        }
     }
 }
 
@@ -761,7 +836,8 @@ enum CurrencyBalanceGauge {
                     label: windowLabel,
                     remainingPercent: waterGaugePct,
                     resetText: cardBal,
-                    isPrimary: true
+                    isPrimary: true,
+                    isExhausted: !isAvailable || totalBalance <= 0.001
                 )
             ],
             subtitle: sub,

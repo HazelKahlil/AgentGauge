@@ -39,6 +39,9 @@ public final class OverlayManager {
 
     private var snapshots: [AgentID: QuotaSnapshot] = [:]
     private var motionStates: [AgentID: IconMotionState] = [:]
+    /// Tracks only agents that are currently hovered, fading, or active on the Dock (0–2 items)
+    /// so 60Hz hover ticks run in O(1) instead of iterating all 90 `AgentID.allCases` every frame!
+    private var activeMotionAgents: Set<AgentID> = []
     private var enabledAgents: Set<AgentID> = Set(AgentID.defaultCoreSet)
     private var isMasterEnabled: Bool = true
     private var showDockBadge: Bool = true
@@ -91,7 +94,10 @@ public final class OverlayManager {
     }
 
     public var isActivelyHovering: Bool {
-        motionStates.values.contains { $0.isHovered || $0.isActiveOnDock }
+        activeMotionAgents.contains { id in
+            guard let st = motionStates[id] else { return false }
+            return st.isHovered || st.isActiveOnDock
+        }
     }
 
     public func requestAccessibilityPermission() {
@@ -187,7 +193,7 @@ public final class OverlayManager {
 
     public func updateSnapshots(_ newSnapshots: [AgentID: QuotaSnapshot]) {
         self.snapshots = newSnapshots
-        for id in AgentID.allCases where motionStates[id]?.isActiveOnDock == true {
+        for id in activeMotionAgents where motionStates[id]?.isActiveOnDock == true {
             renderSingleTile(id)
         }
     }
@@ -227,7 +233,7 @@ public final class OverlayManager {
         if !isMasterEnabled {
             hideAll()
         } else {
-            for id in AgentID.allCases where motionStates[id]?.isActiveOnDock == true {
+            for id in activeMotionAgents where motionStates[id]?.isActiveOnDock == true {
                 renderSingleTile(id)
             }
         }
@@ -238,11 +244,12 @@ public final class OverlayManager {
         hasAXAuthority = false
         outsideGraceStart = nil
         tooltipPanel.hide(immediate: true)
-        for id in AgentID.allCases {
+        for id in activeMotionAgents {
             motionStates[id]?.isHovered = false
             motionStates[id]?.hoverAlpha = 0
             motionStates[id]?.isActiveOnDock = false
         }
+        activeMotionAgents.removeAll()
         nativeChannel.releaseAll()
     }
 
@@ -253,7 +260,7 @@ public final class OverlayManager {
 
     private func tick() {
         guard isMasterEnabled, session.active else {
-            if motionStates.values.contains(where: { $0.isActiveOnDock }) {
+            if !activeMotionAgents.isEmpty {
                 hideAll()
             }
             renderTimer?.invalidate()
@@ -298,12 +305,14 @@ public final class OverlayManager {
             releaseActiveHover()
         }
 
-        let anyHoveredOrSettling = motionStates.values.contains {
-            $0.isHovered || $0.hoverAlpha > 0.006 || $0.isActiveOnDock
+        let anyHoveredOrSettling = activeMotionAgents.contains { id in
+            guard let st = motionStates[id] else { return false }
+            return st.isHovered || st.hoverAlpha > 0.006 || st.isActiveOnDock
         }
 
         // When unhovered & away from Dock, suspend timer completely -> 0.00% idle CPU!
         guard anyHoveredOrSettling else {
+            activeMotionAgents.removeAll()
             hasValidLastCursorX = false
             if !mouseNearDock {
                 renderTimer?.invalidate()
@@ -317,7 +326,7 @@ public final class OverlayManager {
 
         // Monotonic once-per-frame cursor velocity for calm gravity-level liquid slosh (immune to async AX timestamps!)
         var frameVX: CGFloat = 0
-        if allowAnimation, motionStates.values.contains(where: { $0.isHovered }),
+        if allowAnimation, activeMotionAgents.contains(where: { motionStates[$0]?.isHovered == true }),
            let liveCursor = CGEvent(source: nil)?.location {
             if hasValidLastCursorX {
                 frameVX = (liveCursor.x - lastCursorX) / max(0.014, dt)
@@ -329,7 +338,7 @@ public final class OverlayManager {
         }
 
         if allowAnimation {
-            let anyWorking = enabledAgents.contains {
+            let anyWorking = activeMotionAgents.contains {
                 motionStates[$0]?.isHovered == true && snapshots[$0]?.isWorking == true
             }
             let waveRate: CGFloat = (anyWorking ? 2.15 : 1.65) * calibratedSpeedFactor
@@ -340,8 +349,12 @@ public final class OverlayManager {
             if bubbleTime > 10_000 { bubbleTime = 0 }
         }
 
-        for id in AgentID.allCases {
-            guard var st = motionStates[id] else { continue }
+        let candidates = Array(activeMotionAgents)
+        for id in candidates {
+            guard var st = motionStates[id] else {
+                activeMotionAgents.remove(id)
+                continue
+            }
 
             guard enabledAgents.contains(id),
                   let snap = snapshots[id],
@@ -352,6 +365,7 @@ public final class OverlayManager {
                     st.hoverAlpha = 0
                     motionStates[id] = st
                 }
+                activeMotionAgents.remove(id)
                 continue
             }
 
@@ -393,6 +407,7 @@ public final class OverlayManager {
                 st.tilt = 0
                 st.tiltVel = 0
                 motionStates[id] = st
+                activeMotionAgents.remove(id)
                 continue
             }
 
@@ -451,7 +466,7 @@ public final class OverlayManager {
     private func releaseActiveHover() {
         activeMatch = nil
         outsideGraceStart = nil
-        if motionStates.values.contains(where: { $0.isHovered }) {
+        if activeMotionAgents.contains(where: { motionStates[$0]?.isHovered == true }) {
             clearHoverFlags()
             tooltipPanel.hide()
         }
@@ -667,23 +682,28 @@ public final class OverlayManager {
             return
         }
 
-        for id in AgentID.allCases {
+        let matchedID: AgentID? = {
+            guard let hm = match, let snap = snapshots[hm.agentID], snap.remainingPercent != nil else { return nil }
+            return hm.agentID
+        }()
+
+        for id in activeMotionAgents where id != matchedID {
+            motionStates[id]?.isHovered = false
+            motionStates[id]?.targetTilt = 0
+        }
+
+        if let hm = match, let id = matchedID {
             var st = motionStates[id] ?? IconMotionState()
-            if let hm = match, hm.agentID == id,
-               let snap = snapshots[id], snap.remainingPercent != nil {
-                if !st.isHovered {
-                    st.ripple = max(st.ripple, 0.18)
-                    hasValidLastCursorX = false
-                }
-                st.isHovered = true
-                st.targetTilt = 0
-                st.lastBundleID = hm.bundleID
-                st.lastAppURL = hm.appURL
-            } else {
-                st.isHovered = false
-                st.targetTilt = 0
+            if !st.isHovered {
+                st.ripple = max(st.ripple, 0.18)
+                hasValidLastCursorX = false
             }
+            st.isHovered = true
+            st.targetTilt = 0
+            st.lastBundleID = hm.bundleID
+            st.lastAppURL = hm.appURL
             motionStates[id] = st
+            activeMotionAgents.insert(id)
         }
 
         if tooltipDetailMode != .off,
@@ -707,7 +727,7 @@ public final class OverlayManager {
     }
 
     private func clearHoverFlags() {
-        for id in AgentID.allCases {
+        for id in activeMotionAgents {
             motionStates[id]?.isHovered = false
             motionStates[id]?.targetTilt = 0
         }

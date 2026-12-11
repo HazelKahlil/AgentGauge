@@ -329,22 +329,73 @@ private final class InstalledAppLookupCache: @unchecked Sendable {
     static let shared = InstalledAppLookupCache()
     private let lock = NSLock()
     private var cache: [AgentID: URL?] = [:]
-    private var lastScan: Date = .distantPast
+    private var lastFullScan: Date = .distantPast
+    private var isRefreshingInBackground: Bool = false
+    private let ttl: TimeInterval = 300.0
+    private let scanQueue = DispatchQueue(label: "com.kahlil.AgentGauge.appScan", qos: .utility)
+
+    func prewarmAsync() {
+        lock.lock()
+        guard !isRefreshingInBackground else {
+            lock.unlock()
+            return
+        }
+        isRefreshingInBackground = true
+        lock.unlock()
+
+        scanQueue.async { [weak self] in
+            guard let self else { return }
+            var fresh: [AgentID: URL?] = [:]
+            fresh.reserveCapacity(AgentID.allCases.count)
+            for id in AgentID.allCases {
+                fresh[id] = self.resolveInstalledURL(for: id)
+            }
+            self.lock.lock()
+            self.cache = fresh
+            self.lastFullScan = Date()
+            self.isRefreshingInBackground = false
+            self.lock.unlock()
+        }
+    }
 
     func url(for agentID: AgentID) -> URL? {
         let now = Date()
         lock.lock()
-        if now.timeIntervalSince(lastScan) < 45.0, let entry = cache[agentID] {
-            lock.unlock()
-            return entry
-        }
-        if now.timeIntervalSince(lastScan) >= 45.0 {
-            cache.removeAll(keepingCapacity: true)
-            lastScan = now
-        }
+        let entry = cache[agentID]
+        let isStale = now.timeIntervalSince(lastFullScan) >= ttl
         lock.unlock()
 
-        var resolved: URL? = nil
+        if let entry {
+            // Stale-while-revalidate: NEVER block @MainActor with 90x LaunchServices IPC when TTL expires!
+            if isStale {
+                prewarmAsync()
+            }
+            return entry
+        }
+
+        // Fast path for agents with no desktop bundle IDs (zero LaunchServices IPC!)
+        if agentID.bundleIdentifiers.isEmpty && agentID != .cursor && agentID != .grokbot {
+            lock.lock()
+            cache[agentID] = nil
+            lock.unlock()
+            return nil
+        }
+
+        let resolved = resolveInstalledURL(for: agentID)
+        lock.lock()
+        cache[agentID] = resolved
+        if lastFullScan == .distantPast {
+            lastFullScan = now
+        }
+        lock.unlock()
+        return resolved
+    }
+
+    private func resolveInstalledURL(for agentID: AgentID) -> URL? {
+        if agentID.bundleIdentifiers.isEmpty && agentID != .cursor && agentID != .grokbot {
+            return nil
+        }
+
         let fm = FileManager.default
         let homeApps = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true).path
 
@@ -375,18 +426,17 @@ private final class InstalledAppLookupCache: @unchecked Sendable {
                   agentID.matchesApplication(at: clean, bundleIdentifier: Bundle(url: clean)?.bundleIdentifier) else {
                 continue
             }
-            resolved = clean
-            break
+            return clean
         }
-
-        lock.lock()
-        cache[agentID] = resolved
-        lock.unlock()
-        return resolved
+        return nil
     }
 }
 
 public extension AgentID {
+    static func prewarmInstalledAppsAsync() {
+        InstalledAppLookupCache.shared.prewarmAsync()
+    }
+
     var installedAppURL: URL? {
         InstalledAppLookupCache.shared.url(for: self)
     }
