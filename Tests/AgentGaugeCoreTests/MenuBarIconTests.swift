@@ -144,5 +144,24 @@ final class MenuBarIconTests: XCTestCase {
         XCTAssertEqual(quickGrid.count, 12)
         XCTAssertEqual(Set(quickGrid).count, 12)
         XCTAssertEqual(quickGrid.first, .defaultLiquid)
+
+        // 6. Post-mutation `didChange` regression guard (MUST see the NEW selection & NEW scale synchronously, never stale willSet!)
+        var observedSelections: [MenuBarIconSelection] = []
+        var observedScales: [MenuBarIconScale] = []
+        let cancellable = store4.didChange.sink {
+            observedSelections.append(store4.selection)
+            observedScales.append(store4.iconScale)
+        }
+        defer { cancellable.cancel() }
+
+        store4.select(.preset("focus-carafe"))
+        XCTAssertEqual(observedSelections.last, .preset("focus-carafe"), "didChange must fire AFTER selection is mutated")
+        store4.setScale(.compact)
+        XCTAssertEqual(observedScales.last, .compact, "didChange must fire AFTER iconScale is mutated")
+
+        // 7. Pre-baked 2x Retina CGImage display cache returns valid 40x40 CGImage for zero-lag blitting
+        let cgImg = try XCTUnwrap(store4.cachedDisplayCGImage(for: .preset("focus-carafe"), pointSize: 20, tint: .controlAccentColor))
+        XCTAssertEqual(cgImg.width, 40)
+        XCTAssertEqual(cgImg.height, 40)
     }
 }

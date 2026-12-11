@@ -24,7 +24,6 @@ struct MenuBarIconPickerSheet: View {
     @State private var searchQuery = ""
     @State private var importAsTemplate = true
     @State private var importError: String?
-    @State private var hoveredKey: String?
     @Environment(\.colorScheme) private var colorScheme
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 8)
@@ -289,17 +288,16 @@ struct MenuBarIconPickerSheet: View {
         .focusEffectDisabled()
     }
 
-    // MARK: - Icon Tiles
+    // MARK: - Icon Tiles (Per-Tile Isolated Hover State — Zero Full-Grid Re-Renders!)
 
     private var defaultIconTile: some View {
         let isSelected = (iconStore.selection == .defaultLiquid)
-        let isHovered = (hoveredKey == "__default__")
-        return Button {
+        return IsolatedHoverTile(isSelected: isSelected) {
             iconStore.select(.defaultLiquid)
-        } label: {
+        } content: { _ in
             ZStack(alignment: .topTrailing) {
                 VStack(spacing: 2) {
-                    Image(nsImage: MenuBarIconStore.makeDefaultLiquidTemplateIcon(pointSize: 22))
+                    Image(nsImage: iconStore.image(for: .defaultLiquid, pointSize: 22))
                         .renderingMode(.template)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -320,23 +318,18 @@ struct MenuBarIconPickerSheet: View {
                     )
                     .padding(4)
             }
-            .tileChrome(isSelected: isSelected, isHovered: isHovered, colorScheme: colorScheme)
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .onHover { hoveredKey = $0 ? "__default__" : (hoveredKey == "__default__" ? nil : hoveredKey) }
         .help("默认 · 液位量规（AgentGauge 招牌液态容器）")
     }
 
     private func presetIconTile(_ preset: MenuBarIconPreset) -> some View {
         let isSelected = (iconStore.selection == .preset(preset.id))
-        let isHovered = (hoveredKey == preset.id)
-        let img = iconStore.presetImage(for: preset.id, pointSize: 26)
-            ?? MenuBarIconStore.makeDefaultLiquidTemplateIcon(pointSize: 24)
+        let img = iconStore.presetImage(for: preset.id, pointSize: 22)
+            ?? iconStore.image(for: .defaultLiquid, pointSize: 22)
 
-        return Button {
+        return IsolatedHoverTile(isSelected: isSelected) {
             iconStore.select(.preset(preset.id))
-        } label: {
+        } content: { _ in
             Image(nsImage: img)
                 .renderingMode(.template)
                 .resizable()
@@ -345,24 +338,18 @@ struct MenuBarIconPickerSheet: View {
                 .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .tileChrome(isSelected: isSelected, isHovered: isHovered, colorScheme: colorScheme)
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .onHover { hoveredKey = $0 ? preset.id : (hoveredKey == preset.id ? nil : hoveredKey) }
         .help("\(preset.title) · \(preset.englishTitle)")
     }
 
     private func customIconTile(_ item: CustomMenuBarIcon) -> some View {
         let isSelected = (iconStore.selection == .custom(item.id))
-        let key = "custom_\(item.id)"
-        let isHovered = (hoveredKey == key)
-        let img = iconStore.customImage(for: item, pointSize: 26)
-            ?? MenuBarIconStore.makeDefaultLiquidTemplateIcon(pointSize: 24)
+        let img = iconStore.customImage(for: item, pointSize: 22)
+            ?? iconStore.image(for: .defaultLiquid, pointSize: 22)
 
-        return Button {
+        return IsolatedHoverTile(isSelected: isSelected) {
             iconStore.select(.custom(item.id))
-        } label: {
+        } content: { isHovered in
             ZStack(alignment: .topTrailing) {
                 Group {
                     if item.isTemplate {
@@ -395,11 +382,7 @@ struct MenuBarIconPickerSheet: View {
                     .help("删除此自定义图标")
                 }
             }
-            .tileChrome(isSelected: isSelected, isHovered: isHovered, colorScheme: colorScheme)
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .onHover { hoveredKey = $0 ? key : (hoveredKey == key ? nil : hoveredKey) }
         .contextMenu {
             Button(item.isTemplate ? "切换为保留原色" : "切换为自动适配深浅色（模板）") {
                 iconStore.toggleCustomIconTemplate(id: item.id)
@@ -521,7 +504,26 @@ enum MenuBarIconImportPanel {
     }
 }
 
-// MARK: - Tile Chrome Modifier
+// MARK: - Isolated Per-Tile Hover Wrapper & Tile Chrome
+
+private struct IsolatedHoverTile<Content: View>: View {
+    let isSelected: Bool
+    let action: () -> Void
+    @ViewBuilder let content: (Bool) -> Content
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            content(isHovered)
+                .tileChrome(isSelected: isSelected, isHovered: isHovered, colorScheme: colorScheme)
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { isHovered = $0 }
+    }
+}
 
 private extension View {
     func tileChrome(isSelected: Bool, isHovered: Bool, colorScheme: ColorScheme) -> some View {

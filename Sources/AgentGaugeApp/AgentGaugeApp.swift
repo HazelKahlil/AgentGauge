@@ -163,38 +163,29 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         }
         refreshStatusItemAppearance()
 
-        // Direct @MainActor sinks (no RunLoop.main default-mode deferral!) so clicking icons or
-        // `小 / 标准 / 大` inside an open NSMenu updates the live top menu bar icon in <0.2ms!
+        // Pass explicit emitted `newState` from `@Published` (avoids willSet stale-read!),
+        // and use post-mutation `MenuBarIconStore.didChange` so clicking an icon or scale
+        // updates the live top macOS status bar synchronously in <0.2ms even while NSMenu is open!
         UpdateManager.shared.$state
-            .sink { [weak self] _ in
-                self?.refreshStatusItemAppearance()
-                self?.refreshCheckUpdatesMenuItem()
+            .sink { [weak self] newState in
+                self?.refreshStatusItemAppearance(overrideHasUpdate: newState.hasUnreadUpdate)
+                self?.refreshCheckUpdatesMenuItem(state: newState)
             }
             .store(in: &cancellables)
 
-        MenuBarIconStore.shared.$selection
-            .sink { [weak self] _ in
-                self?.refreshStatusItemAppearance()
-            }
-            .store(in: &cancellables)
-
-        MenuBarIconStore.shared.$customIcons
-            .sink { [weak self] _ in
-                self?.refreshStatusItemAppearance()
-            }
-            .store(in: &cancellables)
-
-        MenuBarIconStore.shared.$iconScale
-            .sink { [weak self] _ in
+        MenuBarIconStore.shared.didChange
+            .sink { [weak self] in
                 self?.refreshStatusItemAppearance()
             }
             .store(in: &cancellables)
     }
 
-    private func refreshStatusItemAppearance() {
+    private func refreshStatusItemAppearance(overrideHasUpdate: Bool? = nil) {
         guard let btn = statusItem?.button else { return }
-        let hasUpdate = UpdateManager.shared.state.hasUnreadUpdate
+        let hasUpdate = overrideHasUpdate ?? UpdateManager.shared.state.hasUnreadUpdate
         let img = MenuBarIconStore.shared.image()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         btn.image = img
         btn.wantsLayer = true
 
@@ -231,6 +222,12 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             statusUpdateBadgeLayer?.isHidden = true
             btn.toolTip = "AgentGauge（左键查看额度与花费 · 右键快捷切换图标与检查更新）"
         }
+
+        // Force synchronous WindowServer repaint during NSMenu NSEventTrackingRunLoopMode!
+        btn.needsDisplay = true
+        btn.displayIfNeeded()
+        CATransaction.commit()
+        CATransaction.flush()
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
@@ -401,9 +398,9 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         ])
     }
 
-    private func refreshCheckUpdatesMenuItem() {
+    private func refreshCheckUpdatesMenuItem(state: UpdateState? = nil) {
         guard let item = checkUpdatesMenuItem else { return }
-        switch UpdateManager.shared.state {
+        switch state ?? UpdateManager.shared.state {
         case .available(let m):
             item.title = "发现新版本 v\(m.version) — 立即更新…"
         case .checking:

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 // MARK: - Menu Bar Icon Categories & Metadata
@@ -280,6 +281,10 @@ public final class MenuBarIconStore: ObservableObject {
     @Published public private(set) var customIcons: [CustomMenuBarIcon]
     @Published public private(set) var recentPresetIDs: [String]
 
+    /// Synchronous post-mutation signal fired strictly AFTER `selection`, `iconScale`, or `customIcons`
+    /// have already been written (avoids `@Published`'s `willSet` trap where synchronous listeners read stale values!).
+    public let didChange = PassthroughSubject<Void, Never>()
+
     private let defaults: UserDefaults
     private let storageDirectory: URL
     private let presetResourceRoots: [URL]
@@ -287,6 +292,7 @@ public final class MenuBarIconStore: ObservableObject {
     private var sizedPresetImageCache: [String: NSImage] = [:]
     private var defaultLiquidImageCache: [Int: NSImage] = [:]
     private var customImageCache: [String: NSImage] = [:]
+    private var tintedCGImageCache: [String: CGImage] = [:]
     private var didPrewarm = false
 
     public init(
@@ -348,15 +354,19 @@ public final class MenuBarIconStore: ObservableObject {
     // MARK: - Public Actions
 
     public func select(_ newSelection: MenuBarIconSelection) {
+        let changed = (selection != newSelection)
         selection = newSelection
-        if let data = try? JSONEncoder().encode(newSelection) {
-            defaults.set(data, forKey: Self.selectionDefaultsKey)
-        }
         if case .preset(let id) = newSelection {
             var updated = recentPresetIDs.filter { $0 != id }
             updated.insert(id, at: 0)
             recentPresetIDs = Array(updated.prefix(6))
             defaults.set(recentPresetIDs, forKey: Self.recentsDefaultsKey)
+        }
+        if let data = try? JSONEncoder().encode(newSelection) {
+            defaults.set(data, forKey: Self.selectionDefaultsKey)
+        }
+        if changed {
+            didChange.send()
         }
     }
 
@@ -364,6 +374,7 @@ public final class MenuBarIconStore: ObservableObject {
         guard iconScale != newScale else { return }
         iconScale = newScale
         defaults.set(newScale.rawValue, forKey: Self.scaleDefaultsKey)
+        didChange.send()
     }
 
     public func title(for target: MenuBarIconSelection) -> String {
@@ -468,10 +479,7 @@ public final class MenuBarIconStore: ObservableObject {
         customIcons[idx].isTemplate.toggle()
         invalidateCustomCache(for: id)
         persistCustomIndex()
-        // Trigger UI refresh if currently active
-        if selection == .custom(id) {
-            objectWillChange.send()
-        }
+        didChange.send()
     }
 
     public func deleteCustomIcon(id: String) {
@@ -483,49 +491,176 @@ public final class MenuBarIconStore: ObservableObject {
         persistCustomIndex()
         if selection == .custom(id) {
             select(.defaultLiquid)
+        } else {
+            didChange.send()
         }
     }
 
     private func invalidateCustomCache(for id: String) {
         let prefix = "\(id)@"
         customImageCache = customImageCache.filter { !$0.key.hasPrefix(prefix) }
+        tintedCGImageCache = tintedCGImageCache.filter { !$0.key.contains(id) }
     }
 
-    /// Pre-loads all 60 curated lightweight SVG templates off `@MainActor` on launch so the very first
-    /// right-click menu open has 0ms disk I/O and 0ms XML parsing latency.
+    /// Pre-rasterizes all 60 curated SVG templates at crisp 2x Retina into immutable bitmap NSImages off `@MainActor`
+    /// so every menu open, hover, and status bar switch has 0ms disk I/O and 0ms CPU SVG parsing.
     public func prewarmPresetsAsync() {
         guard !didPrewarm else { return }
         didPrewarm = true
         let roots = presetResourceRoots
         let ids = Self.presets.map(\.id)
         Task.detached(priority: .utility) {
-            var loaded: [(String, NSImage)] = []
+            var loaded: [(String, NSImage, NSImage, NSImage)] = []
             loaded.reserveCapacity(ids.count)
             for id in ids {
+                var base: NSImage?
                 for root in roots {
                     let svgURL = root.appendingPathComponent("\(id).svg")
                     if let img = NSImage(contentsOf: svgURL) {
                         img.isTemplate = true
-                        loaded.append((id, img))
+                        base = img
                         break
                     }
                     let pngURL = root.appendingPathComponent("\(id).png")
                     if let img = NSImage(contentsOf: pngURL) {
                         img.isTemplate = true
-                        loaded.append((id, img))
+                        base = img
                         break
                     }
                 }
+                if let base,
+                   let r18 = Self.rasterizeTemplateBitmap(base, pointSize: 18),
+                   let r20 = Self.rasterizeTemplateBitmap(base, pointSize: 20) {
+                    loaded.append((id, base, r18, r20))
+                }
             }
             await MainActor.run {
-                for (id, img) in loaded where self.rawPresetImageCache[id] == nil {
-                    self.rawPresetImageCache[id] = img
+                for (id, base, r18, r20) in loaded {
+                    if self.rawPresetImageCache[id] == nil {
+                        self.rawPresetImageCache[id] = base
+                    }
+                    let k18 = "\(id)@36"
+                    if self.sizedPresetImageCache[k18] == nil {
+                        self.sizedPresetImageCache[k18] = r18
+                    }
+                    let k20 = "\(id)@40"
+                    if self.sizedPresetImageCache[k20] == nil {
+                        self.sizedPresetImageCache[k20] = r20
+                    }
                 }
             }
         }
     }
 
-    // MARK: - Image Loading & Rendering (Zero-Copy Quantized Cache)
+    /// Converts an SVG or vector NSImage into a crisp 2x Retina bitmap template NSImage once so AppKit/WindowServer
+    /// can blit it instantaneously without re-parsing SVG paths on every redraw.
+    nonisolated private static func rasterizeTemplateBitmap(_ source: NSImage, pointSize: CGFloat) -> NSImage? {
+        let scale: CGFloat = 2.0
+        let px = max(1, Int((pointSize * scale).rounded()))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: px,
+            pixelsHigh: px,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = NSSize(width: pointSize, height: pointSize)
+
+        NSGraphicsContext.saveGraphicsState()
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+            NSGraphicsContext.restoreGraphicsState()
+            return nil
+        }
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .high
+        source.draw(
+            in: NSRect(x: 0, y: 0, width: pointSize, height: pointSize),
+            from: .zero,
+            operation: .copy,
+            fraction: 1.0
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        let out = NSImage(size: NSSize(width: pointSize, height: pointSize))
+        out.addRepresentation(rep)
+        out.isTemplate = source.isTemplate
+        return out
+    }
+
+    /// Returns a pre-baked 2x Retina tinted `CGImage` ready for microsecond `CGContext.draw` blitting
+    /// (zero transparency-layer allocation and zero SVG re-rasterization during 120Hz hover!).
+    public func cachedDisplayCGImage(
+        for target: MenuBarIconSelection,
+        pointSize: CGFloat,
+        tint: NSColor
+    ) -> CGImage? {
+        let img = image(for: target, pointSize: pointSize)
+        let bucket = Int(round(pointSize * 2))
+        let srgb = tint.usingColorSpace(.sRGB) ?? tint
+        let r8 = Int(round(srgb.redComponent * 255))
+        let g8 = Int(round(srgb.greenComponent * 255))
+        let b8 = Int(round(srgb.blueComponent * 255))
+        let a8 = Int(round(srgb.alphaComponent * 255))
+        let selKey: String = {
+            switch target {
+            case .defaultLiquid: return "def"
+            case .preset(let id): return "p_\(id)"
+            case .custom(let id): return "c_\(id)_\(img.isTemplate ? 1 : 0)"
+            }
+        }()
+        let cacheKey = "\(selKey)@\(bucket)_\(img.isTemplate ? "\(r8)_\(g8)_\(b8)_\(a8)" : "orig")"
+        if let hit = tintedCGImageCache[cacheKey] {
+            return hit
+        }
+
+        let scale: CGFloat = 2.0
+        let px = max(1, Int((pointSize * scale).rounded()))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: px,
+            pixelsHigh: px,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = NSSize(width: pointSize, height: pointSize)
+
+        NSGraphicsContext.saveGraphicsState()
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+            NSGraphicsContext.restoreGraphicsState()
+            return nil
+        }
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .high
+        let drawRect = NSRect(x: 0, y: 0, width: pointSize, height: pointSize)
+        img.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+        if img.isTemplate {
+            let cg = ctx.cgContext
+            cg.setBlendMode(.sourceIn)
+            cg.setFillColor(srgb.cgColor)
+            cg.fill(drawRect)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let cgImg = rep.cgImage else { return nil }
+        // Bound cache cleanly (at most ~400 entries = ~2.5 MB across all sizes/themes)
+        if tintedCGImageCache.count > 420 {
+            tintedCGImageCache.removeAll(keepingCapacity: true)
+        }
+        tintedCGImageCache[cacheKey] = cgImg
+        return cgImg
+    }
+
+    // MARK: - Image Loading & Rendering (Zero-Copy Pre-Rasterized Retina Cache)
 
     public func presetImage(for id: String, pointSize: CGFloat = 18) -> NSImage? {
         let bucket = Int(round(pointSize * 2))
@@ -555,9 +690,12 @@ public final class MenuBarIconStore: ObservableObject {
             base = loaded
         }
 
-        let sized = (base.copy() as? NSImage) ?? base
-        sized.size = NSSize(width: pointSize, height: pointSize)
-        sized.isTemplate = true
+        let sized = Self.rasterizeTemplateBitmap(base, pointSize: pointSize) ?? {
+            let c = (base.copy() as? NSImage) ?? base
+            c.size = NSSize(width: pointSize, height: pointSize)
+            c.isTemplate = true
+            return c
+        }()
         sizedPresetImageCache[sizedKey] = sized
         return sized
     }
