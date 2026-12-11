@@ -7,7 +7,17 @@ import UniformTypeIdentifiers
 
 struct MenuBarIconPickerSheet: View {
     @ObservedObject var iconStore: MenuBarIconStore
-    @Binding var isPresented: Bool
+    let onDismiss: () -> Void
+
+    init(iconStore: MenuBarIconStore, isPresented: Binding<Bool>) {
+        self.iconStore = iconStore
+        self.onDismiss = { isPresented.wrappedValue = false }
+    }
+
+    init(iconStore: MenuBarIconStore, onDismiss: @escaping () -> Void) {
+        self.iconStore = iconStore
+        self.onDismiss = onDismiss
+    }
 
     @State private var selectedCategory: MenuBarIconCategory = .all
     @State private var showCustomOnly = false
@@ -205,24 +215,53 @@ struct MenuBarIconPickerSheet: View {
         }
     }
 
-    // MARK: - Category Pills
+    // MARK: - Category Pills + Scale Ratio Control
 
     private var categoryBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(MenuBarIconCategory.allCases) { category in
-                    let isSelected = (!showCustomOnly && selectedCategory == category)
-                    categoryPill(title: category.title, isSelected: isSelected) {
-                        showCustomOnly = false
-                        selectedCategory = category
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(MenuBarIconCategory.allCases) { category in
+                        let isSelected = (!showCustomOnly && selectedCategory == category)
+                        categoryPill(title: category.title, isSelected: isSelected) {
+                            showCustomOnly = false
+                            selectedCategory = category
+                        }
                     }
-                }
-                if !iconStore.customIcons.isEmpty {
-                    categoryPill(title: "自定义 (\(iconStore.customIcons.count))", isSelected: showCustomOnly) {
-                        showCustomOnly = true
+                    if !iconStore.customIcons.isEmpty {
+                        categoryPill(title: "自定义 (\(iconStore.customIcons.count))", isSelected: showCustomOnly) {
+                            showCustomOnly = true
+                        }
                     }
                 }
             }
+
+            HStack(spacing: 2) {
+                ForEach(MenuBarIconScale.allCases) { scale in
+                    let isSelected = (iconStore.iconScale == scale)
+                    Button {
+                        iconStore.setScale(scale)
+                    } label: {
+                        Text(scale.title)
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                            .padding(.horizontal, 7)
+                            .frame(height: 20)
+                            .background(
+                                isSelected
+                                    ? (colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.95))
+                                    : Color.clear,
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                }
+            }
+            .padding(2)
+            .background(Color.primary.opacity(0.055), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.6))
+            .help("调整顶部菜单栏图标显示比例（小 16pt · 标准 18pt · 大 20pt）")
         }
     }
 
@@ -420,7 +459,7 @@ struct MenuBarIconPickerSheet: View {
             }
 
             Button {
-                isPresented = false
+                onDismiss()
             } label: {
                 Text("完成")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -479,6 +518,164 @@ enum MenuBarIconImportPanel {
                 alert.runModal()
             }
         }
+    }
+}
+
+// MARK: - Embedded Visual 6×2 Quick-Pick Icon Grid for Top Menu Bar Right-Click NSMenu
+
+struct StatusBarQuickIconMenuView: View {
+    static let preferredSize = NSSize(width: 268, height: 140)
+
+    @ObservedObject var iconStore: MenuBarIconStore
+    let onSelectIcon: (MenuBarIconSelection) -> Void
+    let onOpenFullPicker: () -> Void
+
+    @State private var hoveredSelection: MenuBarIconSelection?
+    @State private var isMoreHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let columns = Array(repeating: GridItem(.fixed(36), spacing: 6), count: 6)
+
+    private var captionTitle: String {
+        if let hovered = hoveredSelection {
+            return iconStore.title(for: hovered)
+        }
+        return iconStore.currentSelectionTitle
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            // Top micro-header: label + live hovered/active icon name
+            HStack(spacing: 6) {
+                Text("菜单栏图标")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text(captionTitle)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(hoveredSelection != nil ? Color.accentColor : Color.secondary)
+                    .lineLimit(1)
+            }
+
+            // 6×2 visual shape grid (12 immediate click-to-switch icons!)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(iconStore.quickGridSelections, id: \.self) { sel in
+                    quickTile(sel)
+                }
+            }
+
+            // Bottom micro-bar: live size ratio (小 · 标准 · 大) + "全部 48 款 ▸" visual picker trigger
+            HStack(spacing: 6) {
+                HStack(spacing: 1.5) {
+                    ForEach(MenuBarIconScale.allCases) { scale in
+                        let isSelected = (iconStore.iconScale == scale)
+                        Button {
+                            iconStore.setScale(scale)
+                        } label: {
+                            Text(scale.title)
+                                .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                                .padding(.horizontal, 6.5)
+                                .frame(height: 19)
+                                .background(
+                                    isSelected
+                                        ? (colorScheme == .dark ? Color.white.opacity(0.20) : Color.white.opacity(0.95))
+                                        : Color.clear,
+                                    in: Capsule()
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                    }
+                }
+                .padding(2)
+                .background(Color.primary.opacity(0.065), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.6))
+
+                Spacer(minLength: 4)
+
+                Button {
+                    onOpenFullPicker()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("全部 48 款")
+                            .font(.system(size: 10.5, weight: .medium))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(isMoreHovered ? Color.accentColor : Color.primary)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .background(
+                        isMoreHovered ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.065),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            isMoreHovered ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.10),
+                            lineWidth: 0.6
+                        )
+                    )
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .onHover { isMoreHovered = $0 }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(width: Self.preferredSize.width, height: Self.preferredSize.height, alignment: .topLeading)
+    }
+
+    private func quickTile(_ sel: MenuBarIconSelection) -> some View {
+        let isSelected = (iconStore.selection == sel)
+        let isHovered = (hoveredSelection == sel)
+        let img = iconStore.image(for: sel, pointSize: 20)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        return Button {
+            onSelectIcon(sel)
+        } label: {
+            Group {
+                if img.isTemplate {
+                    Image(nsImage: img)
+                        .renderingMode(.template)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                } else {
+                    Image(nsImage: img)
+                        .renderingMode(.original)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                }
+            }
+            .frame(width: 19, height: 19)
+            .frame(width: 36, height: 32)
+            .contentShape(shape)
+            .background(
+                isSelected
+                    ? Color.accentColor.opacity(colorScheme == .dark ? 0.24 : 0.14)
+                    : (isHovered
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08)
+                        : Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.038)),
+                in: shape
+            )
+            .overlay(
+                shape.strokeBorder(
+                    isSelected
+                        ? Color.accentColor.opacity(0.85)
+                        : (isHovered ? Color.primary.opacity(0.24) : Color.primary.opacity(0.09)),
+                    lineWidth: isSelected ? 1.4 : 0.65
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hoveredSelection = $0 ? sel : (hoveredSelection == sel ? nil : hoveredSelection) }
     }
 }
 

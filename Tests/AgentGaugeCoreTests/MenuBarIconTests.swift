@@ -132,5 +132,17 @@ final class MenuBarIconTests: XCTestCase {
         store3.deleteCustomIcon(id: importedPNG.id)
         XCTAssertEqual(store3.selection, .defaultLiquid)
         XCTAssertEqual(store3.customIcons.count, 1)
+
+        // 5. Icon scale ratio persistence & 12-tile visual quick grid invariants
+        XCTAssertEqual(store3.iconScale, .standard)
+        store3.setScale(.large)
+        XCTAssertEqual(store3.image().size.width, 20, accuracy: 0.01)
+        let store4 = MenuBarIconStore(defaults: defaults, storageDirectory: storageDir, presetResourceRoots: [iconsDir])
+        XCTAssertEqual(store4.iconScale, .large)
+
+        let quickGrid = store4.quickGridSelections
+        XCTAssertEqual(quickGrid.count, 12)
+        XCTAssertEqual(Set(quickGrid).count, 12)
+        XCTAssertEqual(quickGrid.first, .defaultLiquid)
     }
 }

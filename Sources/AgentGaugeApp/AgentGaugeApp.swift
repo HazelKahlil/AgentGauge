@@ -16,6 +16,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     private var statusUpdateBadgeLayer: CALayer?
     private var checkUpdatesMenuItem: NSMenuItem?
     private var popover: NSPopover!
+    private var iconPickerPopover: NSPopover?
     private var settingsWindow: NSWindow?
     private var tokenSpendWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
@@ -179,12 +180,19 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
                 self?.refreshStatusItemAppearance()
             }
             .store(in: &cancellables)
+
+        MenuBarIconStore.shared.$iconScale
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.refreshStatusItemAppearance()
+            }
+            .store(in: &cancellables)
     }
 
     private func refreshStatusItemAppearance() {
         guard let btn = statusItem?.button else { return }
         let hasUpdate = UpdateManager.shared.state.hasUnreadUpdate
-        let img = MenuBarIconStore.shared.image(pointSize: 18)
+        let img = MenuBarIconStore.shared.image()
         btn.image = img
         btn.wantsLayer = true
 
@@ -232,8 +240,14 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             if popover.isShown {
                 popover.performClose(sender)
             }
+            if iconPickerPopover?.isShown == true {
+                iconPickerPopover?.performClose(sender)
+            }
             showStatusItemContextMenu(from: sender)
         } else {
+            if iconPickerPopover?.isShown == true {
+                iconPickerPopover?.performClose(sender)
+            }
             togglePopover(sender)
         }
     }
@@ -245,9 +259,36 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = nil
     }
 
+    private func showMenuBarIconPopoverFromStatusBar() {
+        guard let btn = statusItem?.button else {
+            openMenuBarIconPickerInSettings()
+            return
+        }
+        if popover.isShown {
+            popover.performClose(btn)
+        }
+        if let existing = iconPickerPopover, existing.isShown {
+            existing.performClose(btn)
+            return
+        }
+
+        let pop = NSPopover()
+        pop.contentSize = NSSize(width: 560, height: 500)
+        pop.behavior = .transient
+        pop.animates = true
+        let rootView = MenuBarIconPickerSheet(iconStore: .shared) { [weak pop] in
+            pop?.performClose(nil)
+        }
+        pop.contentViewController = NSHostingController(rootView: rootView)
+        self.iconPickerPopover = pop
+
+        NSApp.activate(ignoringOtherApps: true)
+        pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
+        pop.contentViewController?.view.window?.makeKey()
+    }
+
     private func buildStatusItemContextMenu() -> NSMenu {
         let menu = NSMenu(title: "AgentGauge")
-        let iconStore = MenuBarIconStore.shared
         let updater = UpdateManager.shared
 
         // Prominent top update item whenever an update is pushed
@@ -263,96 +304,30 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(NSMenuItem.separator())
         }
 
-        // 1. Quick Menu Bar Icon Switcher Submenu
-        let iconMenuItem = NSMenuItem(title: "切换菜单栏图标", action: nil, keyEquivalent: "")
-        iconMenuItem.image = iconStore.image(pointSize: 16)
-        let iconSubmenu = NSMenu(title: "切换菜单栏图标")
-
-        // Default liquid icon
-        let defaultItem = NSMenuItem(
-            title: "默认 · 液位量规",
-            action: #selector(selectDefaultMenuBarIcon),
-            keyEquivalent: ""
+        // 1. Embedded 6×2 Visual Icon Shape Grid + Scale Ratio + "全部 48 款" Trigger (Zero nested text-only hunting!)
+        let visualGridItem = NSMenuItem()
+        let gridView = StatusBarQuickIconMenuView(
+            iconStore: .shared,
+            onSelectIcon: { [weak menu] selection in
+                MenuBarIconStore.shared.select(selection)
+                menu?.cancelTracking()
+            },
+            onOpenFullPicker: { [weak self, weak menu] in
+                menu?.cancelTracking()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                    self?.showMenuBarIconPopoverFromStatusBar()
+                }
+            }
         )
-        defaultItem.target = self
-        defaultItem.image = MenuBarIconStore.makeDefaultLiquidTemplateIcon(pointSize: 16)
-        defaultItem.state = (iconStore.selection == .defaultLiquid) ? .on : .off
-        iconSubmenu.addItem(defaultItem)
-
-        // Quick favorites (recents first, then curated signatures)
-        var quickIDs: [String] = []
-        for id in iconStore.recentPresetIDs + MenuBarIconStore.quickFavoritePresetIDs {
-            if !quickIDs.contains(id) {
-                quickIDs.append(id)
-            }
-            if quickIDs.count >= 8 { break }
-        }
-        if !quickIDs.isEmpty {
-            iconSubmenu.addItem(NSMenuItem.separator())
-            let header = NSMenuItem(title: "快捷切换", action: nil, keyEquivalent: "")
-            header.isEnabled = false
-            iconSubmenu.addItem(header)
-            for id in quickIDs {
-                guard let preset = MenuBarIconStore.preset(for: id) else { continue }
-                let item = NSMenuItem(title: preset.title, action: #selector(selectPresetMenuBarIcon(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = preset.id
-                item.image = iconStore.presetImage(for: preset.id, pointSize: 16)
-                item.state = (iconStore.selection == .preset(preset.id)) ? .on : .off
-                iconSubmenu.addItem(item)
-            }
-        }
-
-        // All 5 categorized submenus (full 48-icon catalog 1-click accessible!)
-        iconSubmenu.addItem(NSMenuItem.separator())
-        for category in MenuBarIconCategory.concreteCategories {
-            let presetsInCat = MenuBarIconStore.presets.filter { $0.category == category }
-            let catItem = NSMenuItem(title: "\(category.title)（\(presetsInCat.count)）", action: nil, keyEquivalent: "")
-            if let first = presetsInCat.first {
-                catItem.image = iconStore.presetImage(for: first.id, pointSize: 15)
-            }
-            let catSub = NSMenu(title: category.title)
-            for preset in presetsInCat {
-                let pItem = NSMenuItem(title: preset.title, action: #selector(selectPresetMenuBarIcon(_:)), keyEquivalent: "")
-                pItem.target = self
-                pItem.representedObject = preset.id
-                pItem.image = iconStore.presetImage(for: preset.id, pointSize: 16)
-                pItem.state = (iconStore.selection == .preset(preset.id)) ? .on : .off
-                catSub.addItem(pItem)
-            }
-            catItem.submenu = catSub
-            iconSubmenu.addItem(catItem)
-        }
-
-        // Custom imported icons section (when user has imported any)
-        if !iconStore.customIcons.isEmpty {
-            iconSubmenu.addItem(NSMenuItem.separator())
-            let customHeader = NSMenuItem(title: "我的自定义图标", action: nil, keyEquivalent: "")
-            customHeader.isEnabled = false
-            iconSubmenu.addItem(customHeader)
-            for custom in iconStore.customIcons {
-                let cItem = NSMenuItem(title: custom.name, action: #selector(selectCustomMenuBarIcon(_:)), keyEquivalent: "")
-                cItem.target = self
-                cItem.representedObject = custom.id
-                cItem.image = iconStore.customImage(for: custom, pointSize: 16)
-                cItem.state = (iconStore.selection == .custom(custom.id)) ? .on : .off
-                iconSubmenu.addItem(cItem)
-            }
-        }
-
-        iconSubmenu.addItem(NSMenuItem.separator())
-        let browseAll = NSMenuItem(title: "打开图标库选择全部 48 款…", action: #selector(openMenuBarIconPickerAction), keyEquivalent: "")
-        browseAll.target = self
-        browseAll.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
-        iconSubmenu.addItem(browseAll)
+        let hostingView = NSHostingView(rootView: gridView)
+        hostingView.frame = NSRect(origin: .zero, size: StatusBarQuickIconMenuView.preferredSize)
+        visualGridItem.view = hostingView
+        menu.addItem(visualGridItem)
 
         let importCustom = NSMenuItem(title: "导入自定义图标…", action: #selector(importCustomMenuBarIconAction), keyEquivalent: "")
         importCustom.target = self
         importCustom.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
-        iconSubmenu.addItem(importCustom)
-
-        iconMenuItem.submenu = iconSubmenu
-        menu.addItem(iconMenuItem)
+        menu.addItem(importCustom)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -392,25 +367,19 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    @objc private func selectDefaultMenuBarIcon() {
-        MenuBarIconStore.shared.select(.defaultLiquid)
-    }
-
-    @objc private func selectPresetMenuBarIcon(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        MenuBarIconStore.shared.select(.preset(id))
-    }
-
-    @objc private func selectCustomMenuBarIcon(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        MenuBarIconStore.shared.select(.custom(id))
-    }
-
     @objc private func importCustomMenuBarIconAction() {
         MenuBarIconImportPanel.present(renderAsTemplate: true)
     }
 
     @objc private func openMenuBarIconPickerAction() {
+        if settingsWindow?.isVisible == true {
+            openMenuBarIconPickerInSettings()
+        } else {
+            showMenuBarIconPopoverFromStatusBar()
+        }
+    }
+
+    private func openMenuBarIconPickerInSettings() {
         openSettingsWindow()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             NotificationCenter.default.post(name: .agentGaugeOpenMenuBarIconPicker, object: nil)

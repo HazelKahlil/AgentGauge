@@ -87,6 +87,30 @@ public struct CustomMenuBarIcon: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+public enum MenuBarIconScale: String, CaseIterable, Identifiable, Codable, Sendable {
+    case compact
+    case standard
+    case large
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .compact: return "小"
+        case .standard: return "标准"
+        case .large: return "大"
+        }
+    }
+
+    public var pointSize: CGFloat {
+        switch self {
+        case .compact: return 16
+        case .standard: return 18
+        case .large: return 20
+        }
+    }
+}
+
 public enum MenuBarIconSelection: Equatable, Hashable, Codable, Sendable {
     case defaultLiquid
     case preset(String)
@@ -149,6 +173,7 @@ public final class MenuBarIconStore: ObservableObject {
 
     private static let selectionDefaultsKey = "AgentGauge.menuBarIconSelection.v1"
     private static let recentsDefaultsKey = "AgentGauge.menuBarIconRecents.v1"
+    private static let scaleDefaultsKey = "AgentGauge.menuBarIconScale.v1"
 
     /// Complete 48 curated monochrome template icons bundled in `Resources/MenuBarIcons/`.
     public static let presets: [MenuBarIconPreset] = [
@@ -213,7 +238,7 @@ public final class MenuBarIconStore: ObservableObject {
         .init(id: "focus-sprout", title: "盆栽嫩芽", englishTitle: "Potted Sprout", category: .focus, keywords: ["plant", "grow", "focus", "植物", "绿植"]),
     ]
 
-    /// Hand-picked quick-switch favorites shown directly in the top-bar right-click menu.
+    /// Hand-picked quick-switch favorites covering all 5 visual categories.
     public static let quickFavoritePresetIDs: [String] = [
         "gauge-tank-drop",
         "gauge-dial-wave",
@@ -222,10 +247,14 @@ public final class MenuBarIconStore: ObservableObject {
         "compute-chip",
         "compute-coins",
         "focus-mug",
+        "focus-hourglass",
         "mascot-music-cat",
+        "mascot-duck",
+        "focus-sprout",
     ]
 
     @Published public private(set) var selection: MenuBarIconSelection
+    @Published public private(set) var iconScale: MenuBarIconScale
     @Published public private(set) var customIcons: [CustomMenuBarIcon]
     @Published public private(set) var recentPresetIDs: [String]
 
@@ -280,6 +309,13 @@ public final class MenuBarIconStore: ObservableObject {
             self.selection = .defaultLiquid
         }
 
+        if let rawScale = defaults.string(forKey: Self.scaleDefaultsKey),
+           let parsedScale = MenuBarIconScale(rawValue: rawScale) {
+            self.iconScale = parsedScale
+        } else {
+            self.iconScale = .standard
+        }
+
         self.recentPresetIDs = (defaults.stringArray(forKey: Self.recentsDefaultsKey) ?? [])
             .filter { id in Self.presets.contains(where: { $0.id == id }) }
     }
@@ -299,8 +335,14 @@ public final class MenuBarIconStore: ObservableObject {
         }
     }
 
-    public var currentSelectionTitle: String {
-        switch selection {
+    public func setScale(_ newScale: MenuBarIconScale) {
+        guard iconScale != newScale else { return }
+        iconScale = newScale
+        defaults.set(newScale.rawValue, forKey: Self.scaleDefaultsKey)
+    }
+
+    public func title(for target: MenuBarIconSelection) -> String {
+        switch target {
         case .defaultLiquid:
             return "默认 · 液位量规"
         case .preset(let id):
@@ -308,6 +350,34 @@ public final class MenuBarIconStore: ObservableObject {
         case .custom(let id):
             return customIcons.first(where: { $0.id == id })?.name ?? "自定义图标"
         }
+    }
+
+    public var currentSelectionTitle: String {
+        title(for: selection)
+    }
+
+    /// Returns exactly 12 visually diverse selections for the top-bar right-click 6×2 quick-pick grid:
+    /// Default liquid vessel + active selection + up to 2 custom icons + recents + curated favorites.
+    public var quickGridSelections: [MenuBarIconSelection] {
+        var result: [MenuBarIconSelection] = [.defaultLiquid]
+        func appendUnique(_ sel: MenuBarIconSelection) {
+            guard result.count < 12, !result.contains(sel) else { return }
+            result.append(sel)
+        }
+        appendUnique(selection)
+        for custom in customIcons.prefix(2) {
+            appendUnique(.custom(custom.id))
+        }
+        for id in recentPresetIDs {
+            appendUnique(.preset(id))
+        }
+        for id in Self.quickFavoritePresetIDs {
+            appendUnique(.preset(id))
+        }
+        for preset in Self.presets where result.count < 12 {
+            appendUnique(.preset(preset.id))
+        }
+        return result
     }
 
     public static func preset(for id: String) -> MenuBarIconPreset? {
@@ -433,23 +503,24 @@ public final class MenuBarIconStore: ObservableObject {
         return copy
     }
 
-    /// Renders an 18×18pt (or custom size) image ready for `NSStatusBarButton` or `NSMenuItem`.
-    public func image(for target: MenuBarIconSelection? = nil, pointSize: CGFloat = 18) -> NSImage {
+    /// Renders an 18×18pt (or user-selected `iconScale` / custom size) image ready for `NSStatusBarButton` or `NSMenuItem`.
+    public func image(for target: MenuBarIconSelection? = nil, pointSize: CGFloat? = nil) -> NSImage {
+        let resolvedSize = pointSize ?? iconScale.pointSize
         let resolved = target ?? selection
         switch resolved {
         case .defaultLiquid:
-            return Self.makeDefaultLiquidTemplateIcon(pointSize: pointSize)
+            return Self.makeDefaultLiquidTemplateIcon(pointSize: resolvedSize)
         case .preset(let id):
-            if let img = presetImage(for: id, pointSize: pointSize) {
+            if let img = presetImage(for: id, pointSize: resolvedSize) {
                 return img
             }
-            return Self.makeDefaultLiquidTemplateIcon(pointSize: pointSize)
+            return Self.makeDefaultLiquidTemplateIcon(pointSize: resolvedSize)
         case .custom(let id):
             if let item = customIcons.first(where: { $0.id == id }),
-               let img = customImage(for: item, pointSize: pointSize) {
+               let img = customImage(for: item, pointSize: resolvedSize) {
                 return img
             }
-            return Self.makeDefaultLiquidTemplateIcon(pointSize: pointSize)
+            return Self.makeDefaultLiquidTemplateIcon(pointSize: resolvedSize)
         }
     }
 
