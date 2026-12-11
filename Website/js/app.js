@@ -1293,7 +1293,46 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v2.0.0", id: "v2-0-0", date: "2026-12-04", latest: true,
+      ver: "v2.1.0", id: "v2-1-0", date: "2026-12-11", latest: true,
+      title: [
+        "Multi-account persistent spend ledger, 90/90 model icons, Cmd+V paste fix & 20-50x faster scanning",
+        "多账号持久化计费账本、90/90 全量模型图标、⌘V 粘贴修复与全链路 20–50 倍提速",
+      ],
+      summary: [
+        "Major accuracy, icon, paste & performance upgrade: recovers rotated Codex SQLite history (zero double-counting), adds WorkBuddy & Grok readers (16 client families), tracks and classifies multiple accounts permanently across account switches, completes all 90/90 brand icons, fixes macOS Cmd+V paste everywhere, and accelerates DeepSeek recognition & UI rendering.",
+        "计费准确性、图标完整度、粘贴与性能全面升级：按 thread_id 零重算回补 Codex 历史数据库，新增 WorkBuddy 与 Grok 解析（16 类客户端），上线永不遗忘的多账号分类账本，补齐全部 90/90 高清品牌图标，彻底修复 ⌘V 粘贴与 DeepSeek 秒级直连识别。",
+      ],
+      groups: [
+        ["added", [
+          [
+            "<b>Multi-Account Persistent Spend Ledger &amp; YTD Span</b>: Remembers every observed account across Codex, Antigravity, Claude Code, Gemini CLI, Grok, and WorkBuddy with zero history loss on log rotation or account switch, strict per-session deduplication, clickable per-account filtering, and a new <code>This Year (今年)</code> span.",
+            "<b>多账号持久化账本与「今年」统计</b>：跨 Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 自动记录并分类多账号消耗，日志轮转或切换账号历史不丢、同号严格去重，支持菜单栏与详表一键按账号筛选。",
+          ],
+          [
+            "<b>Codex DB Historical Recovery + WorkBuddy &amp; Grok Readers + All 90/90 Icons</b>: Recovers pruned Codex threads from <code>state_5.sqlite</code> &amp; backups, adds WorkBuddy &amp; Grok CLI/Build readers (16 client families), and ships all 60 previously missing 256×256 macOS squircle brand icons.",
+            "<b>Codex 历史库回补 + WorkBuddy / Grok 解析 + 90/90 全量图标</b>：无重复回补 Codex <code>state_5.sqlite</code> 与备份库历史会话，新增 WorkBuddy 与 Grok 用量解析（共 16 类客户端），补齐缺失的 60 枚高清品牌图标。",
+          ],
+        ]],
+        ["improved", [
+          [
+            "<b>20–50× Faster Parallel Scanning, 2026 Pricing &amp; Smooth 120Hz UI</b>: Parallelizes Antigravity/Claude/WorkBuddy/Grok scanning, updates 2026 flagship model pricing, speeds up DeepSeek direct API recognition, and optimizes 90-model catalog &amp; 60Hz Dock overlay loops.",
+            "<b>全链路并行提速、2026 模型牌价与界面丝滑重构</b>：Antigravity / Claude / WorkBuddy / Grok 多核并行扫描提速 20–50 倍，补齐 2026 主力模型牌价，优化 DeepSeek 直连识别与 90 模型弹窗/Dock 60Hz 热路径。",
+          ],
+        ]],
+        ["fixed", [
+          [
+            "<b>macOS <code>⌘V</code> Paste Everywhere &amp; One-Click Key Paste</b>: Installs native App/Edit/Window menus, activates focus on popover open, sanitizes pasted keys (<code>Bearer </code>/quotes/whitespace), and adds inline one-click Paste &amp; Show/Hide buttons.",
+            "<b>彻底修复全局 <code>⌘V</code> 粘贴并新增一键粘贴</b>：注入原生编辑菜单并自动激活焦点，粘贴自动清洗多余引号与 <code>Bearer </code> 前缀，设置与菜单栏浮窗均提供一键粘贴与明文核对。",
+          ],
+          [
+            "<b>Antigravity WAL SQLite Recovery, Grok Build v3.33+ Auth, Native Gemini Usage &amp; Codex CLI Recovery</b>: Recovers all closed WAL-mode Antigravity SQLite DBs via read-only <code>immutable=1</code> URI, decrypts <code>cursor-safe-storage:v1:</code> tokens, reads native <code>Gemini.app</code> Usage limits, and recovers if a stale <code>codex</code> symlink vanishes before launch.",
+            "<b>修复 Antigravity WAL 数据库漏读、Grok Build 加密凭据、Gemini 原生用量与 Codex 软链自愈</b>：补齐只读 <code>immutable=1</code> 打开全部关闭态 Antigravity WAL 数据库，支持 Grok Build <code>cursor-safe-storage:v1:</code> 解密、Gemini.app 用量面板直读与 Codex 失效软链自动恢复。",
+          ],
+        ]],
+      ],
+    },
+    {
+      ver: "v2.0.0", id: "v2-0-0", date: "2026-12-04", latest: false,
       title: [
         "Local Token Spend engine (14 clients), 90 AI services & gateways, 44 status feeds, burn-rate & --json CLI",
         "本地 Token 花费统计引擎（14 类客户端）、90 款 AI 服务与网关、44 官方状态源、耗尽预测与 --json CLI",

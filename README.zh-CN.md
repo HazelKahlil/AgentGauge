@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v2.0.0-141413?style=flat-square" alt="Release v2.0.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v2.1.0-141413?style=flat-square" alt="Release v2.1.0" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
@@ -61,7 +61,7 @@
 
 ---
 
-## v2.0.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v2.1.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
 - **本地 Token 花费统计引擎、菜单栏「花费」标签与透明审计详情窗（`v2.0.0`）**：100% 本地解析 `Claude Code`、`Codex`、`Antigravity`、`Antigravity CLI`、`Gemini CLI`、`OpenCode`、`Kimi Code`、`Hermes`、`Pi Agent`、`Cline / Roo`、`Qwen Code`、`Factory Droid`、`Amp` 与 `OpenClaw` 共 14 类客户端本地日志；支持阶梯与缓存计费、USD/CNY 切换、菜单栏居中 `额度 | 花费` 切换（`今日 · 7天 · 30天 · All`）与独立毛玻璃明细/审计窗口（每日/每小时柱图、90 天热力图、逐源去重透明审计），并借助增量二进制文件缓存（`TokenSpendFileCache`）与后台预热实现十余 GB 日志约 325 ms 温刷与 `0 ms` 秒开。
 - **90 款 AI 服务与自建网关、44 官方状态源、耗尽预测与 `--json` CLI（`v2.0.0`）**：全面扩展至 37 款编程智能体/IDE、34 款大模型订阅与 19 款 API 余额/自建网关（`sub2api`、`New API`、`LiteLLM`、`Bifrost`、`LLM Proxy`、`OpenAI Platform`、`xAI API`、`Vercel AI Gateway`、`SiliconFlow` 等），内置 44 个官方服务状态页聚合、耗尽速率预测、按需本地通知（默认关闭）、`0600` 凭据保险箱、一键脱敏诊断与 `--json` CLI 输出；同时精简设置页冗余的「水波动态」静止选项，默认固定灵动水波（继续尊重系统减弱动态效果）并将设置窗高度收紧至 `556pt`。
@@ -89,7 +89,7 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v2.0.0`，`5.0 MB`）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v2.1.0`，`5.0 MB`）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash

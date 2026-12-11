@@ -1,3 +1,4 @@
+import CommonCrypto
 import CryptoKit
 import CoreGraphics
 import Foundation
@@ -750,5 +751,46 @@ final class AgentGaugeCoreTests: XCTestCase {
         XCTAssertEqual(ownSnap.accountEmail, "bob@x.ai")
         XCTAssertEqual(ownSnap.planTier, "Premium")
         XCTAssertEqual(ownSnap.sourceDescription, "Grok Build 本地缓存")
+    }
+
+    // MARK: - 22. Cursor / Grok Build v3.33+ `cursor-safe-storage:v1:` Token Decryption
+
+    func testCursorSafeStorageTokenDecryption() throws {
+        let key = try XCTUnwrap(BrowserCookieImporter.deriveChromiumKey(safeStoragePassword: "test-safe-storage-pw"))
+        let sampleJWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRoMHx1c2VyXzAxIn0.signature_part"
+
+        // Encrypt using Chromium macOS `v10` (AES-128-CBC + PKCS7 + 16-space IV)
+        let plainData = Data(sampleJWT.utf8)
+        let iv = [UInt8](repeating: 0x20, count: kCCBlockSizeAES128)
+        var outBuf = [UInt8](repeating: 0, count: plainData.count + kCCBlockSizeAES128)
+        var outLen: size_t = 0
+        let status = key.withUnsafeBytes { keyPtr in
+            plainData.withUnsafeBytes { plainPtr in
+                CCCrypt(
+                    CCOperation(kCCEncrypt),
+                    CCAlgorithm(kCCAlgorithmAES128),
+                    CCOptions(kCCOptionPKCS7Padding),
+                    keyPtr.baseAddress,
+                    kCCKeySizeAES128,
+                    iv,
+                    plainPtr.baseAddress,
+                    plainData.count,
+                    &outBuf,
+                    outBuf.count,
+                    &outLen
+                )
+            }
+        }
+        XCTAssertEqual(status, CCCryptorStatus(kCCSuccess))
+
+        var v10Blob = Data([0x76, 0x31, 0x30]) // "v10"
+        v10Blob.append(Data(outBuf.prefix(outLen)))
+        let storedValue = CursorProvider.safeStoragePrefix + v10Blob.base64EncodedString()
+
+        XCTAssertEqual(CursorProvider.decryptSafeStorageToken(storedValue, derivedKey: key), sampleJWT)
+        // Plaintext legacy JWT passes through unchanged
+        XCTAssertEqual(CursorProvider.decryptSafeStorageToken(sampleJWT, derivedKey: key), sampleJWT)
+        // Corrupted payload returns nil instead of returning encrypted string
+        XCTAssertNil(CursorProvider.decryptSafeStorageToken(CursorProvider.safeStoragePrefix + "not-valid-v10", derivedKey: key))
     }
 }

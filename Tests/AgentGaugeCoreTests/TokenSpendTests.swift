@@ -488,6 +488,193 @@ final class TokenSpendTests: XCTestCase {
         XCTAssertEqual(dayCostSum, report.totalCost.total, accuracy: 0.0001, "Future timestamp must not break sum(days) == totalCost")
     }
 
+    // MARK: - 9. v2.1.0 Codex DB Recovery, Multi-Account Ledger, Grok/WorkBuddy & 2026 Pricing
+
+    func testCodexStateDBRecoveryZeroDoubleCountAndMultiAccountSeparation() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let sessDir = tmp.appendingPathComponent(".codex/sessions/2026/12/01", isDirectory: true)
+        let backupsDir = tmp.appendingPathComponent(".codex/backups", isDirectory: true)
+        try FileManager.default.createDirectory(at: sessDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
+
+        let liveID = "11111111-1111-1111-1111-111111111111"
+        let liveRolloutURL = sessDir.appendingPathComponent("rollout-2026-12-01T08-00-00-\(liveID).jsonl")
+        let liveJSONL = """
+        {"timestamp":"2026-12-01T08:00:00Z","type":"session_meta","payload":{"id":"\(liveID)","model":"gpt-6.2-sol"}}
+        {"timestamp":"2026-12-01T08:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":8000,"output_tokens":500,"total_tokens":10500},"last_token_usage":{"input_tokens":10000,"cached_input_tokens":8000,"output_tokens":500}}}}
+        """
+        try liveJSONL.write(to: liveRolloutURL, atomically: true, encoding: .utf8)
+
+        // Live state_5.sqlite has:
+        // - `liveID` (overlaps live rollout -> MUST NOT double-count, only inherit account acct-alpha)
+        // - `pruned-a` (rollout rotated off disk, 5B tokens, acct-alpha)
+        // - `pruned-b` (rollout rotated off disk, 3B tokens, acct-beta)
+        let liveDB = tmp.appendingPathComponent(".codex/state_5.sqlite")
+        try createSQLite(at: liveDB, sql: """
+        CREATE TABLE threads (
+            id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+            tokens_used INTEGER, model TEXT, creator_account_id TEXT, creator_user_id TEXT
+        );
+        INSERT INTO threads VALUES ('\(liveID)', '\(liveRolloutURL.path)', 1796112000, 1796112005, 10500, 'gpt-6.2-sol', 'acct-alpha', NULL);
+        INSERT INTO threads VALUES ('22222222-2222-2222-2222-222222222222', '/deleted/rollout-a.jsonl', 1796000000, 1796000500, 5000000000, 'gpt-6.1-terra', 'acct-alpha', NULL);
+        INSERT INTO threads VALUES ('33333333-3333-3333-3333-333333333333', '/deleted/rollout-b.jsonl', 1795900000, 1795900500, 3000000000, 'gpt-5.6-sol', 'acct-beta', NULL);
+        """)
+
+        // Backup DB has duplicate `pruned-a` (MUST skip!) + unique `backup-only` (2B tokens, acct-beta)
+        let bakDB = backupsDir.appendingPathComponent("state_5-old.sqlite")
+        try createSQLite(at: bakDB, sql: """
+        CREATE TABLE threads (
+            id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+            tokens_used INTEGER, model TEXT, creator_account_id TEXT, creator_user_id TEXT
+        );
+        INSERT INTO threads VALUES ('22222222-2222-2222-2222-222222222222', '/deleted/rollout-a.jsonl', 1796000000, 1796000500, 5000000000, 'gpt-6.1-terra', 'acct-alpha', NULL);
+        INSERT INTO threads VALUES ('44444444-4444-4444-4444-444444444444', '/deleted/rollout-c.jsonl', 1795800000, 1795800500, 2000000000, 'gpt-5.5', 'acct-beta', NULL);
+        """)
+
+        let res = TokenSpendReaders.scanCodex(home: tmp)
+        let total = res.events.reduce(0) { $0 + $1.tokens.total }
+        XCTAssertEqual(total, 10_500 + 5_000_000_000 + 3_000_000_000 + 2_000_000_000, "Must recover all DB + backup threads with ZERO double-counting of live rollout or duplicate backup rows")
+
+        let bundle = TokenSpendAggregator.ScanBundle(
+            scannedAt: Date(timeIntervalSince1970: 1_796_299_200),
+            scanDurationMs: 5,
+            clientResults: [res]
+        )
+        let report = TokenSpendAggregator.buildReport(from: bundle, span: .allTime, now: Date(timeIntervalSince1970: 1_796_299_200))
+        XCTAssertEqual(report.accounts.count, 2, "Two distinct Codex creator_account_id groups must stay cleanly separated")
+        let alpha = try XCTUnwrap(report.accounts.first(where: { $0.accountKey.contains("acct-alpha") }))
+        let beta = try XCTUnwrap(report.accounts.first(where: { $0.accountKey.contains("acct-beta") }))
+        XCTAssertEqual(alpha.tokens.total, 5_000_010_500)
+        XCTAssertEqual(beta.tokens.total, 5_000_000_000)
+
+        // Filtering by account must isolate that account's exact totals
+        let alphaOnly = TokenSpendAggregator.buildReport(from: bundle, span: .allTime, accountFilter: alpha.accountKey, now: Date(timeIntervalSince1970: 1_796_299_200))
+        XCTAssertEqual(alphaOnly.totalTokens.total, 5_000_010_500)
+    }
+
+    func testWorkBuddyGrokReadersAnd2026ModelPricingResolution() throws {
+        // 1. WorkBuddy inclusive cache subtraction + messageId streaming dedup
+        let wbJSONL = """
+        {"id":"r1","timestamp":1796112000000,"type":"function_call","providerData":{"messageId":"wb_m1","model":"deepseek-v4.1-flash"},"message":{"usage":{"input_tokens":32167,"output_tokens":100,"total_tokens":32267,"cache_read_input_tokens":8064}}}
+        {"id":"r2","timestamp":1796112005000,"type":"function_call","providerData":{"messageId":"wb_m1","model":"deepseek-v4.1-flash"},"message":{"usage":{"input_tokens":32167,"output_tokens":402,"total_tokens":32569,"cache_read_input_tokens":8064}}}
+        """
+        let wb = TokenSpendReaders.parseWorkBuddyJSONL(Data(wbJSONL.utf8))
+        XCTAssertEqual(wb.events.count, 1)
+        XCTAssertEqual(wb.intraDups, 1)
+        XCTAssertEqual(wb.events[0].tokens.input, 32167 - 8064)
+        XCTAssertEqual(wb.events[0].tokens.cacheRead, 8064)
+        XCTAssertEqual(wb.events[0].tokens.output, 402)
+        XCTAssertEqual(wb.events[0].tokens.total, 32569)
+
+        // 2. Grok streaming chunk dedup per turnStartMs
+        let grokJSONL = """
+        {"timestamp":1796112000,"params":{"_meta":{"turnStartMs":1796112000000,"promptId":"p1","totalTokens":4686,"agentTimestampMs":1796112001000}}}
+        {"timestamp":1796112002,"params":{"_meta":{"turnStartMs":1796112000000,"promptId":"p1","totalTokens":38253,"agentTimestampMs":1796112002000}}}
+        {"timestamp":1796112010,"params":{"_meta":{"turnStartMs":1796112010000,"promptId":"p2","totalTokens":41000,"agentTimestampMs":1796112011000}}}
+        """
+        let grok = TokenSpendReaders.parseGrokUpdatesJSONL(Data(grokJSONL.utf8), sessionID: "s1", defaultModel: "grok-4.7-build-fast")
+        XCTAssertEqual(grok.events.count, 2)
+        XCTAssertEqual(grok.chunkDups, 1)
+        XCTAssertEqual(grok.events.reduce(0) { $0 + $1.tokens.total }, 38253 + 41000)
+
+        // 3. 2026 model pricing alias normalization (dot<->dash, -tiered, -fast)
+        XCTAssertNotNil(TokenSpendPricing.resolve("deepseek-v4.1-flash"))
+        XCTAssertNotNil(TokenSpendPricing.resolve("gemini-4-hydrogen-tiered-high"))
+        XCTAssertNotNil(TokenSpendPricing.resolve("grok-4.7-build-fast"))
+        XCTAssertNotNil(TokenSpendPricing.resolve("gpt-6.2-sol"))
+        XCTAssertNotNil(TokenSpendPricing.resolve("claude-opus-5-5-high"))
+    }
+
+    func testPersistentLedgerPreservesRotatedSessionsAndYTDFormatting() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let cacheURL = tmp.appendingPathComponent("ledger.bplist")
+
+        let proj = tmp.appendingPathComponent(".claude/projects/p1", isDirectory: true)
+        try FileManager.default.createDirectory(at: proj, withIntermediateDirectories: true)
+        let f1 = proj.appendingPathComponent("s1.jsonl")
+        try """
+        {"type":"assistant","timestamp":"2026-12-01T10:00:00Z","message":{"id":"m_old","model":"claude-opus-4-6","usage":{"input_tokens":5000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":500}}}
+        """.write(to: f1, atomically: true, encoding: .utf8)
+
+        // First scan caches s1.jsonl
+        let b1 = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL)
+        let r1 = TokenSpendAggregator.buildReport(from: b1, span: .thisYear, now: Date(timeIntervalSince1970: 1_796_299_200))
+        XCTAssertEqual(r1.totalTokens.total, 5500)
+
+        // Simulate client rotating/deleting s1.jsonl off disk and adding s2.jsonl -> s1 MUST stay preserved in ledger!
+        try FileManager.default.removeItem(at: f1)
+        let f2 = proj.appendingPathComponent("s2.jsonl")
+        try """
+        {"type":"assistant","timestamp":"2026-12-02T10:00:00Z","message":{"id":"m_new","model":"claude-opus-4-6","usage":{"input_tokens":3000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":200}}}
+        """.write(to: f2, atomically: true, encoding: .utf8)
+
+        let b2 = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL)
+        let r2 = TokenSpendAggregator.buildReport(from: b2, span: .thisYear, now: Date(timeIntervalSince1970: 1_796_299_200))
+        XCTAssertEqual(r2.totalTokens.total, 5500 + 3200, "Rotated historical session must be preserved without double-counting")
+
+        // Chinese 亿 formatting helper
+        XCTAssertEqual(TokenSpendReport.formatChineseYi(68_820_000_000), "688.2 亿")
+        XCTAssertNil(TokenSpendReport.formatChineseYi(50_000_000))
+    }
+
+    func testAntigravityClosedWALSQLiteDBReadsCleanly() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let convDir = tmp.appendingPathComponent(".gemini/antigravity/conversations", isDirectory: true)
+        try FileManager.default.createDirectory(at: convDir, withIntermediateDirectories: true)
+        let dbURL = convDir.appendingPathComponent("closed-wal-conv.db")
+
+        func encodeVarint(_ value: UInt64) -> [UInt8] {
+            var v = value
+            var out: [UInt8] = []
+            repeat {
+                var byte = UInt8(v & 0x7F)
+                v >>= 7
+                if v != 0 { byte |= 0x80 }
+                out.append(byte)
+            } while v != 0
+            return out
+        }
+        func protoVarint(_ field: UInt64, _ value: UInt64) -> [UInt8] {
+            encodeVarint((field << 3) | 0) + encodeVarint(value)
+        }
+        func protoBytes(_ field: UInt64, _ payload: [UInt8]) -> [UInt8] {
+            encodeVarint((field << 3) | 2) + encodeVarint(UInt64(payload.count)) + payload
+        }
+
+        // Build a real Antigravity `gen_metadata.data` protobuf:
+        // msg.1 (chat): .4 (usage: fresh=1_200_000, cacheRead=300_000, out=45_000), .9.4 (timestamp), .19 (model)
+        let usage = protoVarint(2, 1_200_000) + protoVarint(5, 300_000) + protoVarint(9, 45_000)
+        let ts = protoVarint(1, 1_796_731_200)
+        let chat = protoBytes(4, usage)
+            + protoBytes(9, protoBytes(4, ts))
+            + protoBytes(19, Array("gemini-4-neon".utf8))
+        let blobHex = protoBytes(1, chat).map { String(format: "%02X", $0) }.joined()
+
+        // Create a WAL-mode SQLite DB and cleanly close it (no -shm/-wal files, matching idle Antigravity DBs).
+        try createSQLite(at: dbURL, sql: """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+            INSERT INTO gen_metadata VALUES (0, X'\(blobHex)');
+            PRAGMA wal_checkpoint(TRUNCATE);
+            """)
+        try? FileManager.default.removeItem(atPath: dbURL.path + "-shm")
+        try? FileManager.default.removeItem(atPath: dbURL.path + "-wal")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dbURL.path + "-shm"))
+
+        let bundle = TokenSpendAggregator.scanLocal(
+            home: tmp,
+            environment: [:],
+            cacheURL: tmp.appendingPathComponent("wal-cache.bplist")
+        )
+        let report = TokenSpendAggregator.buildReport(from: bundle, span: .allTime, now: Date(timeIntervalSince1970: 1_797_000_000))
+        XCTAssertEqual(report.totalTokens.total, 1_545_000, "Closed WAL-mode Antigravity SQLite DB must not be dropped with SQLITE_CANTOPEN")
+        XCTAssertEqual(report.clients.first?.client, .antigravityIDE)
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {

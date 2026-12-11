@@ -14,7 +14,7 @@ import Foundation
 ///   while preserving exact `eventCount`, `TokenBreakdown` (including `longContext272k`), and 64-bit FNV-1a
 ///   running-total hashes for cross-file fork deduplication.
 public struct TokenSpendFileCache: Codable, Sendable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 5
 
     public struct FileFingerprint: Codable, Sendable, Equatable {
         public let size: UInt64
@@ -46,6 +46,7 @@ public struct TokenSpendFileCache: Codable, Sendable {
     public struct CachedCodexFile: Codable, Sendable {
         public let fingerprint: FileFingerprint
         public let rolloutName: String
+        public let threadID: String?
         public let isFork: Bool
         public let wasCompressed: Bool
         public let earliestDate: Date
@@ -72,6 +73,8 @@ public struct TokenSpendFileCache: Codable, Sendable {
     public var claudeFiles: [String: CachedClaudeFile] = [:]
     public var codexFiles: [String: CachedCodexFile] = [:]
     public var simpleFiles: [String: CachedSimpleFile] = [:]
+    /// Persistent binding of `(client:path)` -> canonical `accountKey` so switching accounts never re-attributes old sessions.
+    public var fileAccountBindings: [String: String] = [:]
 
     public init() {}
 
@@ -153,9 +156,9 @@ public struct TokenSpendFileCache: Codable, Sendable {
         return out.map(UInt64.init(littleEndian:))
     }
 
-    /// Collapses non-fork events within one file by 15-minute UTC slot (`900s`) + `(modelID, isPartial)`.
+    /// Collapses non-fork events within one file by 15-minute UTC slot (`900s`) + `(modelID, isPartial, accountID)`.
     /// Every timezone offset on Earth (including UTC+05:30, UTC+05:45) is a multiple of 900s, so local
-    /// calendar day, local hour, exact token counts, exact eventCount, and linear API pricing remain 100% identical.
+    /// calendar day, local hour, exact token counts, exact eventCount, account attribution, and linear API pricing remain 100% identical.
     public static func rollUp15Min(_ events: [TokenSpendEvent]) -> [TokenSpendEvent] {
         guard events.count > 1 else { return events }
         struct Key: Hashable {
@@ -163,6 +166,7 @@ public struct TokenSpendFileCache: Codable, Sendable {
             let client: TokenSpendClient
             let modelID: String
             let isPartial: Bool
+            let accountID: String?
         }
         struct Acc {
             var earliest: Date
@@ -176,7 +180,7 @@ public struct TokenSpendFileCache: Codable, Sendable {
 
         for ev in events {
             let slot = Int64(floor(ev.timestamp.timeIntervalSince1970 / 900.0))
-            let k = Key(slot900: slot, client: ev.client, modelID: ev.modelID, isPartial: ev.isPartial)
+            let k = Key(slot900: slot, client: ev.client, modelID: ev.modelID, isPartial: ev.isPartial, accountID: ev.accountID)
             if var cur = map[k] {
                 if ev.timestamp < cur.earliest { cur.earliest = ev.timestamp }
                 cur.tokens = cur.tokens + ev.tokens
@@ -199,7 +203,8 @@ public struct TokenSpendFileCache: Codable, Sendable {
                     tokens: acc.tokens,
                     dedupKey: nil,
                     isPartial: k.isPartial,
-                    eventCount: acc.count
+                    eventCount: acc.count,
+                    accountID: k.accountID
                 ))
             }
         }
@@ -283,17 +288,54 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Prunes entries for files that no longer exist and saves atomically ONLY if anything changed.
+    /// Returns previously cached account binding for `key`, or pins `defaultAccountKey` on first observation.
+    public func resolveOrPinAccount(for key: String, fallback defaultAccountKey: String?) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = cache.fileAccountBindings[key], !existing.isEmpty {
+            return existing
+        }
+        if let def = defaultAccountKey, !def.isEmpty {
+            cache.fileAccountBindings[key] = def
+            isDirty = true
+            return def
+        }
+        return nil
+    }
+
+    /// Returns historical Claude files that were rotated/deleted off disk so past sessions are never lost.
+    public func archivedClaudeEntries(excluding activePaths: Set<String>) -> [(path: String, entry: TokenSpendFileCache.CachedClaudeFile)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache.claudeFiles.compactMap { (k, v) in
+            activePaths.contains(k) ? nil : (k, v)
+        }
+    }
+
+    /// Returns historical Codex rollouts that were rotated/deleted off disk so past sessions are never lost.
+    public func archivedCodexEntries(excluding activePaths: Set<String>) -> [(path: String, entry: TokenSpendFileCache.CachedCodexFile)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache.codexFiles.compactMap { (k, v) in
+            activePaths.contains(k) ? nil : (k, v)
+        }
+    }
+
+    /// Returns historical simple-client files matching `prefix` that were rotated/deleted off disk.
+    public func archivedSimpleEntries(prefix: String, excluding activeKeys: Set<String>) -> [(key: String, entry: TokenSpendFileCache.CachedSimpleFile)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache.simpleFiles.compactMap { (k, v) in
+            (k.hasPrefix(prefix) && !activeKeys.contains(k)) ? (k, v) : nil
+        }
+    }
+
+    /// Saves the persistent ledger atomically ONLY if anything changed.
+    /// NEVER prunes vanished historical files — rotated/switched-account sessions stay preserved and deduped!
     public func pruneAndSaveIfDirty(to url: URL?) {
         guard let url else { return }
         let snapshotToSave: TokenSpendFileCache?
         lock.lock()
-        let prevCount = cache.claudeFiles.count + cache.codexFiles.count + cache.simpleFiles.count
-        cache.claudeFiles = cache.claudeFiles.filter { activeClaudeKeys.contains($0.key) }
-        cache.codexFiles = cache.codexFiles.filter { activeCodexKeys.contains($0.key) }
-        cache.simpleFiles = cache.simpleFiles.filter { activeSimpleKeys.contains($0.key) }
-        let newCount = cache.claudeFiles.count + cache.codexFiles.count + cache.simpleFiles.count
-        if newCount != prevCount { isDirty = true }
         if isDirty {
             snapshotToSave = cache
             isDirty = false

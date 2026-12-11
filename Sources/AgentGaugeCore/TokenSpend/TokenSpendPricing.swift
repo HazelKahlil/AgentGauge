@@ -379,6 +379,48 @@ public enum TokenSpendPricing {
 
         return [
             // Anthropic
+            "claude-opus-5-5": ModelAPIPricing(
+                displayName: "Claude Opus 5.5",
+                inputPerMillion: 4.0, outputPerMillion: 20.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 5.0,
+                longContextTier: .init(thresholdTokens: 200_000, inputPerMillion: 8.0, outputPerMillion: 30.0, cacheReadPerMillion: 0.40, cacheWrite5mPerMillion: 10.0)
+            ),
+            "claude-opus-5.5": ModelAPIPricing(
+                displayName: "Claude Opus 5.5",
+                inputPerMillion: 4.0, outputPerMillion: 20.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 5.0,
+                longContextTier: .init(thresholdTokens: 200_000, inputPerMillion: 8.0, outputPerMillion: 30.0, cacheReadPerMillion: 0.40, cacheWrite5mPerMillion: 10.0)
+            ),
+            "claude-opus-5": ModelAPIPricing(
+                displayName: "Claude Opus 5",
+                inputPerMillion: 5.0, outputPerMillion: 25.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 6.25
+            ),
+            "claude-opus-4-8": ModelAPIPricing(
+                displayName: "Claude Opus 4.8",
+                inputPerMillion: 5.0, outputPerMillion: 25.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 6.25
+            ),
+            "claude-opus-4.8": ModelAPIPricing(
+                displayName: "Claude Opus 4.8",
+                inputPerMillion: 5.0, outputPerMillion: 25.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 6.25
+            ),
+            "claude-sonnet-5-5": ModelAPIPricing(
+                displayName: "Claude Sonnet 5.5",
+                inputPerMillion: 2.0, outputPerMillion: 10.0,
+                cacheReadPerMillion: 0.10, cacheWrite5mPerMillion: 2.50
+            ),
+            "claude-sonnet-5.5": ModelAPIPricing(
+                displayName: "Claude Sonnet 5.5",
+                inputPerMillion: 2.0, outputPerMillion: 10.0,
+                cacheReadPerMillion: 0.10, cacheWrite5mPerMillion: 2.50
+            ),
+            "claude-sonnet-5": ModelAPIPricing(
+                displayName: "Claude Sonnet 5",
+                inputPerMillion: 2.0, outputPerMillion: 10.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 2.50
+            ),
             "claude-opus-4-6": anthropicOpus46,
             "claude-opus-4.6": anthropicOpus46,
             "claude-opus-4-5": anthropicOpus45,
@@ -400,6 +442,71 @@ public enum TokenSpendPricing {
             "claude-3-5-haiku": anthropicHaiku35,
 
             // OpenAI / Codex
+            "gpt-6.2-astra": ModelAPIPricing(
+                displayName: "GPT-6.2 Astra",
+                inputPerMillion: 8.0, outputPerMillion: 40.0,
+                cacheReadPerMillion: 0.40, cacheWrite5mPerMillion: 10.0
+            ),
+            "gpt-6.2-sol": ModelAPIPricing(
+                displayName: "GPT-6.2 Sol",
+                inputPerMillion: 2.0, outputPerMillion: 10.0,
+                cacheReadPerMillion: 0.10, cacheWrite5mPerMillion: 2.50
+            ),
+            "gpt-6.1-sol": ModelAPIPricing(
+                displayName: "GPT-6.1 Sol",
+                inputPerMillion: 2.0, outputPerMillion: 10.0,
+                cacheReadPerMillion: 0.10, cacheWrite5mPerMillion: 2.50
+            ),
+            "gpt-6.1-terra": ModelAPIPricing(
+                displayName: "GPT-6.1 Terra",
+                inputPerMillion: 1.0, outputPerMillion: 5.0,
+                cacheReadPerMillion: 0.05, cacheWrite5mPerMillion: 1.25
+            ),
+            "gpt-6-astra": ModelAPIPricing(
+                displayName: "GPT-6 Astra",
+                inputPerMillion: 10.0, outputPerMillion: 50.0,
+                cacheReadPerMillion: 1.0, cacheWrite5mPerMillion: 12.50
+            ),
+            "gpt-6-sol": ModelAPIPricing(
+                displayName: "GPT-6 Sol",
+                inputPerMillion: 2.0, outputPerMillion: 10.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 2.50
+            ),
+            "gpt-6-luna": ModelAPIPricing(
+                displayName: "GPT-6 Luna",
+                inputPerMillion: 0.10, outputPerMillion: 0.50,
+                cacheReadPerMillion: 0.01, cacheWrite5mPerMillion: 0.125
+            ),
+            "gpt-5.6": ModelAPIPricing(
+                displayName: "GPT-5.6",
+                inputPerMillion: 5.0, outputPerMillion: 30.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 6.25
+            ),
+            "gpt-5.6-sol": ModelAPIPricing(
+                displayName: "GPT-5.6 Sol",
+                inputPerMillion: 5.0, outputPerMillion: 30.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 6.25
+            ),
+            "gpt-5.6-terra": ModelAPIPricing(
+                displayName: "GPT-5.6 Terra",
+                inputPerMillion: 2.0, outputPerMillion: 12.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 2.50
+            ),
+            "gpt-5.6-luna": ModelAPIPricing(
+                displayName: "GPT-5.6 Luna",
+                inputPerMillion: 0.20, outputPerMillion: 1.20,
+                cacheReadPerMillion: 0.02, cacheWrite5mPerMillion: 0.25
+            ),
+            "gpt-5.5": ModelAPIPricing(
+                displayName: "GPT-5.5",
+                inputPerMillion: 5.0, outputPerMillion: 30.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 5.0
+            ),
+            "gpt-5.5-pro": ModelAPIPricing(
+                displayName: "GPT-5.5 Pro",
+                inputPerMillion: 30.0, outputPerMillion: 180.0,
+                cacheReadPerMillion: 30.0, cacheWrite5mPerMillion: 30.0
+            ),
             "gpt-5.4": gpt54,
             "gpt-5.4-codex": gpt54,
             "gpt-5.4-pro": gpt54Pro,
@@ -426,6 +533,31 @@ public enum TokenSpendPricing {
             "codex-mini-latest": o4Mini,
 
             // Google Gemini
+            "gemini-4-carbon": ModelAPIPricing(
+                displayName: "Gemini 4 Carbon",
+                inputPerMillion: 4.0, outputPerMillion: 20.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 4.0
+            ),
+            "gemini-4-argon": ModelAPIPricing(
+                displayName: "Gemini 4 Argon",
+                inputPerMillion: 4.0, outputPerMillion: 20.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 4.0
+            ),
+            "gemini-4-neon": ModelAPIPricing(
+                displayName: "Gemini 4 Neon",
+                inputPerMillion: 3.0, outputPerMillion: 15.0,
+                cacheReadPerMillion: 0.15, cacheWrite5mPerMillion: 3.0
+            ),
+            "gemini-4-hydrogen": ModelAPIPricing(
+                displayName: "Gemini 4 Hydrogen",
+                inputPerMillion: 1.50, outputPerMillion: 7.50,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 1.50
+            ),
+            "gemini-3.8-flash": ModelAPIPricing(
+                displayName: "Gemini 3.8 Flash",
+                inputPerMillion: 0.75, outputPerMillion: 3.75,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 0.75
+            ),
             "gemini-3.5-pro": gemini31Pro,
             "gemini-3.5-flash": gemini35Flash,
             "gemini-3.5-flash-n": gemini35Flash,
@@ -447,6 +579,26 @@ public enum TokenSpendPricing {
             "gemini-2.0-flash-exp": gemini20Flash,
 
             // DeepSeek
+            "deepseek-v4-pro": ModelAPIPricing(
+                displayName: "DeepSeek V4 Pro",
+                inputPerMillion: 0.66, outputPerMillion: 1.98,
+                cacheReadPerMillion: 0.022, cacheWrite5mPerMillion: 0.66
+            ),
+            "deepseek-v4-1-flash": ModelAPIPricing(
+                displayName: "DeepSeek V4.1 Flash",
+                inputPerMillion: 0.30, outputPerMillion: 1.20,
+                cacheReadPerMillion: 0.007, cacheWrite5mPerMillion: 0.30
+            ),
+            "deepseek-v4.1-flash": ModelAPIPricing(
+                displayName: "DeepSeek V4.1 Flash",
+                inputPerMillion: 0.30, outputPerMillion: 1.20,
+                cacheReadPerMillion: 0.007, cacheWrite5mPerMillion: 0.30
+            ),
+            "deepseek-v4-flash": ModelAPIPricing(
+                displayName: "DeepSeek V4 Flash",
+                inputPerMillion: 0.15, outputPerMillion: 0.60,
+                cacheReadPerMillion: 0.003, cacheWrite5mPerMillion: 0.15
+            ),
             "deepseek-chat": deepseekChat,
             "deepseek-v3": deepseekChat,
             "deepseek-v3.2": deepseekChat,
@@ -482,6 +634,16 @@ public enum TokenSpendPricing {
             "minimax-m2.5-highspeed": minimaxM25,
 
             // xAI Grok
+            "grok-4.7": ModelAPIPricing(
+                displayName: "Grok 4.7",
+                inputPerMillion: 2.0, outputPerMillion: 6.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 2.0
+            ),
+            "grok-4.6": ModelAPIPricing(
+                displayName: "Grok 4.6",
+                inputPerMillion: 2.0, outputPerMillion: 6.0,
+                cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 2.0
+            ),
             "grok-4": grok4,
             "grok-4-0709": grok4,
             "grok-code-fast-1": grokCodeFast,
@@ -570,10 +732,10 @@ public enum TokenSpendPricing {
 
         push(normalized)
 
-        // Strip known effort/thinking/build suffixes
+        // Strip known effort/thinking/build/tiered suffixes
         let suffixes = [
             "-extra-low", "-xhigh", "-high", "-medium", "-low", "-minimal",
-            "-thinking", "-reasoning", "-build", "-1m", "-latest", "-v1"
+            "-thinking", "-reasoning", "-tiered", "-fast", "-build", "-1m", "-latest", "-v1"
         ]
         var stripped = normalized
         var changed = true
@@ -606,7 +768,7 @@ public enum TokenSpendPricing {
             }
         }
 
-        // Convert digit-dash-digit (`gpt-5-4` -> `gpt-5.4`, `claude-sonnet-4-6` -> `claude-sonnet-4.6`)
+        // Convert digit-dash-digit (`gpt-5-4` -> `gpt-5.4`) AND digit-dot-digit (`deepseek-v4.1-flash` -> `deepseek-v4-1-flash`)
         for base in out {
             let dotted = base.replacingOccurrences(
                 of: #"(?<=\d)-(?=\d)"#,
@@ -614,6 +776,12 @@ public enum TokenSpendPricing {
                 options: .regularExpression
             )
             push(dotted)
+            let dashed = base.replacingOccurrences(
+                of: #"(?<=\d)\.(?=\d)"#,
+                with: "-",
+                options: .regularExpression
+            )
+            push(dashed)
             // Also try stripping `-preview`
             if dotted.hasSuffix("-preview") {
                 push(String(dotted.dropLast("-preview".count)))

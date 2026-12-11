@@ -153,7 +153,7 @@ final class WebQuotaConnectionTests: XCTestCase {
 
     func testGeminiExpiryStopsPassiveReadsButExplicitRetryReadsAgain() async {
         let store = isolatedStore()
-        let provider = GeminiProvider()
+        let provider = GeminiProvider(fetchNativeAppQuota: { nil })
         let ok = WebFetchOutcome.payload(Data(#"{"loggedIn":true,"windows":[{"label":"Consumer","remaining":50}]}"#.utf8))
         _ = await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true,
             readPage: { _,_,_ in ok }, sessionStamp: { _ in 2 })
@@ -165,6 +165,81 @@ final class WebQuotaConnectionTests: XCTestCase {
         })
         let retry = await store.refreshProvider(provider, forceWebProbe: true, readPage: { _,_,_ in ok }, sessionStamp: { _ in 3 })
         XCTAssertEqual(retry?.remainingPercent, 50)
+    }
+
+    func testGeminiNativeUsageReadsBothWindowsAndKeepsTheLimitingOne() throws {
+        let snapshot = try XCTUnwrap(GeminiNativeQuotaReader.snapshot(from: [
+            "方案的用量限额。 更新时间：刚刚 当前用量",
+            "已使用 0%",
+            "已使用 0%, Details: 0%",
+            "重置时间：06:34 每周限额 重置时间：12月 17日 02:34 已使用 84% 使用 AI 点数 剩余点数：0"
+        ]))
+        XCTAssertEqual(snapshot.remainingPercent, 16)
+        XCTAssertEqual(snapshot.windows.map(\.remainingPercent), [16, 100])
+        XCTAssertEqual(snapshot.windows.map(\.resetText), ["12月 17日 02:34", "06:34"])
+        XCTAssertEqual(snapshot.sourceDescription, "Gemini 客户端用量限额")
+        XCTAssertNil(GeminiNativeQuotaReader.snapshot(from: ["Current usage", "80% used", "Weekly limit"]))
+        let exhausted = GeminiNativeQuotaReader.snapshot(from: ["Current usage", "5% used", "Weekly limit", "100% used"])
+        XCTAssertEqual(exhausted?.remainingPercent, 0)
+    }
+
+    func testGeminiManualRefreshUsesNativeUsageAndExplicitWebConnectionPreservesItsSource() async {
+        let store = isolatedStore()
+        let native = QuotaSnapshot(agentID: .gemini, remainingPercent: 77, sourceDescription: "Gemini 客户端用量限额")
+        let provider = GeminiProvider(fetchNativeAppQuota: { GeminiNativeQuotaRead(pid: 10, snapshot: native) })
+        let local = await store.refreshProvider(provider, forceWebProbe: true, readPage: { _, _, _ in
+            XCTFail("A readable native usage panel should satisfy refresh")
+            return .missingCookies
+        })
+        XCTAssertEqual(local?.remainingPercent, 77)
+        XCTAssertEqual(store.snapshots[.gemini]?.sourceDescription, native.sourceDescription)
+
+        let web: QuotaPageReader = { _, _, _ in
+            .payload(Data(#"{"loggedIn":true,"windows":[{"label":"Consumer","remaining":34}]}"#.utf8))
+        }
+        let login = await store.refreshProvider(provider, forceWebProbe: true, checkingLogin: true,
+                                                readPage: web, sessionStamp: { _ in 1 })
+        XCTAssertEqual(login?.remainingPercent, 34)
+        let refreshed = await store.refreshProvider(provider, forceWebProbe: true, readPage: web, sessionStamp: { _ in 1 })
+        XCTAssertEqual(refreshed?.remainingPercent, 34)
+        XCTAssertEqual(store.snapshots[.gemini]?.sourceDescription, "Gemini 用量限额")
+    }
+
+    func testGeminiKeepsLastNativeReadingThroughAnUnobservedPanel() async {
+        let store = isolatedStore()
+        let native = QuotaSnapshot(agentID: .gemini, remainingPercent: 77, sourceDescription: GeminiNativeQuotaReader.sourceName)
+        let readable = GeminiProvider(fetchNativeAppQuota: { GeminiNativeQuotaRead(pid: 10, snapshot: native) })
+        let hidden = GeminiProvider(fetchNativeAppQuota: { GeminiNativeQuotaRead(pid: 10, snapshot: nil) })
+        let restarted = GeminiProvider(fetchNativeAppQuota: { GeminiNativeQuotaRead(pid: 11, snapshot: nil) })
+        let unexpectedWeb: QuotaPageReader = { _, _, _ in
+            XCTFail("A missing native panel should not silently switch to the web")
+            return .missingCookies
+        }
+
+        _ = await store.refreshProvider(readable, forceWebProbe: true, readPage: unexpectedWeb)
+        let retained = await store.refreshProvider(hidden, forceWebProbe: true, readPage: unexpectedWeb)
+        XCTAssertEqual(retained?.remainingPercent, 77)
+        XCTAssertEqual(retained?.updatedAt, native.updatedAt)
+        XCTAssertTrue(retained?.sourceDescription.contains("上次读取") == true)
+
+        let waiting = await store.refreshProvider(restarted, forceWebProbe: false, readPage: unexpectedWeb)
+        XCTAssertNil(store.snapshots[.gemini]?.remainingPercent)
+        XCTAssertFalse(waiting?.requiresWebLogin ?? true)
+        XCTAssertTrue(waiting?.errorMessage?.contains("用量限额") == true)
+    }
+
+    func testGeminiNativeReadingExpiresWithoutRefreshingItsTimestamp() {
+        let now = Date()
+        let native = QuotaSnapshot(agentID: .gemini, remainingPercent: 58,
+                                   sourceDescription: GeminiNativeQuotaReader.sourceName, updatedAt: now)
+        let hidden = GeminiNativeQuotaRead(pid: 10, snapshot: nil)
+        var state = GeminiNativeQuotaState.undiscovered
+        XCTAssertNil(state.present(hidden, now: now))
+        _ = state.present(GeminiNativeQuotaRead(pid: 10, snapshot: native), now: now)
+        XCTAssertEqual(state.present(hidden, now: now.addingTimeInterval(299))?.snapshot.updatedAt, now)
+        let expired = state.present(hidden, now: now.addingTimeInterval(300))
+        XCTAssertNil(expired?.snapshot.remainingPercent)
+        XCTAssertFalse(expired?.isFresh ?? true)
     }
 
     func testGrokLandingPagePromptsLoginAndAnonymousPollsStop() async throws {

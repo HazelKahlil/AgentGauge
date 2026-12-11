@@ -60,9 +60,15 @@ public struct CodexProvider: UsageProvider {
     public let agentID: AgentID = .codex
 
     private let resolver: LocalCLIResolver
+    private let query: @Sendable (ResolvedCLI) async throws -> RPCBundle
 
     public init() { self.init(resolver: .codex) }
-    init(resolver: LocalCLIResolver) { self.resolver = resolver }
+
+    init(resolver: LocalCLIResolver,
+         query: @escaping @Sendable (ResolvedCLI) async throws -> RPCBundle = CodexProvider.queryAccountAndRateLimits) {
+        self.resolver = resolver
+        self.query = query
+    }
 
     public static func invalidateCache() {
         LocalCLIResolver.codex.invalidate()
@@ -70,6 +76,10 @@ public struct CodexProvider: UsageProvider {
     }
 
     public func fetchSnapshot() async -> QuotaSnapshot {
+        await fetchSnapshot(retryMissingExecutable: true)
+    }
+
+    private func fetchSnapshot(retryMissingExecutable: Bool) async -> QuotaSnapshot {
         let cli: ResolvedCLI
         do {
             guard let found = try resolver.resolve() else {
@@ -111,7 +121,7 @@ public struct CodexProvider: UsageProvider {
         }
 
         do {
-            let rpc = try await Self.queryAccountAndRateLimits(cli: cli)
+            let rpc = try await query(cli)
             let acctDict = rpc.account?["account"] as? [String: Any]
             let rpcEmail = acctDict?["email"] as? String
             let workspaceName = acctDict?["workspaceName"] as? String
@@ -224,6 +234,11 @@ public struct CodexProvider: UsageProvider {
             }
             return snap
         } catch {
+            if retryMissingExecutable, error is MissingExecutable {
+                // The executable can disappear between resolution and Process.run().
+                resolver.invalidate()
+                return await fetchSnapshot(retryMissingExecutable: false)
+            }
             // The server can reject an expired session while an old local JWT still contains a plan.
             let signedOut = error is LoginRequired
             return QuotaSnapshot(
@@ -311,6 +326,12 @@ public struct CodexProvider: UsageProvider {
         }
     }
 
+    private struct MissingExecutable: LocalizedError {
+        let cause: NSError
+
+        var errorDescription: String? { cause.localizedDescription }
+    }
+
     private struct LoginRequired: LocalizedError {
         var errorDescription: String? { "Codex 需要登录（请在终端运行 `codex login`）" }
     }
@@ -344,7 +365,15 @@ public struct CodexProvider: UsageProvider {
                 do {
                     try process.run()
                 } catch {
-                    continuation.resume(throwing: error)
+                    let cause = error as NSError
+                    let fileIsMissing = cause.domain == NSCocoaErrorDomain
+                        && (cause.code == NSFileNoSuchFileError || cause.code == NSFileReadNoSuchFileError)
+                    let posixFileIsMissing = cause.domain == NSPOSIXErrorDomain && cause.code == Int(ENOENT)
+                    if fileIsMissing || posixFileIsMissing {
+                        continuation.resume(throwing: MissingExecutable(cause: cause))
+                    } else {
+                        continuation.resume(throwing: error)
+                    }
                     return
                 }
 

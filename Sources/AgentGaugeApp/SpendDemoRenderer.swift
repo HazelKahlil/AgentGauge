@@ -20,19 +20,34 @@ enum SpendDemoRenderer {
         let rToday = TokenSpendAggregator.buildReport(from: bundle, span: .today, extraCatalog: prices)
         let r7 = TokenSpendAggregator.buildReport(from: bundle, span: .sevenDays, extraCatalog: prices)
         let r30 = TokenSpendAggregator.buildReport(from: bundle, span: .thirtyDays, extraCatalog: prices)
+        let rYTD = TokenSpendAggregator.buildReport(from: bundle, span: .thisYear, extraCatalog: prices)
         let rAll = TokenSpendAggregator.buildReport(from: bundle, span: .allTime, extraCatalog: prices)
 
         print("=== AgentGauge Local Token Spend Audit ===")
-        print("Scan time: \(bundle.scanDurationMs) ms | Live models.dev catalog: \(prices.count) models")
+        print("Scan time: \(bundle.scanDurationMs) ms | Live models.dev catalog: \(prices.count) models | Accounts tracked: \(rAll.accounts.count)")
         print(String(format: "Today:    $%.2f  (%@ tokens, %d events, cache saved $%.2f)",
                      rToday.totalCost.total, TokenSpendReport.formatCompactTokens(rToday.totalTokens.total), rToday.eventsCount, rToday.totalCost.cacheSavings))
         print(String(format: "Last 7d:  $%.2f  (%@ tokens, %d events, cache saved $%.2f)",
                      r7.totalCost.total, TokenSpendReport.formatCompactTokens(r7.totalTokens.total), r7.eventsCount, r7.totalCost.cacheSavings))
         print(String(format: "Last 30d: $%.2f  (%@ tokens, %d events, cache saved $%.2f)",
                      r30.totalCost.total, TokenSpendReport.formatCompactTokens(r30.totalTokens.total), r30.eventsCount, r30.totalCost.cacheSavings))
-        print(String(format: "All-time: $%.2f  (%@ tokens, %d events, cache saved $%.2f, unpriced %@)",
-                     rAll.totalCost.total, TokenSpendReport.formatCompactTokens(rAll.totalTokens.total), rAll.eventsCount, rAll.totalCost.cacheSavings,
+        print(String(format: "This Yr:  $%.2f  (%@ tokens%@ , %d events, cache saved $%.2f)",
+                     rYTD.totalCost.total, TokenSpendReport.formatCompactTokens(rYTD.totalTokens.total),
+                     TokenSpendReport.formatChineseYi(rYTD.totalTokens.total).map { " / \($0)" } ?? "",
+                     rYTD.eventsCount, rYTD.totalCost.cacheSavings))
+        print(String(format: "All-time: $%.2f  (%@ tokens%@, %d events, cache saved $%.2f, unpriced %@)",
+                     rAll.totalCost.total, TokenSpendReport.formatCompactTokens(rAll.totalTokens.total),
+                     TokenSpendReport.formatChineseYi(rAll.totalTokens.total).map { " / \($0)" } ?? "",
+                     rAll.eventsCount, rAll.totalCost.cacheSavings,
                      TokenSpendReport.formatCompactTokens(rAll.unpricedTokens)))
+        print("\n--- Multi-Account Breakdown (All-time, redacted labels) ---")
+        for acc in rAll.accounts {
+            let cli = acc.client.shortName.padding(toLength: 12, withPad: " ", startingAt: 0)
+            let tok = TokenSpendReport.formatCompactTokens(acc.tokens.total).padding(toLength: 8, withPad: " ", startingAt: 0)
+            let cost = String(format: "$%.2f", acc.cost.total).padding(toLength: 9, withPad: " ", startingAt: 0)
+            let masked = acc.displayLabel.contains("@") ? "\(acc.displayLabel.prefix(3))***@***" : acc.displayLabel
+            print("\(cli) \(masked.padding(toLength: 22, withPad: " ", startingAt: 0)) active=\(acc.isActive ? "Y" : "N") tokens=\(tok) cost=\(cost) events=\(acc.eventsCount)")
+        }
         print("\n--- Per-Client Audit (All-time) ---")
         for a in rAll.audit {
             let name = a.client.displayName.padding(toLength: 16, withPad: " ", startingAt: 0)

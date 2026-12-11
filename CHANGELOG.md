@@ -8,6 +8,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.0] - 2026-12-11
+
+### Added / 新增
+
+- **Multi-Account Persistent Spend Ledger & Per-Account Classification (`TokenSpendAccountRegistry`)**: Automatically records and classifies every observed account across Codex (`creator_account_id`), Antigravity (multi-account cockpit & live login switching), Claude Code, Gemini CLI, Grok, and WorkBuddy. Never drops historical sessions when old logs rotate or when you switch accounts, while strictly deduplicating the same account/session/message ID so totals never double-count.  
+  **多账号持久化计费账本与分类统计**：自动记录并归类本机登录过的各个账号（覆盖 Codex、Antigravity 多账号切换、Claude Code、Gemini CLI、Grok 与 WorkBuddy）；日志轮转或切换账号后历史消耗永久保留，同账号同会话严格去重不重复计费，并在菜单栏与详表窗提供「按账号」一键筛选视图与「今年」时间跨度及亿级大数换算。
+- **Codex Historical SQLite Recovery + WorkBuddy & Grok Readers (16 Client Families)**: Recovers rotated/archived Codex threads from `~/.codex/state_5.sqlite` and historical `backups/state_5*.sqlite` (deduplicated strictly by `thread_id` against live `.jsonl`/`.zst` rollouts), and adds native readers for **WorkBuddy** (`~/.workbuddy/projects`) and **Grok CLI / Build** (`~/.grok/sessions`).  
+  **Codex 历史库精准回补 + 新增 WorkBuddy 与 Grok 解析（扩展至 16 类客户端）**：按 `thread_id` 严格去重回补 `~/.codex/state_5.sqlite` 及历史备份库中已轮转清理的会话，同时新增 WorkBuddy 与 Grok CLI/Build 本地用量解析器。
+- **Complete 90 / 90 High-Res Model Brand Icons**: Added all 60 missing 256×256 macOS Tahoe squircle icons in `Resources/AgentIcons/` so every single one of the 90 supported models, IDEs, and gateways renders a crisp native logo.  
+  **全部 90 款模型与网关高清图标补齐**：补齐缺失的 60 枚 256×256 连续超椭圆品牌图标，实现 90 / 90 无缺图覆盖。
+
+### Changed / 优化
+
+- **20–50× Faster Parallel Scanning & 120Hz Smooth UI**: Parallelizes Antigravity (`1,000+` DBs) and Claude/WorkBuddy/Grok parsing across CPU cores, skips scanning `steps` blobs when `gen_metadata` already carries timestamps, pre-warms installed-app lookup and 90 icon thumbnails off `@MainActor`, upgrades the 90-model catalog sheet to `LazyVStack` with precomputed search index, and narrows the 60Hz Dock `OverlayManager.tick()` loop to active motion items only.  
+  **全链路 20–50 倍并行扫描加速与界面丝滑重构**：Antigravity / Claude / WorkBuddy / Grok 全面并行化并按需跳过大表扫描；启动后台预热已装应用和 90 枚图标缩略图；90 模型目录改用 `LazyVStack` + 预建索引；Dock 60Hz 动画循环收敛为 O(1) 活跃项遍历。
+- **2026 Flagship Model Pricing & Instant Direct-API Probing**: Adds curated 2026 flagship list rates (`GPT-6.2/6.1/5.6/5.5`, `Gemini 4 Carbon/Neon/Hydrogen`, `Claude Opus/Sonnet 5.5`, `Grok 4.6/4.7`, `DeepSeek V4/V4.1`) with dot/dash & `-tiered/-fast` alias matching; prioritizes direct API probing for DeepSeek & Kimi with explicit error reporting instead of falling back to slow hidden `WKWebView` timeouts.  
+  **2026 主力模型完整定价与 DeepSeek 秒级直连识别**：补齐 2026 主力模型公开牌价与别名映射；保存 API Key 后自动取消旧网页轮询并直连优先，消除 14–18 秒网页超时卡顿。
+
+### Fixed / 修复
+
+- **Fixed macOS `⌘V` Paste & One-Click Credential Input**: Installs standard App / Edit (`⌘Z/X/C/V/A`) / Window menus on `NSApp.mainMenu`, activates the app when opening the Menu Bar popover, strips accidental quotes / whitespace / `Bearer ` prefixes on paste, and adds one-click 「粘贴」 & Show/Hide buttons right inside both Settings and Menu Bar credential editors.  
+  **彻底修复所有输入框无法 `⌘V` 粘贴 API Key**：为 `.accessory` 菜单栏应用注入标准原生「编辑」菜单并激活焦点，自动清洗粘贴附带的空格、引号与 `Bearer ` 前缀，并在设置与菜单栏浮窗直接提供一键「粘贴」与明文切换按钮。
+- **Fixed Closed WAL-Mode Antigravity SQLite Undercount (`SQLITE_CANTOPEN`)**: Opens idle WAL-mode SQLite databases with `immutable=1` read-only URI fallback so hundreds of closed Antigravity IDE / CLI conversation databases are no longer silently skipped on macOS.  
+  **彻底修复 Antigravity 历史 WAL 数据库被静默漏读**：为已关闭的 WAL 模式 SQLite 数据库增加只读 `immutable=1` URI 回退，完整统计全部历史 Antigravity IDE 与 CLI 会话数据库，不再漏算 99% 历史用量。
+- **Fixed Grok Build v3.33+ Keychain Token Decryption, Native Gemini.app Usage & Codex CLI Recovery**: Decrypts `cursor-safe-storage:v1:` tokens silently via macOS Keychain (respecting non-interactive background polling), adds a native macOS Accessibility reader for `Gemini.app` Usage limits with 5-minute retention, and automatically re-resolves `codex` when a stale CLI symlink disappears before launch.  
+  **修复 Grok Build v3.33+ 加密凭据解密、Gemini 原生客户端用量读取与 Codex CLI 失效软链自愈**：支持静默解密 `cursor-safe-storage:v1:` Token（后台轮询不弹窗）、新增 `Gemini.app` 用量限额辅助功能直读与 5 分钟上次读数保留，并在 `codex` 软链失效时自动重新解析回退。
+
+---
+
 ## [2.0.0] - 2026-12-04
 
 ### Added / 新增

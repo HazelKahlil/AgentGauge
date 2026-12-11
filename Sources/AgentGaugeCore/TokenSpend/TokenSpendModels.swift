@@ -194,6 +194,8 @@ public enum TokenSpendClient: String, CaseIterable, Identifiable, Codable, Senda
     case factoryDroid = "factory_droid"
     case amp = "amp"
     case openClaw = "openclaw"
+    case grok = "grok"
+    case workBuddy = "workbuddy"
 
     public var id: String { rawValue }
 
@@ -213,6 +215,8 @@ public enum TokenSpendClient: String, CaseIterable, Identifiable, Codable, Senda
         case .factoryDroid: return "Factory Droid"
         case .amp: return "Amp"
         case .openClaw: return "OpenClaw"
+        case .grok: return "Grok CLI / Build"
+        case .workBuddy: return "WorkBuddy"
         }
     }
 
@@ -232,6 +236,8 @@ public enum TokenSpendClient: String, CaseIterable, Identifiable, Codable, Senda
         case .factoryDroid: return "Droid"
         case .amp: return "Amp"
         case .openClaw: return "OpenClaw"
+        case .grok: return "Grok"
+        case .workBuddy: return "WorkBuddy"
         }
     }
 
@@ -248,6 +254,8 @@ public enum TokenSpendClient: String, CaseIterable, Identifiable, Codable, Senda
         case .qwenCode: return .qwen
         case .factoryDroid: return .factory
         case .amp: return .amp
+        case .grok: return .grokcli
+        case .workBuddy: return .workbuddy
         case .hermes, .piAgent, .openClaw: return nil
         }
     }
@@ -269,6 +277,8 @@ public enum TokenSpendClient: String, CaseIterable, Identifiable, Codable, Senda
         case .factoryDroid: return "#9E6A58" // oxide rust
         case .amp: return "#A37E4D"        // muted ochre
         case .openClaw: return "#8C6363"   // iron oxide
+        case .grok: return "#636B7E"       // graphite slate
+        case .workBuddy: return "#4B8EA3"  // cyan mineral
         }
     }
 }
@@ -277,6 +287,7 @@ public enum TokenSpendSpan: String, CaseIterable, Identifiable, Codable, Sendabl
     case today
     case sevenDays
     case thirtyDays
+    case thisYear
     case allTime
 
     public var id: String { rawValue }
@@ -286,6 +297,7 @@ public enum TokenSpendSpan: String, CaseIterable, Identifiable, Codable, Sendabl
         case .today: return "今日"
         case .sevenDays: return "7天"
         case .thirtyDays: return "30天"
+        case .thisYear: return "今年"
         case .allTime: return "All"
         }
     }
@@ -295,6 +307,7 @@ public enum TokenSpendSpan: String, CaseIterable, Identifiable, Codable, Sendabl
         case .today: return "今天"
         case .sevenDays: return "近 7 天"
         case .thirtyDays: return "近 30 天"
+        case .thisYear: return "今年累计"
         case .allTime: return "全部历史"
         }
     }
@@ -356,6 +369,8 @@ public struct TokenSpendEvent: Codable, Sendable, Equatable {
     public let isPartial: Bool
     /// Number of underlying raw API turns represented by this event (`1` for atomic events; `>= 1` for rolled-up buckets).
     public let eventCount: Int
+    /// Optional canonical account identifier (e.g. `codex:acct_...` or `antigravity_ide:email`) for multi-account classification.
+    public let accountID: String?
 
     public init(
         timestamp: Date,
@@ -364,7 +379,8 @@ public struct TokenSpendEvent: Codable, Sendable, Equatable {
         tokens: TokenBreakdown,
         dedupKey: String? = nil,
         isPartial: Bool = false,
-        eventCount: Int = 1
+        eventCount: Int = 1,
+        accountID: String? = nil
     ) {
         self.timestamp = timestamp
         self.client = client
@@ -373,10 +389,12 @@ public struct TokenSpendEvent: Codable, Sendable, Equatable {
         self.dedupKey = dedupKey
         self.isPartial = isPartial
         self.eventCount = max(1, eventCount)
+        let trimmed = accountID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.accountID = (trimmed?.isEmpty == false) ? trimmed : nil
     }
 
     private enum CodingKeys: String, CodingKey {
-        case timestamp, client, modelID, tokens, dedupKey, isPartial, eventCount
+        case timestamp, client, modelID, tokens, dedupKey, isPartial, eventCount, accountID
     }
 
     public init(from decoder: Decoder) throws {
@@ -388,6 +406,97 @@ public struct TokenSpendEvent: Codable, Sendable, Equatable {
         self.dedupKey = try c.decodeIfPresent(String.self, forKey: .dedupKey)
         self.isPartial = try c.decodeIfPresent(Bool.self, forKey: .isPartial) ?? false
         self.eventCount = max(1, try c.decodeIfPresent(Int.self, forKey: .eventCount) ?? 1)
+        let rawAcc = try c.decodeIfPresent(String.self, forKey: .accountID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.accountID = (rawAcc?.isEmpty == false) ? rawAcc : nil
+    }
+
+    /// Returns a copy stamped with `accountID` (preserving all other fields identically).
+    public func withAccountID(_ accountID: String?) -> TokenSpendEvent {
+        TokenSpendEvent(
+            timestamp: timestamp,
+            client: client,
+            modelID: modelID,
+            tokens: tokens,
+            dedupKey: dedupKey,
+            isPartial: isPartial,
+            eventCount: eventCount,
+            accountID: accountID
+        )
+    }
+}
+
+/// Persistent profile of an account observed on this Mac (either via live quota login or local client DB).
+public struct TokenSpendAccountProfile: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { accountKey }
+    public let accountKey: String
+    public let client: TokenSpendClient
+    public var displayLabel: String
+    public var planTier: String?
+    public var firstSeenAt: Date
+    public var lastSeenAt: Date
+    public var isActive: Bool
+
+    public init(
+        accountKey: String,
+        client: TokenSpendClient,
+        displayLabel: String,
+        planTier: String? = nil,
+        firstSeenAt: Date = Date(),
+        lastSeenAt: Date = Date(),
+        isActive: Bool = false
+    ) {
+        self.accountKey = accountKey
+        self.client = client
+        self.displayLabel = displayLabel
+        self.planTier = planTier
+        self.firstSeenAt = firstSeenAt
+        self.lastSeenAt = lastSeenAt
+        self.isActive = isActive
+    }
+}
+
+/// Aggregated usage & API-equivalent spend for one `(client, account)` bucket in a report.
+public struct TokenSpendAccountSummary: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { accountKey }
+    public let accountKey: String
+    public let client: TokenSpendClient
+    public let displayLabel: String
+    public let planTier: String?
+    public let tokens: TokenBreakdown
+    public let cost: TokenCostBreakdown
+    public let unpricedTokens: Int
+    public let eventsCount: Int
+    public let costShare: Double
+    public let tokenShare: Double
+    public let isActive: Bool
+    public let lastSeenAt: Date?
+
+    public init(
+        accountKey: String,
+        client: TokenSpendClient,
+        displayLabel: String,
+        planTier: String? = nil,
+        tokens: TokenBreakdown = TokenBreakdown(),
+        cost: TokenCostBreakdown = TokenCostBreakdown(),
+        unpricedTokens: Int = 0,
+        eventsCount: Int = 0,
+        costShare: Double = 0,
+        tokenShare: Double = 0,
+        isActive: Bool = false,
+        lastSeenAt: Date? = nil
+    ) {
+        self.accountKey = accountKey
+        self.client = client
+        self.displayLabel = displayLabel
+        self.planTier = planTier
+        self.tokens = tokens
+        self.cost = cost
+        self.unpricedTokens = unpricedTokens
+        self.eventsCount = eventsCount
+        self.costShare = costShare
+        self.tokenShare = tokenShare
+        self.isActive = isActive
+        self.lastSeenAt = lastSeenAt
     }
 }
 
@@ -490,10 +599,11 @@ public struct TokenSpendModelSummary: Codable, Sendable, Equatable, Identifiable
     public let tokenShare: Double
 }
 
-/// Complete, UI-ready snapshot of local Token Spend for a chosen span and optional client filter.
+/// Complete, UI-ready snapshot of local Token Spend for a chosen span and optional client/account filter.
 public struct TokenSpendReport: Sendable, Equatable {
     public let span: TokenSpendSpan
     public let clientFilter: TokenSpendClient?
+    public let accountFilter: String?
     public let generatedAt: Date
     public let scanDurationMs: Int
     public let totalTokens: TokenBreakdown
@@ -510,6 +620,7 @@ public struct TokenSpendReport: Sendable, Equatable {
     /// 16-week (112 days) continuous daily buckets ending today for the Braun heatmap.
     public let heatmapDays: [TokenSpendDayBucket]
     public let clients: [TokenSpendClientSummary]
+    public let accounts: [TokenSpendAccountSummary]
     public let models: [TokenSpendModelSummary]
     public let audit: [TokenSpendAuditEntry]
     public let hasPartialSources: Bool
@@ -519,10 +630,15 @@ public struct TokenSpendReport: Sendable, Equatable {
         totalTokens.total == 0 && eventsCount == 0
     }
 
-    public static func empty(span: TokenSpendSpan = .sevenDays, clientFilter: TokenSpendClient? = nil) -> TokenSpendReport {
+    public static func empty(
+        span: TokenSpendSpan = .sevenDays,
+        clientFilter: TokenSpendClient? = nil,
+        accountFilter: String? = nil
+    ) -> TokenSpendReport {
         TokenSpendReport(
             span: span,
             clientFilter: clientFilter,
+            accountFilter: accountFilter,
             generatedAt: Date(),
             scanDurationMs: 0,
             totalTokens: TokenBreakdown(),
@@ -536,6 +652,7 @@ public struct TokenSpendReport: Sendable, Equatable {
             todayHours: [],
             heatmapDays: [],
             clients: [],
+            accounts: [],
             models: [],
             audit: [],
             hasPartialSources: false,
@@ -545,6 +662,8 @@ public struct TokenSpendReport: Sendable, Equatable {
 
     public static func formatCompactTokens(_ count: Int) -> String {
         let v = Double(count)
+        if v >= 1_000_000_000_000 { return String(format: "%.2fT", v / 1_000_000_000_000) }
+        if v >= 100_000_000_000 { return String(format: "%.1fB", v / 1_000_000_000) }
         if v >= 1_000_000_000 { return String(format: "%.2fB", v / 1_000_000_000) }
         if v >= 100_000_000 { return String(format: "%.0fM", v / 1_000_000) }
         if v >= 10_000_000 { return String(format: "%.1fM", v / 1_000_000) }
@@ -552,5 +671,13 @@ public struct TokenSpendReport: Sendable, Equatable {
         if v >= 10_000 { return String(format: "%.1fK", v / 1_000) }
         if v >= 1_000 { return String(format: "%.2fK", v / 1_000) }
         return "\(count)"
+    }
+
+    /// Chinese billion (`亿`) companion label for large totals (`>= 100M`), e.g. `557.1 亿`.
+    public static func formatChineseYi(_ count: Int) -> String? {
+        guard count >= 100_000_000 else { return nil }
+        let yi = Double(count) / 100_000_000.0
+        if yi >= 1000 { return String(format: "%.0f 亿", yi) }
+        return String(format: "%.1f 亿", yi)
     }
 }

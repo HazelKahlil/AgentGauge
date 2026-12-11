@@ -209,6 +209,30 @@ final class LocalCLIResolverTests: XCTestCase {
         XCTAssertTrue(rejected.errorMessage?.contains("codex login") == true)
     }
 
+    func testCodexRecoversWhenItsLinkDisappearsBeforeLaunch() async throws {
+        let executable = try cliFixture("codex-app-server")
+        let bundled = try link("Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", to: executable)
+        let legacy = try link(".local/bin/codex", to: executable)
+        try write(".zprofile", #"export CODEX_HOME="$HOME/account""#)
+        try write("account/authorized", "")
+        let resolver = LocalCLIResolver(.codex, home: home.path, environment: environment,
+                                        applicationsDirectory: home.path + "/Applications", legacyPaths: [legacy])
+        let launches = OSAllocatedUnfairLock(initialState: [String]())
+        let provider = CodexProvider(resolver: resolver) { cli in
+            launches.withLock { $0.append(cli.path) }
+            if cli.path == legacy {
+                try FileManager.default.removeItem(atPath: legacy)
+            }
+            return try await CodexProvider.queryAccountAndRateLimits(cli: cli)
+        }
+
+        let snapshot = await provider.fetchSnapshot()
+
+        XCTAssertEqual(snapshot.remainingPercent, 88)
+        XCTAssertNil(snapshot.errorMessage)
+        XCTAssertEqual(launches.withLock { $0 }, [legacy, bundled])
+    }
+
     func testManagedInstallsWithoutShell() throws {
         let directories = [".nvm/versions/node/v22.1.0/bin", "Library/Application Support/fnm/node-versions/v20/installation/bin",
                            ".volta/bin", ".local/share/mise/shims", ".asdf/shims", "custom npm/bin", "Library/pnpm"]
