@@ -652,9 +652,6 @@ struct SettingsWindowView: View {
         .sheet(isPresented: $showBadgeStudio) {
             BadgeCustomizationSheet(store: store, isPresented: $showBadgeStudio)
         }
-        .sheet(isPresented: $showMenuBarIconPicker) {
-            MenuBarIconPickerSheet(iconStore: iconStore, isPresented: $showMenuBarIconPicker)
-        }
         .sheet(isPresented: $showMonitoringSheet) {
             MonitoringPreferencesSheet(store: store, isPresented: $showMonitoringSheet)
         }
@@ -1210,7 +1207,10 @@ struct SettingsWindowView: View {
                 .focusEffectDisabled()
                 .onHover { isMenuBarIconTriggerHovered = $0 }
                 .accessibilityLabel("菜单栏图标：\(iconStore.currentSelectionTitle)，点击更换")
-                .help("点击打开 48 款矢量菜单栏图标库或导入自定义图标（右键顶部菜单栏图标亦可秒切）")
+                .help("点击在侧边展开 48 款矢量菜单栏图标库或导入自定义图标（右键顶部菜单栏图标亦可直接选择）")
+                .popover(isPresented: $showMenuBarIconPicker, arrowEdge: .trailing) {
+                    MenuBarIconPickerSheet(iconStore: iconStore, isPresented: $showMenuBarIconPicker)
+                }
             }
             .padding(.horizontal, 12)
             .frame(height: 33)

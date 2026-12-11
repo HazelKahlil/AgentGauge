@@ -524,14 +524,12 @@ enum MenuBarIconImportPanel {
 // MARK: - Embedded Visual 6×2 Quick-Pick Icon Grid for Top Menu Bar Right-Click NSMenu
 
 struct StatusBarQuickIconMenuView: View {
-    static let preferredSize = NSSize(width: 268, height: 140)
+    static let preferredSize = NSSize(width: 268, height: 132)
 
     @ObservedObject var iconStore: MenuBarIconStore
     let onSelectIcon: (MenuBarIconSelection) -> Void
-    let onOpenFullPicker: () -> Void
 
     @State private var hoveredSelection: MenuBarIconSelection?
-    @State private var isMoreHovered = false
     @Environment(\.colorScheme) private var colorScheme
 
     private let columns = Array(repeating: GridItem(.fixed(36), spacing: 6), count: 6)
@@ -557,15 +555,21 @@ struct StatusBarQuickIconMenuView: View {
                     .lineLimit(1)
             }
 
-            // 6×2 visual shape grid (12 immediate click-to-switch icons!)
+            // 6×2 visual shape grid (12 immediate click-to-switch icons)
             LazyVGrid(columns: columns, spacing: 6) {
                 ForEach(iconStore.quickGridSelections, id: \.self) { sel in
                     quickTile(sel)
                 }
             }
 
-            // Bottom micro-bar: live size ratio (小 · 标准 · 大) + "全部 48 款 ▸" visual picker trigger
+            // Bottom micro-bar: live size ratio (小 · 标准 · 大)
             HStack(spacing: 6) {
+                Text("图标比例")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: 4)
+
                 HStack(spacing: 1.5) {
                     ForEach(MenuBarIconScale.allCases) { scale in
                         let isSelected = (iconStore.iconScale == scale)
@@ -575,7 +579,7 @@ struct StatusBarQuickIconMenuView: View {
                             Text(scale.title)
                                 .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                                 .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                                .padding(.horizontal, 6.5)
+                                .padding(.horizontal, 8)
                                 .frame(height: 19)
                                 .background(
                                     isSelected
@@ -591,42 +595,11 @@ struct StatusBarQuickIconMenuView: View {
                 .padding(2)
                 .background(Color.primary.opacity(0.065), in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.6))
-
-                Spacer(minLength: 4)
-
-                Button {
-                    onOpenFullPicker()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 9.5, weight: .semibold))
-                        Text("全部 48 款")
-                            .font(.system(size: 10.5, weight: .medium))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .foregroundStyle(isMoreHovered ? Color.accentColor : Color.primary)
-                    .padding(.horizontal, 8)
-                    .frame(height: 22)
-                    .background(
-                        isMoreHovered ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.065),
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(
-                            isMoreHovered ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.10),
-                            lineWidth: 0.6
-                        )
-                    )
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .onHover { isMoreHovered = $0 }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
         .frame(width: Self.preferredSize.width, height: Self.preferredSize.height, alignment: .topLeading)
     }
 
@@ -669,6 +642,215 @@ struct StatusBarQuickIconMenuView: View {
                     isSelected
                         ? Color.accentColor.opacity(0.85)
                         : (isHovered ? Color.primary.opacity(0.24) : Color.primary.opacity(0.09)),
+                    lineWidth: isSelected ? 1.4 : 0.65
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hoveredSelection = $0 ? sel : (hoveredSelection == sel ? nil : hoveredSelection) }
+    }
+}
+
+// MARK: - Side-Expanding Full 48-Icon Submenu Grid (Zero Scrolling, Pure Native Side-Expansion!)
+
+struct StatusBarFullIconSubmenuView: View {
+    static let preferredSize = NSSize(width: 420, height: 392)
+
+    @ObservedObject var iconStore: MenuBarIconStore
+    let onSelectIcon: (MenuBarIconSelection) -> Void
+    let onImportCustom: () -> Void
+
+    @State private var selectedCategory: MenuBarIconCategory = .all
+    @State private var showCustomOnly = false
+    @State private var hoveredSelection: MenuBarIconSelection?
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let columns = Array(repeating: GridItem(.fixed(44), spacing: 6), count: 8)
+
+    private var visibleSelections: [MenuBarIconSelection] {
+        var list: [MenuBarIconSelection] = []
+        if showCustomOnly {
+            return iconStore.customIcons.map { .custom($0.id) }
+        }
+        if selectedCategory == .all || selectedCategory == .gauges {
+            list.append(.defaultLiquid)
+        }
+        let matchingPresets = MenuBarIconStore.presets.filter {
+            selectedCategory == .all || $0.category == selectedCategory
+        }
+        list.append(contentsOf: matchingPresets.map { .preset($0.id) })
+        if selectedCategory == .all {
+            // 8×7 = 56 slots total: 1 default + 48 presets leaves 7 inline slots for custom icons without scrolling
+            let remaining = max(0, 56 - list.count)
+            list.append(contentsOf: iconStore.customIcons.prefix(remaining).map { .custom($0.id) })
+        }
+        return list
+    }
+
+    private var hoveredLabel: String {
+        if let hovered = hoveredSelection {
+            if case .preset(let id) = hovered, let p = MenuBarIconStore.preset(for: id) {
+                return "\(p.title) · \(p.englishTitle)"
+            }
+            return iconStore.title(for: hovered)
+        }
+        return iconStore.currentSelectionTitle
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Header: title + live hovered icon name
+            HStack(spacing: 6) {
+                Text("全部图标")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                Text(hoveredLabel)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(hoveredSelection != nil ? Color.accentColor : Color.secondary)
+                    .lineLimit(1)
+            }
+
+            // Category filter pills (click filters live without closing the side submenu!)
+            HStack(spacing: 4) {
+                ForEach(MenuBarIconCategory.allCases) { category in
+                    let isSelected = (!showCustomOnly && selectedCategory == category)
+                    submenuCategoryPill(title: category.title, isSelected: isSelected) {
+                        showCustomOnly = false
+                        selectedCategory = category
+                    }
+                }
+                if !iconStore.customIcons.isEmpty {
+                    submenuCategoryPill(title: "自定义", isSelected: showCustomOnly) {
+                        showCustomOnly = true
+                    }
+                }
+            }
+
+            // 8-column zero-scroll icon grid (fits all 1 default + 48 presets + up to 7 custom icons cleanly!)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(visibleSelections, id: \.self) { sel in
+                    submenuTile(sel)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            // Compact footer: import custom + restore default
+            HStack(spacing: 8) {
+                Button {
+                    onImportCustom()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("导入自定义图标…")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(Color.primary.opacity(0.065), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6))
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+
+                Spacer()
+
+                if iconStore.selection != .defaultLiquid {
+                    Button {
+                        onSelectIcon(.defaultLiquid)
+                    } label: {
+                        Text("恢复默认")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Color.primary.opacity(0.05), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                }
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .frame(width: Self.preferredSize.width, height: Self.preferredSize.height, alignment: .topLeading)
+    }
+
+    private func submenuCategoryPill(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .padding(.horizontal, 7.5)
+                .frame(height: 21)
+                .background(
+                    isSelected
+                        ? (colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.09))
+                        : Color.primary.opacity(0.045),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        isSelected ? Color.primary.opacity(0.22) : Color.primary.opacity(0.07),
+                        lineWidth: 0.6
+                    )
+                )
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+    }
+
+    private func submenuTile(_ sel: MenuBarIconSelection) -> some View {
+        let isSelected = (iconStore.selection == sel)
+        let isHovered = (hoveredSelection == sel)
+        let img = iconStore.image(for: sel, pointSize: 21)
+        let shape = RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+
+        return Button {
+            onSelectIcon(sel)
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if img.isTemplate {
+                        Image(nsImage: img)
+                            .renderingMode(.template)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                    } else {
+                        Image(nsImage: img)
+                            .renderingMode(.original)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    }
+                }
+                .frame(width: 20, height: 20)
+                .frame(width: 44, height: 37)
+
+                if sel == .defaultLiquid {
+                    Circle()
+                        .fill(isSelected ? Color.accentColor : Color.secondary.opacity(0.55))
+                        .frame(width: 4.5, height: 4.5)
+                        .padding(4)
+                }
+            }
+            .contentShape(shape)
+            .background(
+                isSelected
+                    ? Color.accentColor.opacity(colorScheme == .dark ? 0.24 : 0.14)
+                    : (isHovered
+                        ? Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08)
+                        : Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.036)),
+                in: shape
+            )
+            .overlay(
+                shape.strokeBorder(
+                    isSelected
+                        ? Color.accentColor.opacity(0.85)
+                        : (isHovered ? Color.primary.opacity(0.24) : Color.primary.opacity(0.085)),
                     lineWidth: isSelected ? 1.4 : 0.65
                 )
             )

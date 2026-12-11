@@ -16,7 +16,6 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     private var statusUpdateBadgeLayer: CALayer?
     private var checkUpdatesMenuItem: NSMenuItem?
     private var popover: NSPopover!
-    private var iconPickerPopover: NSPopover?
     private var settingsWindow: NSWindow?
     private var tokenSpendWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
@@ -240,14 +239,8 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             if popover.isShown {
                 popover.performClose(sender)
             }
-            if iconPickerPopover?.isShown == true {
-                iconPickerPopover?.performClose(sender)
-            }
             showStatusItemContextMenu(from: sender)
         } else {
-            if iconPickerPopover?.isShown == true {
-                iconPickerPopover?.performClose(sender)
-            }
             togglePopover(sender)
         }
     }
@@ -257,34 +250,6 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menu
         sender.performClick(nil)
         statusItem.menu = nil
-    }
-
-    private func showMenuBarIconPopoverFromStatusBar() {
-        guard let btn = statusItem?.button else {
-            openMenuBarIconPickerInSettings()
-            return
-        }
-        if popover.isShown {
-            popover.performClose(btn)
-        }
-        if let existing = iconPickerPopover, existing.isShown {
-            existing.performClose(btn)
-            return
-        }
-
-        let pop = NSPopover()
-        pop.contentSize = NSSize(width: 560, height: 500)
-        pop.behavior = .transient
-        pop.animates = true
-        let rootView = MenuBarIconPickerSheet(iconStore: .shared) { [weak pop] in
-            pop?.performClose(nil)
-        }
-        pop.contentViewController = NSHostingController(rootView: rootView)
-        self.iconPickerPopover = pop
-
-        NSApp.activate(ignoringOtherApps: true)
-        pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
-        pop.contentViewController?.view.window?.makeKey()
     }
 
     private func buildStatusItemContextMenu() -> NSMenu {
@@ -304,25 +269,44 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(NSMenuItem.separator())
         }
 
-        // 1. Embedded 6×2 Visual Icon Shape Grid + Scale Ratio + "全部 48 款" Trigger (Zero nested text-only hunting!)
+        // 1. Embedded 6×2 Visual Icon Shape Grid + Live Scale Ratio right at the top level
         let visualGridItem = NSMenuItem()
         let gridView = StatusBarQuickIconMenuView(
             iconStore: .shared,
             onSelectIcon: { [weak menu] selection in
                 MenuBarIconStore.shared.select(selection)
                 menu?.cancelTracking()
-            },
-            onOpenFullPicker: { [weak self, weak menu] in
-                menu?.cancelTracking()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                    self?.showMenuBarIconPopoverFromStatusBar()
-                }
             }
         )
         let hostingView = NSHostingView(rootView: gridView)
         hostingView.frame = NSRect(origin: .zero, size: StatusBarQuickIconMenuView.preferredSize)
         visualGridItem.view = hostingView
         menu.addItem(visualGridItem)
+
+        // 2. Native Side-Expanding Submenu for All 48 Icons (Slides out to the side — never jumps out of the center!)
+        let allIconsItem = NSMenuItem(title: "全部 48 款图标", action: nil, keyEquivalent: "")
+        allIconsItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
+        let allIconsSubmenu = NSMenu(title: "全部 48 款图标")
+        let fullGridMenuItem = NSMenuItem()
+        let fullGridView = StatusBarFullIconSubmenuView(
+            iconStore: .shared,
+            onSelectIcon: { [weak menu] selection in
+                MenuBarIconStore.shared.select(selection)
+                menu?.cancelTracking()
+            },
+            onImportCustom: { [weak self, weak menu] in
+                menu?.cancelTracking()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                    self?.importCustomMenuBarIconAction()
+                }
+            }
+        )
+        let fullHosting = NSHostingView(rootView: fullGridView)
+        fullHosting.frame = NSRect(origin: .zero, size: StatusBarFullIconSubmenuView.preferredSize)
+        fullGridMenuItem.view = fullHosting
+        allIconsSubmenu.addItem(fullGridMenuItem)
+        allIconsItem.submenu = allIconsSubmenu
+        menu.addItem(allIconsItem)
 
         let importCustom = NSMenuItem(title: "导入自定义图标…", action: #selector(importCustomMenuBarIconAction), keyEquivalent: "")
         importCustom.target = self
@@ -331,7 +315,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        // 2. Quick Actions & Check for Updates
+        // 3. Quick Actions & Check for Updates
         let refreshItem = NSMenuItem(title: "立即刷新全部额度", action: #selector(refreshAllQuotasAction), keyEquivalent: "")
         refreshItem.target = self
         refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
@@ -372,14 +356,6 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openMenuBarIconPickerAction() {
-        if settingsWindow?.isVisible == true {
-            openMenuBarIconPickerInSettings()
-        } else {
-            showMenuBarIconPopoverFromStatusBar()
-        }
-    }
-
-    private func openMenuBarIconPickerInSettings() {
         openSettingsWindow()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             NotificationCenter.default.post(name: .agentGaugeOpenMenuBarIconPicker, object: nil)
