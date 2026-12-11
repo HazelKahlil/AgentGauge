@@ -262,4 +262,99 @@ enum SpendDemoRenderer {
         }
         win.orderOut(nil)
     }
+
+    /// Renders @2x Light & Dark visual QA previews of the pure-AppKit top-bar right-click menu
+    /// (Header + 6×2 Quick Grid side-by-side with the 48-icon Side Submenu) and prints draw timings.
+    static func renderContextMenuPreviews(to outputDir: URL) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+
+        // Prewarm and measure pure-AppKit draw latency
+        for preset in MenuBarIconStore.presets {
+            _ = MenuBarIconStore.shared.presetImage(for: preset.id, pointSize: 18)
+            _ = MenuBarIconStore.shared.presetImage(for: preset.id, pointSize: 20)
+        }
+
+        for isDark in [false, true] {
+            let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)!
+            NSApp.appearance = appearance
+
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let header = StatusBarMenuHeaderView(onToggleMaster: {}, onTriggerUpdate: {})
+            let quick = StatusBarQuickIconNSView(onSelectIcon: { _, _ in }, onSelectScale: { _ in })
+            let full = StatusBarFullIconSubmenuNSView(onSelectIcon: { _, _ in })
+
+            let leftW = StatusBarQuickIconNSView.preferredSize.width
+            let leftH = header.frame.height + 1 + quick.frame.height + 12
+            let rightW = StatusBarFullIconSubmenuNSView.preferredSize.width
+            let rightH = StatusBarFullIconSubmenuNSView.preferredSize.height
+            let canvasSize = NSSize(width: leftW + rightW + 56, height: max(leftH, rightH) + 48)
+
+            let container = NSView(frame: NSRect(origin: .zero, size: canvasSize))
+            container.appearance = appearance
+            container.wantsLayer = true
+            container.layer?.backgroundColor = (isDark ? NSColor(calibratedWhite: 0.08, alpha: 1) : NSColor(calibratedWhite: 0.90, alpha: 1)).cgColor
+
+            // Left menu card (Header + divider + Quick 6x2 Grid)
+            let leftCard = NSView(frame: NSRect(x: 20, y: canvasSize.height - 24 - leftH, width: leftW, height: leftH))
+            leftCard.wantsLayer = true
+            leftCard.layer?.cornerRadius = 12
+            leftCard.layer?.backgroundColor = (isDark ? NSColor(calibratedWhite: 0.16, alpha: 0.96) : NSColor(calibratedWhite: 0.985, alpha: 0.96)).cgColor
+            leftCard.layer?.borderColor = (isDark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)).cgColor
+            leftCard.layer?.borderWidth = 0.75
+
+            header.frame = NSRect(x: 0, y: leftH - 6 - header.frame.height, width: leftW, height: header.frame.height)
+            quick.frame = NSRect(x: 0, y: 6, width: leftW, height: quick.frame.height)
+            leftCard.addSubview(header)
+            leftCard.addSubview(quick)
+            container.addSubview(leftCard)
+
+            // Right side-expanding submenu card (Full 48-icon grid)
+            let rightCard = NSView(frame: NSRect(x: 20 + leftW + 16, y: 24, width: rightW, height: rightH))
+            rightCard.wantsLayer = true
+            rightCard.layer?.cornerRadius = 12
+            rightCard.layer?.backgroundColor = (isDark ? NSColor(calibratedWhite: 0.16, alpha: 0.96) : NSColor(calibratedWhite: 0.985, alpha: 0.96)).cgColor
+            rightCard.layer?.borderColor = (isDark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)).cgColor
+            rightCard.layer?.borderWidth = 0.75
+            full.frame = NSRect(origin: .zero, size: StatusBarFullIconSubmenuNSView.preferredSize)
+            rightCard.addSubview(full)
+            container.addSubview(rightCard)
+
+            let win = NSWindow(
+                contentRect: NSRect(origin: CGPoint(x: -10_000, y: -10_000), size: canvasSize),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            win.appearance = appearance
+            win.contentView = container
+            win.layoutIfNeeded()
+
+            let scale = 2
+            guard let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: Int(canvasSize.width) * scale,
+                pixelsHigh: Int(canvasSize.height) * scale,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) else { continue }
+            rep.size = canvasSize
+            appearance.performAsCurrentDrawingAppearance {
+                container.cacheDisplay(in: container.bounds, to: rep)
+            }
+            let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+            let name = isDark ? "context-menu-dark.png" : "context-menu-light.png"
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: outputDir.appendingPathComponent(name), options: .atomic)
+            }
+            print(String(format: "Rendered %@ in %.2f ms", name, ms))
+            win.orderOut(nil)
+        }
+    }
 }

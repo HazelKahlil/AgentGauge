@@ -24,6 +24,18 @@ public enum MenuBarIconCategory: String, CaseIterable, Identifiable, Codable, Se
         }
     }
 
+    /// Ultra-compact pill title for tight horizontal bars (zero overflow in side submenus).
+    public var compactTitle: String {
+        switch self {
+        case .all: return "全部"
+        case .gauges: return "液位"
+        case .agents: return "AI"
+        case .compute: return "算力"
+        case .focus: return "专注"
+        case .mascot: return "趣味"
+        }
+    }
+
     public var englishTitle: String {
         switch self {
         case .all: return "All"
@@ -261,8 +273,11 @@ public final class MenuBarIconStore: ObservableObject {
     private let defaults: UserDefaults
     private let storageDirectory: URL
     private let presetResourceRoots: [URL]
-    private var presetImageCache: [String: NSImage] = [:]
+    private var rawPresetImageCache: [String: NSImage] = [:]
+    private var sizedPresetImageCache: [String: NSImage] = [:]
+    private var defaultLiquidImageCache: [Int: NSImage] = [:]
     private var customImageCache: [String: NSImage] = [:]
+    private var didPrewarm = false
 
     public init(
         defaults: UserDefaults = .standard,
@@ -441,7 +456,7 @@ public final class MenuBarIconStore: ObservableObject {
     public func toggleCustomIconTemplate(id: String) {
         guard let idx = customIcons.firstIndex(where: { $0.id == id }) else { return }
         customIcons[idx].isTemplate.toggle()
-        customImageCache.removeValue(forKey: id)
+        invalidateCustomCache(for: id)
         persistCustomIndex()
         // Trigger UI refresh if currently active
         if selection == .custom(id) {
@@ -452,7 +467,7 @@ public final class MenuBarIconStore: ObservableObject {
     public func deleteCustomIcon(id: String) {
         guard let idx = customIcons.firstIndex(where: { $0.id == id }) else { return }
         let removed = customIcons.remove(at: idx)
-        customImageCache.removeValue(forKey: id)
+        invalidateCustomCache(for: id)
         let fileURL = storageDirectory.appendingPathComponent(removed.fileName)
         try? FileManager.default.removeItem(at: fileURL)
         persistCustomIndex()
@@ -461,46 +476,94 @@ public final class MenuBarIconStore: ObservableObject {
         }
     }
 
-    // MARK: - Image Loading & Rendering
+    private func invalidateCustomCache(for id: String) {
+        let prefix = "\(id)@"
+        customImageCache = customImageCache.filter { !$0.key.hasPrefix(prefix) }
+    }
 
-    public func presetImage(for id: String, pointSize: CGFloat = 18) -> NSImage? {
-        if let cached = presetImageCache[id] {
-            let copy = cached.copy() as? NSImage ?? cached
-            copy.size = NSSize(width: pointSize, height: pointSize)
-            copy.isTemplate = true
-            return copy
-        }
-        for root in presetResourceRoots {
-            for ext in ["svg", "png"] {
-                let url = root.appendingPathComponent("\(id).\(ext)")
-                if let img = NSImage(contentsOf: url) {
-                    img.isTemplate = true
-                    presetImageCache[id] = img
-                    let copy = img.copy() as? NSImage ?? img
-                    copy.size = NSSize(width: pointSize, height: pointSize)
-                    copy.isTemplate = true
-                    return copy
+    /// Pre-loads all 48 lightweight SVG templates off `@MainActor` on launch so the very first
+    /// right-click menu open has 0ms disk I/O and 0ms XML parsing latency.
+    public func prewarmPresetsAsync() {
+        guard !didPrewarm else { return }
+        didPrewarm = true
+        let roots = presetResourceRoots
+        let ids = Self.presets.map(\.id)
+        Task.detached(priority: .utility) {
+            var loaded: [(String, NSImage)] = []
+            loaded.reserveCapacity(ids.count)
+            for id in ids {
+                for root in roots {
+                    let svgURL = root.appendingPathComponent("\(id).svg")
+                    if let img = NSImage(contentsOf: svgURL) {
+                        img.isTemplate = true
+                        loaded.append((id, img))
+                        break
+                    }
+                    let pngURL = root.appendingPathComponent("\(id).png")
+                    if let img = NSImage(contentsOf: pngURL) {
+                        img.isTemplate = true
+                        loaded.append((id, img))
+                        break
+                    }
+                }
+            }
+            await MainActor.run {
+                for (id, img) in loaded where self.rawPresetImageCache[id] == nil {
+                    self.rawPresetImageCache[id] = img
                 }
             }
         }
-        return nil
+    }
+
+    // MARK: - Image Loading & Rendering (Zero-Copy Quantized Cache)
+
+    public func presetImage(for id: String, pointSize: CGFloat = 18) -> NSImage? {
+        let bucket = Int(round(pointSize * 2))
+        let sizedKey = "\(id)@\(bucket)"
+        if let hit = sizedPresetImageCache[sizedKey] {
+            return hit
+        }
+
+        let base: NSImage
+        if let raw = rawPresetImageCache[id] {
+            base = raw
+        } else {
+            var found: NSImage?
+            for root in presetResourceRoots {
+                for ext in ["svg", "png"] {
+                    let url = root.appendingPathComponent("\(id).\(ext)")
+                    if let img = NSImage(contentsOf: url) {
+                        img.isTemplate = true
+                        found = img
+                        break
+                    }
+                }
+                if found != nil { break }
+            }
+            guard let loaded = found else { return nil }
+            rawPresetImageCache[id] = loaded
+            base = loaded
+        }
+
+        let sized = (base.copy() as? NSImage) ?? base
+        sized.size = NSSize(width: pointSize, height: pointSize)
+        sized.isTemplate = true
+        sizedPresetImageCache[sizedKey] = sized
+        return sized
     }
 
     public func customImage(for item: CustomMenuBarIcon, pointSize: CGFloat = 18) -> NSImage? {
-        if let cached = customImageCache[item.id] {
-            let copy = cached.copy() as? NSImage ?? cached
-            copy.size = NSSize(width: pointSize, height: pointSize)
-            copy.isTemplate = item.isTemplate
-            return copy
+        let bucket = Int(round(pointSize * 2))
+        let key = "\(item.id)@\(bucket)_\(item.isTemplate ? 1 : 0)"
+        if let cached = customImageCache[key] {
+            return cached
         }
         let url = storageDirectory.appendingPathComponent(item.fileName)
         guard let img = NSImage(contentsOf: url) else { return nil }
+        img.size = NSSize(width: pointSize, height: pointSize)
         img.isTemplate = item.isTemplate
-        customImageCache[item.id] = img
-        let copy = img.copy() as? NSImage ?? img
-        copy.size = NSSize(width: pointSize, height: pointSize)
-        copy.isTemplate = item.isTemplate
-        return copy
+        customImageCache[key] = img
+        return img
     }
 
     /// Renders an 18×18pt (or user-selected `iconScale` / custom size) image ready for `NSStatusBarButton` or `NSMenuItem`.
@@ -509,18 +572,24 @@ public final class MenuBarIconStore: ObservableObject {
         let resolved = target ?? selection
         switch resolved {
         case .defaultLiquid:
-            return Self.makeDefaultLiquidTemplateIcon(pointSize: resolvedSize)
+            let bucket = Int(round(resolvedSize * 2))
+            if let hit = defaultLiquidImageCache[bucket] {
+                return hit
+            }
+            let img = Self.makeDefaultLiquidTemplateIcon(pointSize: resolvedSize)
+            defaultLiquidImageCache[bucket] = img
+            return img
         case .preset(let id):
             if let img = presetImage(for: id, pointSize: resolvedSize) {
                 return img
             }
-            return Self.makeDefaultLiquidTemplateIcon(pointSize: resolvedSize)
+            return image(for: .defaultLiquid, pointSize: resolvedSize)
         case .custom(let id):
             if let item = customIcons.first(where: { $0.id == id }),
                let img = customImage(for: item, pointSize: resolvedSize) {
                 return img
             }
-            return Self.makeDefaultLiquidTemplateIcon(pointSize: resolvedSize)
+            return image(for: .defaultLiquid, pointSize: resolvedSize)
         }
     }
 

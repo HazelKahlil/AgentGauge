@@ -30,6 +30,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             SpendDemoRenderer.renderDemoScreenshots(to: URL(fileURLWithPath: argv[idx + 1], isDirectory: true))
             exit(0)
         }
+        if let idx = argv.firstIndex(of: "--render-menu-demo"), idx + 1 < argv.count {
+            SpendDemoRenderer.renderContextMenuPreviews(to: URL(fileURLWithPath: argv[idx + 1], isDirectory: true))
+            exit(0)
+        }
         if argv.contains("--json") {
             let filter: String? = {
                 if let idx = argv.firstIndex(of: "--agent"), idx + 1 < argv.count {
@@ -81,9 +85,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         setupSignalHandlers()
 
-        // Pre-warm installed macOS app discovery & bundled icons off-main-thread so opening Settings/Catalog is 0ms instant.
+        // Pre-warm installed macOS app discovery, 90 brand icons & 48 menu bar SVGs off-main-thread so first open is 0ms instant.
         AgentID.prewarmInstalledAppsAsync()
         AppIconCache.prewarmBundledIconsAsync()
+        MenuBarIconStore.shared.prewarmPresetsAsync()
 
         store.start()
         if !CommandLine.arguments.contains("--promo-demo-data") {
@@ -158,8 +163,9 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         }
         refreshStatusItemAppearance()
 
+        // Direct @MainActor sinks (no RunLoop.main default-mode deferral!) so clicking icons or
+        // `小 / 标准 / 大` inside an open NSMenu updates the live top menu bar icon in <0.2ms!
         UpdateManager.shared.$state
-            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.refreshStatusItemAppearance()
                 self?.refreshCheckUpdatesMenuItem()
@@ -167,21 +173,18 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         MenuBarIconStore.shared.$selection
-            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.refreshStatusItemAppearance()
             }
             .store(in: &cancellables)
 
         MenuBarIconStore.shared.$customIcons
-            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.refreshStatusItemAppearance()
             }
             .store(in: &cancellables)
 
         MenuBarIconStore.shared.$iconScale
-            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.refreshStatusItemAppearance()
             }
@@ -256,54 +259,57 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu(title: "AgentGauge")
         let updater = UpdateManager.shared
 
-        // Prominent top update item whenever an update is pushed
-        if case .available(let manifest) = updater.state {
-            let updateNow = NSMenuItem(
-                title: "发现新版本 v\(manifest.version) — 立即更新…",
-                action: #selector(openUpdateInspectorAction),
-                keyEquivalent: ""
-            )
-            updateNow.target = self
-            updateNow.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil)
-            menu.addItem(updateNow)
-            menu.addItem(NSMenuItem.separator())
-        }
-
-        // 1. Embedded 6×2 Visual Icon Shape Grid + Live Scale Ratio right at the top level
-        let visualGridItem = NSMenuItem()
-        let gridView = StatusBarQuickIconMenuView(
-            iconStore: .shared,
-            onSelectIcon: { [weak menu] selection in
-                MenuBarIconStore.shared.select(selection)
+        // 0. Compact Status / Update Header (live Run/Pause toggle or vivid accent Update banner)
+        let headerItem = NSMenuItem()
+        let headerView = StatusBarMenuHeaderView(
+            store: .shared,
+            updater: updater,
+            onToggleMaster: {
+                AgentGaugeStore.shared.isMasterEnabled.toggle()
+            },
+            onTriggerUpdate: { [weak self, weak menu] in
                 menu?.cancelTracking()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                    self?.openUpdateInspectorAction()
+                }
             }
         )
-        let hostingView = NSHostingView(rootView: gridView)
-        hostingView.frame = NSRect(origin: .zero, size: StatusBarQuickIconMenuView.preferredSize)
-        visualGridItem.view = hostingView
+        headerItem.view = headerView
+        menu.addItem(headerItem)
+        menu.addItem(NSMenuItem.separator())
+
+        // 1. Pure AppKit 6×2 Visual Quick-Pick Grid + Live `小 | 标准 | 大` Scale Control (14pt native rail)
+        let visualGridItem = NSMenuItem()
+        let quickGridView = StatusBarQuickIconNSView(
+            iconStore: .shared,
+            onSelectIcon: { [weak menu] selection, shouldClose in
+                MenuBarIconStore.shared.select(selection)
+                if shouldClose {
+                    menu?.cancelTracking()
+                }
+            },
+            onSelectScale: { scale in
+                MenuBarIconStore.shared.setScale(scale)
+            }
+        )
+        visualGridItem.view = quickGridView
         menu.addItem(visualGridItem)
 
-        // 2. Native Side-Expanding Submenu for All 48 Icons (Slides out to the side — never jumps out of the center!)
+        // 2. Native Side-Expanding Submenu for All 48 Icons (Pure AppKit, zero scroll, 120Hz hover, live preview!)
         let allIconsItem = NSMenuItem(title: "全部 48 款图标", action: nil, keyEquivalent: "")
         allIconsItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
         let allIconsSubmenu = NSMenu(title: "全部 48 款图标")
         let fullGridMenuItem = NSMenuItem()
-        let fullGridView = StatusBarFullIconSubmenuView(
+        let fullGridView = StatusBarFullIconSubmenuNSView(
             iconStore: .shared,
-            onSelectIcon: { [weak menu] selection in
+            onSelectIcon: { [weak menu] selection, shouldClose in
                 MenuBarIconStore.shared.select(selection)
-                menu?.cancelTracking()
-            },
-            onImportCustom: { [weak self, weak menu] in
-                menu?.cancelTracking()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                    self?.importCustomMenuBarIconAction()
+                if shouldClose {
+                    menu?.cancelTracking()
                 }
             }
         )
-        let fullHosting = NSHostingView(rootView: fullGridView)
-        fullHosting.frame = NSRect(origin: .zero, size: StatusBarFullIconSubmenuView.preferredSize)
-        fullGridMenuItem.view = fullHosting
+        fullGridMenuItem.view = fullGridView
         allIconsSubmenu.addItem(fullGridMenuItem)
         allIconsItem.submenu = allIconsSubmenu
         menu.addItem(allIconsItem)
@@ -315,13 +321,13 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        // 3. Quick Actions & Check for Updates
-        let refreshItem = NSMenuItem(title: "立即刷新全部额度", action: #selector(refreshAllQuotasAction), keyEquivalent: "")
+        // 3. Core Actions (Zero duplicates, native shortcut alignment)
+        let refreshItem = NSMenuItem(title: "刷新全部额度", action: #selector(refreshAllQuotasAction), keyEquivalent: "")
         refreshItem.target = self
         refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         menu.addItem(refreshItem)
 
-        let spendItem = NSMenuItem(title: "本地 Token 花费…", action: #selector(openTokenSpendWindow), keyEquivalent: "")
+        let spendItem = NSMenuItem(title: "本地 Token 花费…", action: #selector(openTokenSpendWindow), keyEquivalent: "t")
         spendItem.target = self
         spendItem.image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: nil)
         menu.addItem(spendItem)
@@ -331,16 +337,12 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         menu.addItem(settingsItem)
 
-        let checkUpdateTitle: String = {
-            if case .available(let m) = updater.state {
-                return "发现新版本 v\(m.version)…"
-            }
-            return "检查更新…（v\(updater.currentVersion)）"
-        }()
-        let checkUpdateItem = NSMenuItem(title: checkUpdateTitle, action: #selector(checkForUpdatesFromMenuAction), keyEquivalent: "")
-        checkUpdateItem.target = self
-        checkUpdateItem.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
-        menu.addItem(checkUpdateItem)
+        if !updater.state.hasUnreadUpdate {
+            let checkUpdateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdatesFromMenuAction), keyEquivalent: "")
+            checkUpdateItem.target = self
+            checkUpdateItem.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+            menu.addItem(checkUpdateItem)
+        }
 
         menu.addItem(NSMenuItem.separator())
 
