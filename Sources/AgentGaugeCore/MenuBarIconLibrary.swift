@@ -187,82 +187,92 @@ public final class MenuBarIconStore: ObservableObject {
     private static let recentsDefaultsKey = "AgentGauge.menuBarIconRecents.v1"
     private static let scaleDefaultsKey = "AgentGauge.menuBarIconScale.v1"
 
-    /// Complete 48 curated monochrome template icons bundled in `Resources/MenuBarIcons/`.
+    /// Complete 60 curated monochrome template SVG icons bundled in `Resources/MenuBarIcons/`.
     public static let presets: [MenuBarIconPreset] = [
-        // Row 1 · 液位量规 / Gauges (8)
-        .init(id: "gauge-tank-drop", title: "液位水滴槽", englishTitle: "Liquid Tank", category: .gauges, keywords: ["water", "tank", "drop", "水", "液位", "默认"]),
-        .init(id: "gauge-dial-wave", title: "液位表盘", englishTitle: "Liquid Dial", category: .gauges, keywords: ["dial", "meter", "gauge", "表盘", "仪表"]),
-        .init(id: "gauge-capsule", title: "液位胶囊", englishTitle: "Liquid Capsule", category: .gauges, keywords: ["pill", "capsule", "胶囊", "药丸"]),
-        .init(id: "gauge-flask-tri", title: "三角烧瓶", englishTitle: "Erlenmeyer Flask", category: .gauges, keywords: ["lab", "flask", "science", "实验", "烧瓶"]),
-        .init(id: "gauge-flask-round", title: "圆底烧瓶", englishTitle: "Round Flask", category: .gauges, keywords: ["potion", "flask", "chemistry", "炼金", "烧瓶"]),
-        .init(id: "gauge-beaker", title: "刻度烧杯", englishTitle: "Graduated Beaker", category: .gauges, keywords: ["beaker", "measure", "刻度", "量杯"]),
-        .init(id: "gauge-cup-drop", title: "滴注液杯", englishTitle: "Drip Vessel", category: .gauges, keywords: ["cup", "drop", "wave", "水杯", "液面"]),
-        .init(id: "gauge-dual-pill", title: "双柱量规", englishTitle: "Dual Gauge", category: .gauges, keywords: ["dual", "twin", "bars", "双池", "双柱"]),
+        // 液位量规 / Gauges (15)
+        .init(id: "gauge-dial-wave", title: "液位表盘", englishTitle: "Liquid Dial", category: .gauges, keywords: ["dial", "wave", "gauge", "表盘", "液位"]),
+        .init(id: "gauge-bar-vertical", title: "竖向刻度柱", englishTitle: "Vertical Gauge", category: .gauges, keywords: ["bar", "vertical", "meter", "刻度", "量柱"]),
+        .init(id: "gauge-dial-drop", title: "水波仪表盘", englishTitle: "Wave Dial", category: .gauges, keywords: ["dial", "water", "meter", "水波", "仪表"]),
+        .init(id: "gauge-beaker", title: "刻度烧杯", englishTitle: "Graduated Beaker", category: .gauges, keywords: ["beaker", "lab", "measure", "烧杯", "量杯"]),
+        .init(id: "gauge-dual-pill", title: "双柱量规", englishTitle: "Dual Pill Gauge", category: .gauges, keywords: ["dual", "twin", "pill", "双柱", "双池"]),
+        .init(id: "gauge-dual-capsule", title: "双液位胶囊", englishTitle: "Dual Capsules", category: .gauges, keywords: ["capsule", "dual", "level", "胶囊", "双池"]),
+        .init(id: "gauge-flask-bubbles", title: "气泡圆底瓶", englishTitle: "Bubble Flask", category: .gauges, keywords: ["flask", "potion", "bubble", "烧瓶", "气泡"]),
+        .init(id: "gauge-fuel-50", title: "燃油余量表", englishTitle: "Fuel Gauge", category: .gauges, keywords: ["fuel", "50%", "quota", "油表", "余量"]),
+        .init(id: "gauge-barrel-tube", title: "储液桶量计", englishTitle: "Tank Barrel", category: .gauges, keywords: ["barrel", "tank", "drum", "油桶", "液位"]),
+        .init(id: "gauge-twin-tanks", title: "双联液位罐", englishTitle: "Twin Tanks", category: .gauges, keywords: ["tank", "twin", "dual", "双罐", "双池"]),
+        .init(id: "gauge-chat-level", title: "液位气泡框", englishTitle: "Level Bubble", category: .gauges, keywords: ["chat", "bubble", "wave", "气泡", "对话"]),
+        .init(id: "gauge-drop-dial", title: "水滴刻度盘", englishTitle: "Droplet Dial", category: .gauges, keywords: ["drop", "water", "dial", "水滴", "表盘"]),
+        .init(id: "gauge-wave-pulse", title: "液位脉冲屏", englishTitle: "Wave Pulse", category: .gauges, keywords: ["pulse", "wave", "monitor", "脉冲", "心电"]),
+        .init(id: "gauge-speed-ring", title: "极简表盘", englishTitle: "Minimal Dial", category: .gauges, keywords: ["speed", "dial", "minimal", "表盘", "极简"]),
+        .init(id: "gauge-tachometer", title: "指针转速表", englishTitle: "Tachometer", category: .gauges, keywords: ["speed", "rpm", "rate", "转速", "速率"]),
 
-        // Row 2 · AI 智能体 / Agents (8)
-        .init(id: "agent-bot-smile", title: "微笑机器人", englishTitle: "Smile Bot", category: .agents, keywords: ["robot", "bot", "ai", "机器人", "智能体"]),
-        .init(id: "agent-bot-drop", title: "水滴助手", englishTitle: "Droplet Bot", category: .agents, keywords: ["robot", "assistant", "water", "助手"]),
-        .init(id: "agent-monitor", title: "微笑屏幕", englishTitle: "Smile Monitor", category: .agents, keywords: ["screen", "mac", "desktop", "电脑", "屏幕"]),
-        .init(id: "agent-brain", title: "神经网络", englishTitle: "Neural Brain", category: .agents, keywords: ["brain", "neural", "llm", "大脑", "思考"]),
-        .init(id: "agent-rover", title: "巡检小车", englishTitle: "Rover Bot", category: .agents, keywords: ["rover", "droid", "wheel", "小车", "机器人"]),
-        .init(id: "agent-bulb", title: "灵感灯泡", englishTitle: "Idea Bulb", category: .agents, keywords: ["idea", "light", "spark", "灵感", "灯泡"]),
-        .init(id: "agent-astro-cat", title: "宇航猫", englishTitle: "Astro Cat", category: .agents, keywords: ["cat", "space", "astronaut", "猫", "太空"]),
-        .init(id: "agent-drone", title: "无人机", englishTitle: "Agent Drone", category: .agents, keywords: ["drone", "fly", "autonomous", "飞行", "无人"]),
+        // 算力仪表 / Compute (11)
+        .init(id: "compute-terminal-box", title: "终端窗口", englishTitle: "Terminal Box", category: .compute, keywords: ["cli", "terminal", "code", "终端", "代码"]),
+        .init(id: "compute-terminal-chat", title: "星光终端", englishTitle: "Spark Terminal", category: .compute, keywords: ["cli", "terminal", "ai", "spark", "终端", "星光"]),
+        .init(id: "compute-meter-case", title: "算力仪表箱", englishTitle: "Meter Briefcase", category: .compute, keywords: ["case", "work", "meter", "公文包", "工具箱"]),
+        .init(id: "compute-radar", title: "扫描雷达", englishTitle: "Radar Scope", category: .compute, keywords: ["radar", "scan", "monitor", "雷达", "监测"]),
+        .init(id: "compute-donut-chart", title: "环形占比图", englishTitle: "Donut Chart", category: .compute, keywords: ["chart", "pie", "donut", "环形", "占比"]),
+        .init(id: "compute-signal-bars", title: "阶梯柱状图", englishTitle: "Signal Bars", category: .compute, keywords: ["bars", "signal", "stats", "柱状", "统计"]),
+        .init(id: "compute-api-coins", title: "API 币堆", englishTitle: "API Stack", category: .compute, keywords: ["api", "token", "coin", "cost", "花费", "金币"]),
+        .init(id: "compute-api-meter", title: "API 额度槽", englishTitle: "API Meter", category: .compute, keywords: ["api", "quota", "percent", "额度", "接口"]),
+        .init(id: "compute-balance-scale", title: "算力天平", englishTitle: "Balance Scale", category: .compute, keywords: ["scale", "balance", "cost", "天平", "平衡"]),
+        .init(id: "compute-piggy-bank", title: "算力存钱罐", englishTitle: "Piggy Bank", category: .compute, keywords: ["piggy", "save", "budget", "存钱罐", "省钱"]),
+        .init(id: "compute-bar-screen", title: "图表监控屏", englishTitle: "Chart Monitor", category: .compute, keywords: ["screen", "chart", "dashboard", "监控", "图表"]),
 
-        // Row 3 · 算力 Token / Compute (8)
-        .init(id: "compute-coins", title: "算力币堆", englishTitle: "Token Stack", category: .compute, keywords: ["token", "coin", "cost", "spend", "花费", "金币"]),
-        .init(id: "compute-token-slot", title: "代币卡槽", englishTitle: "Token Slot", category: .compute, keywords: ["token", "slot", "credit", "积分", "额度"]),
-        .init(id: "compute-terminal", title: "微笑终端", englishTitle: "Smile Terminal", category: .compute, keywords: ["cli", "terminal", "shell", "code", "终端", "代码"]),
-        .init(id: "compute-network", title: "节点网络", englishTitle: "Node Mesh", category: .compute, keywords: ["network", "graph", "node", "cluster", "网络", "节点"]),
-        .init(id: "compute-chip", title: "微笑芯片", englishTitle: "Smile Chip", category: .compute, keywords: ["cpu", "gpu", "chip", "silicon", "芯片", "算力"]),
-        .init(id: "compute-meter-bar", title: "分段电量", englishTitle: "Segment Bar", category: .compute, keywords: ["bar", "progress", "quota", "进度", "刻度"]),
-        .init(id: "compute-speed", title: "速度仪表", englishTitle: "Speedometer", category: .compute, keywords: ["speed", "rate", "burn", "rpm", "速率", "仪表"]),
-        .init(id: "compute-cloud-wave", title: "液态云端", englishTitle: "Liquid Cloud", category: .compute, keywords: ["cloud", "api", "sync", "云端", "云"]),
+        // AI 智能 / Agents (6)
+        .init(id: "agent-satellite", title: "信号雷达锅", englishTitle: "Satellite Dish", category: .agents, keywords: ["satellite", "signal", "sync", "卫星", "信号"]),
+        .init(id: "agent-sparkles", title: "AI 星芒", englishTitle: "AI Sparkles", category: .agents, keywords: ["sparkle", "ai", "magic", "gemini", "星芒", "星星"]),
+        .init(id: "agent-node-smile", title: "微笑节点网", englishTitle: "Smile Nodes", category: .agents, keywords: ["node", "network", "agent", "节点", "网络"]),
+        .init(id: "agent-brain-profile", title: "神经网络脑", englishTitle: "Neural Mind", category: .agents, keywords: ["brain", "neural", "llm", "大脑", "思考"]),
+        .init(id: "agent-astro-cat", title: "宇航猫", englishTitle: "Astro Cat", category: .agents, keywords: ["cat", "astro", "space", "宇航", "猫"]),
+        .init(id: "agent-brain-bar", title: "思考进度条", englishTitle: "Mind Meter", category: .agents, keywords: ["brain", "progress", "think", "思考", "进度"]),
 
-        // Row 4 · 效率专注 / Focus (8)
-        .init(id: "focus-carafe", title: "咖啡壶", englishTitle: "Coffee Carafe", category: .focus, keywords: ["coffee", "pot", "brew", "咖啡", "提神"]),
-        .init(id: "focus-mug", title: "热咖啡杯", englishTitle: "Hot Mug", category: .focus, keywords: ["coffee", "tea", "cup", "杯子", "咖啡"]),
-        .init(id: "focus-bean", title: "咖啡豆", englishTitle: "Coffee Bean", category: .focus, keywords: ["coffee", "bean", "caffeine", "咖啡豆"]),
-        .init(id: "focus-battery", title: "格状电池", englishTitle: "Battery Bars", category: .focus, keywords: ["battery", "energy", "power", "电池", "能量"]),
-        .init(id: "focus-hourglass", title: "专注沙漏", englishTitle: "Hourglass", category: .focus, keywords: ["time", "reset", "timer", "沙漏", "倒计时"]),
-        .init(id: "focus-plug", title: "电力插头", englishTitle: "Power Plug", category: .focus, keywords: ["power", "plug", "charge", "插头", "充电"]),
-        .init(id: "focus-thermometer", title: "温度量计", englishTitle: "Thermometer", category: .focus, keywords: ["temp", "heat", "gauge", "温度", "热度"]),
-        .init(id: "focus-faucet", title: "水龙头", englishTitle: "Water Faucet", category: .focus, keywords: ["tap", "water", "flow", "水流", "阀门"]),
+        // 效率生活 / Focus (9)
+        .init(id: "focus-tea-cup", title: "液位茶杯", englishTitle: "Liquid Mug", category: .focus, keywords: ["cup", "tea", "coffee", "茶杯", "水杯"]),
+        .init(id: "focus-teapot", title: "蒸汽茶壶", englishTitle: "Steam Teapot", category: .focus, keywords: ["teapot", "tea", "brew", "茶壶", "泡茶"]),
+        .init(id: "focus-coffee-cup", title: "浓香咖啡杯", englishTitle: "Hot Coffee", category: .focus, keywords: ["coffee", "cup", "hot", "咖啡", "提神"]),
+        .init(id: "focus-hourglass", title: "专注沙漏", englishTitle: "Hourglass", category: .focus, keywords: ["hourglass", "timer", "reset", "沙漏", "倒计时"]),
+        .init(id: "focus-bicycle", title: "轻骑单车", englishTitle: "Bicycle", category: .focus, keywords: ["bike", "bicycle", "ride", "单车", "骑行"]),
+        .init(id: "focus-carafe", title: "手冲咖啡壶", englishTitle: "Coffee Carafe", category: .focus, keywords: ["carafe", "coffee", "pot", "咖啡壶", "手冲"]),
+        .init(id: "focus-mug-steam", title: "暖手咖啡杯", englishTitle: "Steaming Mug", category: .focus, keywords: ["mug", "coffee", "steam", "咖啡杯", "热饮"]),
+        .init(id: "focus-sprout", title: "盆栽嫩芽", englishTitle: "Potted Sprout", category: .focus, keywords: ["plant", "sprout", "grow", "植物", "绿植"]),
+        .init(id: "focus-brew-pot", title: "玻璃茶壶", englishTitle: "Glass Teapot", category: .focus, keywords: ["teapot", "glass", "liquid", "茶壶", "液位"]),
 
-        // Row 5 · 趣味微标 / Mascot (8)
-        .init(id: "mascot-owl", title: "猫头鹰", englishTitle: "Night Owl", category: .mascot, keywords: ["owl", "bird", "night", "熬夜", "猫头鹰"]),
-        .init(id: "mascot-music-cat", title: "耳机猫", englishTitle: "Music Cat", category: .mascot, keywords: ["cat", "headphones", "lofi", "猫", "音乐"]),
-        .init(id: "mascot-duck", title: "小黄鸭", englishTitle: "Rubber Duck", category: .mascot, keywords: ["duck", "debug", "小鸭", "调试"]),
-        .init(id: "mascot-penguin", title: "冰川企鹅", englishTitle: "Ice Penguin", category: .mascot, keywords: ["penguin", "linux", "ice", "企鹅"]),
-        .init(id: "mascot-fox-gear", title: "齿轮狐狸", englishTitle: "Gear Fox", category: .mascot, keywords: ["fox", "gear", "smart", "狐狸"]),
-        .init(id: "mascot-robo-dog", title: "机器小狗", englishTitle: "Robo Dog", category: .mascot, keywords: ["dog", "pet", "robot", "小狗"]),
-        .init(id: "mascot-bear-mug", title: "捧杯小熊", englishTitle: "Coffee Bear", category: .mascot, keywords: ["bear", "coffee", "cute", "小熊"]),
-        .init(id: "mascot-octopus", title: "小章鱼", englishTitle: "Octopus", category: .mascot, keywords: ["octopus", "multi", "agent", "章鱼", "多线程"]),
-
-        // Row 6 · 效率专注 / Focus & Utility (8)
-        .init(id: "focus-book", title: "书签书本", englishTitle: "Bookmark Book", category: .focus, keywords: ["book", "read", "docs", "书", "阅读"]),
-        .init(id: "focus-checklist", title: "待办清单", englishTitle: "Checklist", category: .focus, keywords: ["todo", "list", "task", "清单", "任务"]),
-        .init(id: "focus-gear-smile", title: "微笑齿轮", englishTitle: "Smile Gear", category: .focus, keywords: ["gear", "settings", "auto", "齿轮", "设置"]),
-        .init(id: "focus-compass", title: "指南针", englishTitle: "Compass", category: .focus, keywords: ["compass", "navigate", "explore", "指南针", "方向"]),
-        .init(id: "focus-heart-pulse", title: "心跳脉搏", englishTitle: "Heart Pulse", category: .focus, keywords: ["health", "pulse", "status", "心跳", "状态"]),
-        .init(id: "focus-heart-key", title: "爱心钥匙", englishTitle: "Heart Key", category: .focus, keywords: ["key", "api", "secret", "钥匙", "密钥"]),
-        .init(id: "focus-bell", title: "提示铃铛", englishTitle: "Alert Bell", category: .focus, keywords: ["bell", "alert", "notify", "铃铛", "提醒"]),
-        .init(id: "focus-sprout", title: "盆栽嫩芽", englishTitle: "Potted Sprout", category: .focus, keywords: ["plant", "grow", "focus", "植物", "绿植"]),
+        // 趣味萌宠 / Mascot (19)
+        .init(id: "mascot-owl-face", title: "大眼猫头鹰", englishTitle: "Owl Face", category: .mascot, keywords: ["owl", "night", "bird", "猫头鹰", "熬夜"]),
+        .init(id: "mascot-cat-face", title: "乖巧小猫", englishTitle: "Cute Cat", category: .mascot, keywords: ["cat", "kitty", "pet", "小猫", "猫咪"]),
+        .init(id: "mascot-puppy-face", title: "垂耳小狗", englishTitle: "Cute Puppy", category: .mascot, keywords: ["dog", "puppy", "pet", "小狗", "狗狗"]),
+        .init(id: "mascot-bunny-face", title: "长耳小兔", englishTitle: "Cute Bunny", category: .mascot, keywords: ["rabbit", "bunny", "cute", "兔子", "小兔"]),
+        .init(id: "mascot-bear-face", title: "圆耳小熊", englishTitle: "Cute Bear", category: .mascot, keywords: ["bear", "cute", "pet", "小熊", "熊"]),
+        .init(id: "mascot-fox-face", title: "灵动小狐", englishTitle: "Cute Fox", category: .mascot, keywords: ["fox", "smart", "cute", "狐狸", "小狐"]),
+        .init(id: "mascot-crown-octopus", title: "皇冠小章鱼", englishTitle: "Crown Octopus", category: .mascot, keywords: ["octopus", "crown", "king", "章鱼", "皇冠"]),
+        .init(id: "mascot-whale", title: "喷水鲸鱼", englishTitle: "Spout Whale", category: .mascot, keywords: ["whale", "ocean", "water", "鲸鱼", "海洋"]),
+        .init(id: "mascot-squirrel", title: "捧果松鼠", englishTitle: "Squirrel", category: .mascot, keywords: ["squirrel", "acorn", "cute", "松鼠"]),
+        .init(id: "mascot-bird", title: "枝头小鸟", englishTitle: "Songbird", category: .mascot, keywords: ["bird", "fly", "tweet", "小鸟", "鸟"]),
+        .init(id: "mascot-hedgehog", title: "小刺猬", englishTitle: "Hedgehog", category: .mascot, keywords: ["hedgehog", "cute", "pet", "刺猬"]),
+        .init(id: "mascot-dolphin", title: "跃海海豚", englishTitle: "Dolphin", category: .mascot, keywords: ["dolphin", "wave", "ocean", "海豚"]),
+        .init(id: "mascot-snail", title: "慢行蜗牛", englishTitle: "Snail", category: .mascot, keywords: ["snail", "slow", "shell", "蜗牛"]),
+        .init(id: "mascot-dino", title: "小恐龙", englishTitle: "Little Dino", category: .mascot, keywords: ["dino", "dinosaur", "trex", "恐龙"]),
+        .init(id: "mascot-owl-stand", title: "站姿猫头鹰", englishTitle: "Standing Owl", category: .mascot, keywords: ["owl", "bird", "wise", "猫头鹰"]),
+        .init(id: "mascot-music-cat", title: "耳机猫", englishTitle: "Music Cat", category: .mascot, keywords: ["cat", "headphones", "lofi", "耳机猫", "音乐"]),
+        .init(id: "mascot-robo-dog", title: "天线小狗", englishTitle: "Robo Dog", category: .mascot, keywords: ["dog", "robot", "antenna", "机器狗", "小狗"]),
+        .init(id: "mascot-octopus", title: "微笑小章鱼", englishTitle: "Smile Octopus", category: .mascot, keywords: ["octopus", "multi", "agent", "章鱼"]),
+        .init(id: "mascot-ruler-owl", title: "刻度猫头鹰", englishTitle: "Ruler Owl", category: .mascot, keywords: ["owl", "ruler", "gauge", "刻度", "猫头鹰"]),
     ]
 
     /// Hand-picked quick-switch favorites covering all 5 visual categories.
     public static let quickFavoritePresetIDs: [String] = [
-        "gauge-tank-drop",
         "gauge-dial-wave",
-        "agent-bot-smile",
-        "compute-terminal",
-        "compute-chip",
-        "compute-coins",
-        "focus-mug",
+        "gauge-fuel-50",
+        "compute-terminal-chat",
+        "compute-api-meter",
+        "agent-sparkles",
+        "agent-astro-cat",
+        "focus-coffee-cup",
         "focus-hourglass",
-        "mascot-music-cat",
-        "mascot-duck",
-        "focus-sprout",
+        "mascot-cat-face",
+        "mascot-whale",
+        "mascot-dino",
     ]
 
     @Published public private(set) var selection: MenuBarIconSelection
@@ -481,7 +491,7 @@ public final class MenuBarIconStore: ObservableObject {
         customImageCache = customImageCache.filter { !$0.key.hasPrefix(prefix) }
     }
 
-    /// Pre-loads all 48 lightweight SVG templates off `@MainActor` on launch so the very first
+    /// Pre-loads all 60 curated lightweight SVG templates off `@MainActor` on launch so the very first
     /// right-click menu open has 0ms disk I/O and 0ms XML parsing latency.
     public func prewarmPresetsAsync() {
         guard !didPrewarm else { return }

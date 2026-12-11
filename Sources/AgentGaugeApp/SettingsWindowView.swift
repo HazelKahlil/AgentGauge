@@ -1155,12 +1155,12 @@ struct SettingsWindowView: View {
 
             Divider().padding(.leading, 12).opacity(0.42)
 
-            // 2.5. 菜单栏图标（48 款轻量矢量微标 + 默认液位 + 自定义导入，右键顶部图标也可秒切）
+            // 2.5. 菜单栏图标（60 款精选矢量微标 + 默认液位 + 自定义导入，右键顶部图标也可秒切）
             HStack(alignment: .center, spacing: 8) {
                 Text("菜单栏图标")
                     .font(.system(size: 12))
                     .fixedSize()
-                    .help("自定义顶部菜单栏图标（内置 48 款轻量矢量微标与默认液位，支持自定义导入，也可直接右键顶部菜单栏图标快捷切换）")
+                    .help("自定义顶部菜单栏图标（内置 60 款精选矢量微标与默认液位，支持自定义导入，也可直接右键顶部菜单栏图标快捷切换）")
 
                 Spacer(minLength: 6)
 
@@ -1207,7 +1207,7 @@ struct SettingsWindowView: View {
                 .focusEffectDisabled()
                 .onHover { isMenuBarIconTriggerHovered = $0 }
                 .accessibilityLabel("菜单栏图标：\(iconStore.currentSelectionTitle)，点击更换")
-                .help("点击在侧边展开 48 款矢量菜单栏图标库或导入自定义图标（右键顶部菜单栏图标亦可直接选择）")
+                .help("点击在侧边展开 60 款精选矢量菜单栏图标库或导入自定义图标（右键顶部菜单栏图标亦可直接选择）")
                 .popover(isPresented: $showMenuBarIconPicker, arrowEdge: .trailing) {
                     MenuBarIconPickerSheet(iconStore: iconStore, isPresented: $showMenuBarIconPicker)
                 }

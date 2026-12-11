@@ -85,7 +85,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         setupSignalHandlers()
 
-        // Pre-warm installed macOS app discovery, 90 brand icons & 48 menu bar SVGs off-main-thread so first open is 0ms instant.
+        // Pre-warm installed macOS app discovery, 90 brand icons & 60 curated menu bar SVGs off-main-thread so first open is 0ms instant.
         AgentID.prewarmInstalledAppsAsync()
         AppIconCache.prewarmBundledIconsAsync()
         MenuBarIconStore.shared.prewarmPresetsAsync()
@@ -295,10 +295,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         visualGridItem.view = quickGridView
         menu.addItem(visualGridItem)
 
-        // 2. Native Side-Expanding Submenu for All 48 Icons (Pure AppKit, zero scroll, 120Hz hover, live preview!)
-        let allIconsItem = NSMenuItem(title: "全部 48 款图标", action: nil, keyEquivalent: "")
+        // 2. Native Side-Expanding Submenu for All 60 Curated Icons (Pure AppKit, zero scroll, 120Hz hover, live preview!)
+        let allIconsItem = NSMenuItem(title: "全部 \(MenuBarIconStore.presets.count) 款图标", action: nil, keyEquivalent: "")
         allIconsItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
-        let allIconsSubmenu = NSMenu(title: "全部 48 款图标")
+        let allIconsSubmenu = NSMenu(title: "全部 \(MenuBarIconStore.presets.count) 款图标")
         let fullGridMenuItem = NSMenuItem()
         let fullGridView = StatusBarFullIconSubmenuNSView(
             iconStore: .shared,

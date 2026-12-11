@@ -12,11 +12,11 @@ final class MenuBarIconTests: XCTestCase {
             .deletingLastPathComponent() // Repo root
     }
 
-    func testAll48PresetSVGsExistLoadCleanlyAndRespectTemplateAlpha() throws {
+    func testAll60CuratedPresetSVGsExistLoadCleanlyAndRespectTemplateAlpha() throws {
         let iconsDir = repoRoot.appendingPathComponent("Resources/MenuBarIcons", isDirectory: true)
-        XCTAssertEqual(MenuBarIconStore.presets.count, 48, "Expected exact 48 curated presets")
+        XCTAssertEqual(MenuBarIconStore.presets.count, 60, "Expected exact 60 curated presets")
         let uniqueIDs = Set(MenuBarIconStore.presets.map(\.id))
-        XCTAssertEqual(uniqueIDs.count, 48, "All preset IDs must be unique")
+        XCTAssertEqual(uniqueIDs.count, 60, "All preset IDs must be unique")
 
         let suiteName = "AgentGauge.MenuBarIconTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

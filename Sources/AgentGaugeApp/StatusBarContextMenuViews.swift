@@ -511,7 +511,7 @@ final class StatusBarQuickIconNSView: NSView {
 
 @MainActor
 final class StatusBarFullIconSubmenuNSView: NSView {
-    static let preferredSize = NSSize(width: 396, height: 394)
+    static let preferredSize = NSSize(width: 432, height: 422)
 
     private enum FilterTab: Equatable {
         case category(MenuBarIconCategory)
@@ -536,14 +536,14 @@ final class StatusBarFullIconSubmenuNSView: NSView {
     private var cancellables = Set<AnyCancellable>()
 
     private let outerX: CGFloat = 14
-    private let cols = 7
-    private let tileW: CGFloat = 48
-    private let tileH: CGFloat = 38
-    private let gapX: CGFloat = 5.33
-    private let gapY: CGFloat = 5
+    private let cols = 8
+    private let tileW: CGFloat = 46
+    private let tileH: CGFloat = 36
+    private let gapX: CGFloat = 5.14
+    private let gapY: CGFloat = 4.5
     private let pillsTop: CGFloat = 32
-    private let gridTop: CGFloat = 62
-    private let footerTop: CGFloat = 365
+    private let gridTop: CGFloat = 61
+    private let footerTop: CGFloat = 393
 
     override var isFlipped: Bool { true }
 
@@ -575,7 +575,7 @@ final class StatusBarFullIconSubmenuNSView: NSView {
     private var visibleSelections: [MenuBarIconSelection] {
         switch activeTab {
         case .custom:
-            return Array(iconStore.customIcons.prefix(49).map { .custom($0.id) })
+            return Array(iconStore.customIcons.prefix(64).map { .custom($0.id) })
         case .category(let cat):
             var list: [MenuBarIconSelection] = []
             if cat == .all || cat == .gauges {
@@ -583,6 +583,11 @@ final class StatusBarFullIconSubmenuNSView: NSView {
             }
             let matching = MenuBarIconStore.presets.filter { cat == .all || $0.category == cat }
             list.append(contentsOf: matching.map { .preset($0.id) })
+            if cat == .all {
+                // 8×8 = 64 slots: 1 default + 60 curated presets leaves 3 inline slots for custom icons without scrolling
+                let remaining = max(0, 64 - list.count)
+                list.append(contentsOf: iconStore.customIcons.prefix(remaining).map { .custom($0.id) })
+            }
             return list
         }
     }
