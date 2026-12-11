@@ -63,6 +63,7 @@
 
 ## v2.1.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
+- **多账号持久化计费账本、Antigravity WAL 修复、90/90 全量图标与 ⌘V 粘贴修复（`v2.1.0`）**：按 `thread_id` 零重算回补 Codex 历史数据库，修复关闭态 WAL 模式 Antigravity IDE/CLI 数据库漏读，新增 **WorkBuddy** 与 **Grok CLI / Build** 解析（扩展至 16 类客户端）及 2026 主力模型牌价；上线永不遗忘的多账号分类账本、菜单栏「按工具 / 按账号」切换与「今年」统计；补齐全部 90/90 高清品牌图标，彻底修复全局 `⌘V` 粘贴并加速 DeepSeek 直连识别与多核并行扫描；同步整合 Grok Build v3.33+ 加密凭据解密、`Gemini.app` 原生用量面板直读与 Codex CLI 失效软链自愈。
 - **本地 Token 花费统计引擎、菜单栏「花费」标签与透明审计详情窗（`v2.0.0`）**：100% 本地解析 `Claude Code`、`Codex`、`Antigravity`、`Antigravity CLI`、`Gemini CLI`、`OpenCode`、`Kimi Code`、`Hermes`、`Pi Agent`、`Cline / Roo`、`Qwen Code`、`Factory Droid`、`Amp` 与 `OpenClaw` 共 14 类客户端本地日志；支持阶梯与缓存计费、USD/CNY 切换、菜单栏居中 `额度 | 花费` 切换（`今日 · 7天 · 30天 · All`）与独立毛玻璃明细/审计窗口（每日/每小时柱图、90 天热力图、逐源去重透明审计），并借助增量二进制文件缓存（`TokenSpendFileCache`）与后台预热实现十余 GB 日志约 325 ms 温刷与 `0 ms` 秒开。
 - **90 款 AI 服务与自建网关、44 官方状态源、耗尽预测与 `--json` CLI（`v2.0.0`）**：全面扩展至 37 款编程智能体/IDE、34 款大模型订阅与 19 款 API 余额/自建网关（`sub2api`、`New API`、`LiteLLM`、`Bifrost`、`LLM Proxy`、`OpenAI Platform`、`xAI API`、`Vercel AI Gateway`、`SiliconFlow` 等），内置 44 个官方服务状态页聚合、耗尽速率预测、按需本地通知（默认关闭）、`0600` 凭据保险箱、一键脱敏诊断与 `--json` CLI 输出；同时精简设置页冗余的「水波动态」静止选项，默认固定灵动水波（继续尊重系统减弱动态效果）并将设置窗高度收紧至 `556pt`。
 - **Kimi Code 桌面端 Dock 识别、`Grok Build (Cursor)` 自适应与默认浏览器直连同步（`v1.4.1 – v1.4.3`）**：补全 `com.kimi.code.desktop` 首位主 ID 并打通 `/coding/v1/me` 昵称与套餐等级识别；升级 Cursor 槽位为智能自适应 `Grok Build (Cursor)` 并支持与独立 `Grok Bot` 双图标并存；升级默认浏览器无痕直连登录同步、磁盘权限自动接续与子进程环境净化。
@@ -129,7 +130,7 @@ cd AgentGauge
 | **API 余额与自建网关** | **19** | sub2api, New API, LiteLLM, Bifrost, LLM Proxy, OpenAI Platform, xAI API, Vercel AI Gateway, SiliconFlow (国际站 / 中国站), DeepInfra, Venice AI, Hyper (Charm), Atlas Cloud, Neuralwatt, ClawRouter, TrustedRouter, ZenMux, Tripo 3D |
 
 ### 进阶额度监控能力
-- **本地 Token 花费统计与口径审计（14 类客户端）**：纯本地零上传解析多客户端会话日志，内置阶梯/缓存单价与增量二进制缓存（点击 `0 ms` 秒开），菜单栏支持 `今日 · 7天 · 30天 · All` 视图切换，并可打开原生居中毛玻璃明细与审计窗口查看 90 天热力图与逐源去重核对。
+- **本地 Token 花费统计与口径审计（16 类客户端）**：纯本地零上传解析多客户端会话日志，支持 Codex 历史库回补、Antigravity WAL 数据库只读恢复与永不遗忘的多账号分类账本；内置 2026 主力模型阶梯/缓存单价与多核增量缓存，菜单栏支持 `今日 · 7天 · 30天 · 今年 · All` 与 `按工具 / 按账号` 视图切换，并可打开原生居中毛玻璃明细与审计窗口查看热力图、多账号卡片与逐源去重核对。
 - **44 个官方服务状态页实时聚合**：覆盖 12 类官方状态平台（Statuspage、incident.io、Flashcat、Better Stack、Instatus、Upptime、Gatus、UptimeRobot、OpenCode、DeepInfra、IBM Bob、Google Cloud），按 Feed 去重缓存（5 分钟 TTL）。
 - **耗尽速率预测（Burn-Rate Forecast）**：针对报告真实周期长度的限额窗口自动估算预计耗尽剩余时间，在菜单栏、悬停卡片与详情页提前预警。
 - **按需本地通知预警（默认关闭）**：支持低额度阈值、额度满血重置恢复、连续探测失败与官方服务故障四类去重提醒。

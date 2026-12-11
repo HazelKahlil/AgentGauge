@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 本地 Token 花费统计、90 款 AI 服务与网关及 44 官方状态源}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 多账号持久化计费账本、90/90 全量图标、⌘V 粘贴修复与并行加速}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,9 +170,9 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "全新本地 Token 花费统计引擎（14 类客户端）：菜单栏顶部新增「额度 | 花费」切换（支持 今日 · 7天 · 30天 · All）与独立毛玻璃明细/审计窗口（90 天热力图、阶梯与缓存计费、USD/CNY 切换及增量二进制缓存 0ms 秒开）。",
-        "监控生态扩展至 90 款 AI 服务与自建网关（37 编程智能体/IDE + 34 大模型订阅 + 19 API 余额与自建网关），新增 44 个官方服务状态页聚合、耗尽速率预测、按需本地通知、0600 凭据保险箱与 --json CLI 输出。",
-        "精简设置面板：移除冗余的「水波动态（静止）」开关改为默认固定灵动水波（尊重系统减弱动态效果），同步收紧设置窗口高度并包含 14 项 Token 花费准确性与并发安全修复。"
+        "多账号持久化计费账本（16 类客户端）：回补 Codex 历史 SQLite 库、修复 Antigravity 关闭态 WAL 数据库 99% 漏读、新增 WorkBuddy 与 Grok 解析及 2026 主力模型牌价；跨账号自动归类、日志轮转不丢历史、同号严格去重，菜单栏新增「按工具 / 按账号」与「今年」统计。",
+        "补齐全部 90/90 高清模型图标、彻底修复 ⌘V 无法粘贴 API Key（附一键粘贴与自动清洗），优化 DeepSeek / Kimi 秒级直连识别及 20–50 倍多核并行扫描与 120Hz 界面流畅度。",
+        "整合社区修复：支持 Grok Build v3.33+ 加密凭据静默解密（后台不弹窗）、Gemini.app 原生用量面板读取与 5 分钟读数保留、Codex CLI 失效软链自动恢复。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
