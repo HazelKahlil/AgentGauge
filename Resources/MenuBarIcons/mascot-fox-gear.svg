@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <mask id="m-fox" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect x="0" y="0" width="24" height="24" fill="#fff" stroke="none"/>
+      <path d="M6.8 13.0 L11.5 17.6 L16.2 13.0 L13.5 12.2 L11.5 13.8 L9.5 12.2 Z" fill="#000" stroke="none"/>
+      <circle cx="9.1" cy="10.3" r="1.05" fill="#000" stroke="none"/>
+      <circle cx="13.9" cy="10.3" r="1.05" fill="#000" stroke="none"/>
+      <circle cx="18.0" cy="18.2" r="1.0" fill="#000" stroke="none"/>
+    </mask>
+  </defs>
+  <g mask="url(#m-fox)">
+    <path d="M4.8 4.4 L9.2 7.2 H13.8 L18.2 4.4 L17.6 11.4 C17.4 14.8 14.8 17.2 11.5 18.4 C8.2 17.2 5.6 14.8 5.4 11.4 Z" fill="#000" stroke="none"/>
+    <circle cx="18.0" cy="18.2" r="2.4" fill="#000" stroke="none"/>
+  </g>
+</svg>

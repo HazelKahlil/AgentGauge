@@ -447,12 +447,14 @@ enum SettingsWindowMetrics {
     static let concentricCornerRadius: CGFloat = 18
     static let headerActionsWidth: CGFloat = 108
     static let preferenceControlWidth: CGFloat = 186
-    static let baseHeight: CGFloat = 556
+    static let baseHeight: CGFloat = 590
     static let permissionExtraHeight: CGFloat = 45
+    static let updateBannerExtraHeight: CGFloat = 44
 
-    static func height(accessibilityTrusted: Bool) -> CGFloat {
+    static func height(accessibilityTrusted: Bool, hasUpdateBanner: Bool = false) -> CGFloat {
         var h = baseHeight
         if !accessibilityTrusted { h += permissionExtraHeight }
+        if hasUpdateBanner { h += updateBannerExtraHeight }
         return h
     }
 }
@@ -462,19 +464,26 @@ enum SettingsWindowMetrics {
 struct SettingsWindowView: View {
     @ObservedObject var store = AgentGaugeStore.shared
     @ObservedObject var updater = UpdateManager.shared
+    @ObservedObject var iconStore = MenuBarIconStore.shared
     @State private var isLogsExpanded = false
     @AppStorage("AgentGauge.didUseColorWheel.v2") private var didUseColorWheel = false
     @State private var showCatalog = false
     @State private var showBadgeStudio = false
+    @State private var showMenuBarIconPicker = false
     @State private var showMonitoringSheet = false
     @State private var showUpdatePopover = false
     @State private var isSelectBarHovered = false
     @State private var isBadgeTriggerHovered = false
+    @State private var isMenuBarIconTriggerHovered = false
+    @State private var isVersionPillHovered = false
     var onHeightChange: ((CGFloat) -> Void)?
     var onOpenTokenSpend: (() -> Void)? = nil
 
     private var currentHeight: CGFloat {
-        SettingsWindowMetrics.height(accessibilityTrusted: store.accessibilityTrusted)
+        SettingsWindowMetrics.height(
+            accessibilityTrusted: store.accessibilityTrusted,
+            hasUpdateBanner: updater.state.hasUnreadUpdate
+        )
     }
 
     var body: some View {
@@ -487,6 +496,10 @@ struct SettingsWindowView: View {
 
             VStack(spacing: 8) {
                 titlebarHeader
+
+                if updater.state.hasUnreadUpdate {
+                    updateAvailableCallout
+                }
 
                 if !store.accessibilityTrusted {
                     permissionCallout
@@ -639,8 +652,17 @@ struct SettingsWindowView: View {
         .sheet(isPresented: $showBadgeStudio) {
             BadgeCustomizationSheet(store: store, isPresented: $showBadgeStudio)
         }
+        .sheet(isPresented: $showMenuBarIconPicker) {
+            MenuBarIconPickerSheet(iconStore: iconStore, isPresented: $showMenuBarIconPicker)
+        }
         .sheet(isPresented: $showMonitoringSheet) {
             MonitoringPreferencesSheet(store: store, isPresented: $showMonitoringSheet)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .agentGaugeOpenMenuBarIconPicker)) { _ in
+            showMenuBarIconPicker = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .agentGaugeOpenUpdateInspector)) { _ in
+            showUpdatePopover = true
         }
         .onAppear {
             onHeightChange?(currentHeight)
@@ -719,14 +741,12 @@ struct SettingsWindowView: View {
                         Task { await updater.checkForUpdates(userInitiated: true) }
                     }
                 } label: {
-                    Text("v\(updater.currentVersion)")
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(updater.state.hasUnreadUpdate ? Color.accentColor : Color.secondary)
-                        .fixedSize()
+                    versionUpdatePillContent
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help("当前版本 v\(updater.currentVersion)（点击查看更新状态）")
+                .onHover { isVersionPillHovered = $0 }
+                .help(versionUpdateHelpText)
                 .popover(isPresented: $showUpdatePopover, arrowEdge: .bottom) {
                     UpdateInspectorPopover(updater: updater)
                 }
@@ -804,6 +824,206 @@ struct SettingsWindowView: View {
         return store.isMasterEnabled
             ? "实时感应就绪：鼠标悬停 Dock 图标即可显示液态水位，移开恢复原生"
             : "已暂停：所有 Dock 图标保持原生"
+    }
+
+    // MARK: - Prominent Version & Check-Update Pill + Update Banner
+
+    @ViewBuilder
+    private var versionUpdatePillContent: some View {
+        switch updater.state {
+        case .available(let m):
+            HStack(spacing: 4.5) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 5.5, height: 5.5)
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text("v\(m.version)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
+                Text("可更新")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 7.5)
+            .frame(height: 21)
+            .background(Color.accentColor.opacity(isVersionPillHovered ? 0.22 : 0.14), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75))
+            .fixedSize()
+
+        case .checking:
+            HStack(spacing: 4.5) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.66)
+                Text("检查中")
+                    .font(.system(size: 10.5, weight: .medium))
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7.5)
+            .frame(height: 21)
+            .background(Color.primary.opacity(0.065), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11), lineWidth: 0.65))
+            .fixedSize()
+
+        case .downloading(_, let progress):
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                Text("\(Int(round(progress * 100)))%")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+            }
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 7.5)
+            .frame(height: 21)
+            .background(Color.accentColor.opacity(0.14), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.40), lineWidth: 0.75))
+            .fixedSize()
+
+        case .installing:
+            HStack(spacing: 4) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.66)
+                Text("安装中")
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 7.5)
+            .frame(height: 21)
+            .background(Color.accentColor.opacity(0.14), in: Capsule())
+            .fixedSize()
+
+        default:
+            HStack(spacing: 4) {
+                Text("v\(updater.currentVersion)")
+                    .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isVersionPillHovered ? Color.primary : Color.secondary)
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(isVersionPillHovered ? Color.accentColor : Color.secondary.opacity(0.8))
+            }
+            .padding(.horizontal, 7.5)
+            .frame(height: 21)
+            .background(Color.primary.opacity(isVersionPillHovered ? 0.10 : 0.055), in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(
+                    isVersionPillHovered ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.10),
+                    lineWidth: 0.65
+                )
+            )
+            .fixedSize()
+        }
+    }
+
+    private var versionUpdateHelpText: String {
+        switch updater.state {
+        case .available(let m):
+            return "发现新版本 v\(m.version)，点击查看更新详情并一键覆盖升级"
+        case .checking:
+            return "正在检查远程版本更新…"
+        default:
+            return "当前版本 v\(updater.currentVersion) · 点击检查更新（也可在左上角 AgentGauge 菜单中检查）"
+        }
+    }
+
+    @ViewBuilder
+    private var updateAvailableCallout: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+
+            switch updater.state {
+            case .available(let m):
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("发现新版本 v\(m.version)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                    if let title = m.title, !title.isEmpty {
+                        Text(title)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    showUpdatePopover = true
+                } label: {
+                    Text("详情")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .nativeGlassSquareButton(cornerRadius: 7)
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+
+                Button {
+                    Task { await updater.installUpdate(m) }
+                } label: {
+                    Text("一键更新")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .frame(height: 22)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+
+            case .downloading(let m, let progress):
+                Text("正在下载 v\(m.version)… \(Int(round(progress * 100)))%")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .frame(width: 110)
+
+            case .installing(let m):
+                Text("正在验签并原子升级至 v\(m.version)…")
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                ProgressView()
+                    .controlSize(.mini)
+
+            case .failed(let msg, let retryable):
+                Text(msg)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let m = retryable {
+                    Button {
+                        Task { await updater.installUpdate(m) }
+                    } label: {
+                        Text("重试")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 9)
+                            .frame(height: 22)
+                            .nativeGlassSquareButton(cornerRadius: 7, tint: Color.orange.opacity(0.18))
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                }
+
+            default:
+                EmptyView()
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.8)
+        )
     }
 
     // MARK: - Permission Callout
@@ -932,6 +1152,65 @@ struct SettingsWindowView: View {
                         .help("开启或关闭 Dock 图标内的余量展示")
                 }
                 .frame(width: SettingsWindowMetrics.preferenceControlWidth, alignment: .trailing)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 33)
+
+            Divider().padding(.leading, 12).opacity(0.42)
+
+            // 2.5. 菜单栏图标（48 款轻量矢量微标 + 默认液位 + 自定义导入，右键顶部图标也可秒切）
+            HStack(alignment: .center, spacing: 8) {
+                Text("菜单栏图标")
+                    .font(.system(size: 12))
+                    .fixedSize()
+                    .help("自定义顶部菜单栏图标（内置 48 款轻量矢量微标与默认液位，支持自定义导入，也可直接右键顶部菜单栏图标快捷切换）")
+
+                Spacer(minLength: 6)
+
+                Button {
+                    showMenuBarIconPicker = true
+                } label: {
+                    HStack(alignment: .center, spacing: 5) {
+                        HStack(alignment: .center, spacing: 5) {
+                            let previewImg = iconStore.image(pointSize: 14)
+                            Image(nsImage: previewImg)
+                                .renderingMode(previewImg.isTemplate ? .template : .original)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .foregroundStyle(Color.primary)
+                                .frame(width: 14, height: 14)
+                            Text(iconStore.currentSelectionTitle)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.18))
+                            .frame(width: 1, height: 9.5)
+
+                        HStack(alignment: .center, spacing: 2.5) {
+                            Image(systemName: "square.grid.2x2")
+                                .font(.system(size: 9, weight: .medium))
+                            Text("更换")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isMenuBarIconTriggerHovered ? Color.primary : Color.secondary)
+                        .fixedSize()
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(width: SettingsWindowMetrics.preferenceControlWidth, height: 23)
+                    .contentShape(Capsule())
+                    .interactiveLiquidGlassCapsule()
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .onHover { isMenuBarIconTriggerHovered = $0 }
+                .accessibilityLabel("菜单栏图标：\(iconStore.currentSelectionTitle)，点击更换")
+                .help("点击打开 48 款矢量菜单栏图标库或导入自定义图标（右键顶部菜单栏图标亦可秒切）")
             }
             .padding(.horizontal, 12)
             .frame(height: 33)

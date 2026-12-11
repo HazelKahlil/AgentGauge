@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <mask id="m-plug" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect x="0" y="0" width="24" height="24" fill="#fff" stroke="none"/>
+      <path d="M12.7 9.2 L10.0 12.6 H12.1 L11.2 15.5 L14.2 12.0 H12.1 Z" fill="#000" stroke="none"/>
+    </mask>
+  </defs>
+  <g mask="url(#m-plug)">
+    <path d="M6.4 7.8 H17.6 V11.4 A5.6 5.6 0 0 1 12 17.0 A5.6 5.6 0 0 1 6.4 11.4 Z" fill="#000" stroke="none"/>
+  </g>
+  <path d="M9.0 3.2 V7.6 M15.0 3.2 V7.6 M12 17.0 V21.0" stroke-width="2.0"/>
+</svg>

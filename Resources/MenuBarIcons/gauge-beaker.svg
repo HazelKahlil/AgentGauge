@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <mask id="m-beaker" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect x="0" y="0" width="24" height="24" fill="#fff" stroke="none"/>
+      <path d="M12.6 14.6 H16.0 M12.6 17.0 H16.0" stroke="#000" stroke-width="1.55" fill="none"/>
+    </mask>
+  </defs>
+  <g mask="url(#m-beaker)">
+    <path d="M8.0 12.2 H15.8 V18.0 A1.2 1.2 0 0 1 14.6 19.2 H9.2 A1.2 1.2 0 0 1 8.0 18.0 Z" fill="#000" stroke="none"/>
+  </g>
+  <path d="M5.5 4 H17.5 V18.2 A2.5 2.5 0 0 1 15 20.7 H8.8 A2.5 2.5 0 0 1 6.3 18.2 V6.2 L5.5 4 Z"/>
+  <path d="M13.2 8.2 H15.8 M13.2 10.6 H15.8" stroke-width="1.5"/>
+</svg>

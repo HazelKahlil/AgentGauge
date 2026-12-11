@@ -168,6 +168,7 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(.horizontal, 12)
+        .background(Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10))
         .background(Color.accentColor.opacity(0.08))
     }
 
@@ -658,8 +659,16 @@ struct MenuBarPopoverView: View {
                     onOpenSettings()
                 } label: {
                     HStack(spacing: 3.5) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 10, weight: .medium))
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 10, weight: .medium))
+                            if updater.state.hasUnreadUpdate {
+                                Circle()
+                                    .fill(Color.red)
+                                    .frame(width: 5, height: 5)
+                                    .offset(x: 2.5, y: -2)
+                            }
+                        }
                         Text("设置")
                             .font(.system(size: 11, weight: .medium))
                     }

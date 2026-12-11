@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <mask id="m-net" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect x="0" y="0" width="24" height="24" fill="#fff" stroke="none"/>
+      <circle cx="10.8" cy="11.4" r="0.75" fill="#000" stroke="none"/>
+      <circle cx="13.2" cy="11.4" r="0.75" fill="#000" stroke="none"/>
+      <path d="M10.8 13.1 C11.4 13.8 12.6 13.8 13.2 13.1" stroke="#000" stroke-width="1.2" fill="none"/>
+    </mask>
+  </defs>
+  <g mask="url(#m-net)">
+    <circle cx="12" cy="12" r="3.6" fill="#000" stroke="none"/>
+  </g>
+  <path d="M12 4.2 L18.8 8.1 L18.8 15.9 L12 19.8 L5.2 15.9 L5.2 8.1 Z" stroke-width="1.45"/>
+  <path d="M12 4.2 V8.4 M12 15.6 V19.8 M5.2 8.1 L8.8 10.2 M18.8 8.1 L15.2 10.2 M5.2 15.9 L8.8 13.8 M18.8 15.9 L15.2 13.8" stroke-width="1.35"/>
+  <circle cx="12" cy="4.2" r="1.5" fill="#000" stroke="none"/>
+  <circle cx="18.8" cy="8.1" r="1.5" fill="#000" stroke="none"/>
+  <circle cx="18.8" cy="15.9" r="1.5" fill="#000" stroke="none"/>
+  <circle cx="12" cy="19.8" r="1.5" fill="#000" stroke="none"/>
+  <circle cx="5.2" cy="15.9" r="1.5" fill="#000" stroke="none"/>
+  <circle cx="5.2" cy="8.1" r="1.5" fill="#000" stroke="none"/>
+</svg>

@@ -46,6 +46,9 @@ fi
 if [ -d "${ROOT_DIR}/Resources/AgentIcons" ]; then
   cp -R "${ROOT_DIR}/Resources/AgentIcons" "${APP_BUNDLE}/Contents/Resources/AgentIcons"
 fi
+if [ -d "${ROOT_DIR}/Resources/MenuBarIcons" ]; then
+  cp -R "${ROOT_DIR}/Resources/MenuBarIcons" "${APP_BUNDLE}/Contents/Resources/MenuBarIcons"
+fi
 
 cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
