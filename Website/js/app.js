@@ -7,7 +7,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const I18N = window.AG_I18N;
-  const ASSET_V = "2.2.0-r3";
+  const ASSET_V = "2.2.1-r1";
   const ICON = (id) => `assets/icons/${id}.png?v=${ASSET_V}`;
   const DEFAULT_LIQUID_SVG = `<svg viewBox="0 0 18 18" fill="none"><defs><clipPath id="mbc_d"><rect x="2.95" y="2.95" width="12.1" height="12.1" rx="2.5"/></clipPath></defs><rect x="1.8" y="1.8" width="14.4" height="14.4" rx="3.6" stroke="currentColor" stroke-width="1.4"/><g clip-path="url(#mbc_d)"><path d="M2.2 8.2C6.2 6.2 11.2 10.2 15.8 8.4" stroke="currentColor" stroke-opacity=".5" stroke-width="1.05"/><path fill-rule="evenodd" fill="currentColor" d="M2 16V9.8c4.4 1.8 9.4-2.4 14-.4V16zM5.5 12.75a1.15 1.15 0 102.3 0 1.15 1.15 0 10-2.3 0z"/></g></svg>`;
   const renderMbGlyph = (id) => {
@@ -1133,7 +1133,7 @@
       <div class="ctx-panel">
         <div class="ctx-head">
           <span class="ctx-brand"><i></i>AgentGauge</span>
-          <span class="ctx-ver">v2.2.0 ↻</span>
+          <span class="ctx-ver">v2.2.1 ↻</span>
         </div>
         <div class="ctx-sec-lbl"><span>${lang === "zh" ? "快捷图标" : "Quick Icons"}</span><span>6×2</span></div>
         <div class="ctx-qgrid">
@@ -1894,7 +1894,36 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v2.2.0", id: "v2-2-0", date: "2026-12-11", latest: true,
+      ver: "v2.2.1", id: "v2-2-1", date: "2026-12-12", latest: true,
+      title: [
+        "Multi-account switch preservation, official Codex reconciliation, 100% cost coverage & O(1) instant engine",
+        "多账号切换无损保留、Codex 官方主页对齐、全模型 100% 计费覆盖与 O(1) 极速引擎",
+      ],
+      summary: [
+        "Recognizes switched accounts in <0.05 ms (including unused accounts) while retaining every past account's spend & paid tier, reconciles Codex accounts against official daily usage buckets, achieves 100% model & historical cost coverage across all 16 clients with per-account spend readouts, and delivers 0.001 ms O(1) span switching + 35 ms pure POSIX readdir warm scans.",
+        "毫秒级识别多账号切换（含尚未消耗的新账号）并永久保留累加旧账号花费与付费套餐等级，打通 Codex 官方个人主页每日/累计用量对齐，补齐 16 类客户端全模型与历史消耗折算并在按账号列表并列展示金额，同时实现启动零转圈秒开、0.001 ms 时间段切换与 35 ms 纯 POSIX 极速热扫。",
+      ],
+      groups: [
+        ["added", [
+          [
+            "<b>Instant Multi-Account Switch Preservation &amp; Official Codex Reconciliation</b>: Detects account switches in <code>&lt; 0.05 ms</code> across ChatGPT / Codex, Antigravity, Claude Code, Gemini CLI, Grok, and WorkBuddy (showing newly switched 0-usage accounts immediately while preserving all previous accounts' cumulative totals &amp; paid tiers), and reconciles Codex history against official daily buckets with zero double-counting.",
+            "<b>多账号切换实时识别与 Codex 官方主页用量对齐</b>：跨 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 即刻识别新切入账号并永久保留旧号累计花费与套餐等级；单调对齐 Codex 官方个人主页每日/累计 Token，找回已轮转与跨端历史消耗且零重算。",
+          ],
+          [
+            "<b>100% Model &amp; Historical Spend Pricing Coverage</b>: Prices historical Codex sessions using per-day <code>state_5.sqlite</code> model weights &amp; empirical cache splits, recovers Hermes <code>cache_read_tokens</code>, prices Grok turn totals &amp; Kimi <code>config.toml</code> default models, adds all Antigravity internal aliases &amp; 2026 model rates, and shows both tokens and spend side-by-side in <code>By Account</code>.",
+            "<b>全量 16 类客户端模型与历史消耗 100% 计费覆盖</b>：按本机每日真实模型分布与缓存比例折算 Codex 历史回补消耗，完整找回 Hermes 缓存读并补齐 Grok、Kimi <code>config.toml</code>、Antigravity 内部模型别名及 MiMo / 混元等全部牌价，菜单栏「按账号」同步并列显示用量与金额。",
+          ],
+        ]],
+        ["fixed", [
+          [
+            "<b><code>0.001 ms</code> O(1) Span Switching, <code>35 ms</code> POSIX <code>readdir</code> Scan &amp; Zero-Alloc Mouse Monitor</b>: Pre-hydrates startup snapshots off-main-thread (zero loading spinner), pre-builds all 5 spans in the background, replaces <code>FileManager.enumerator</code> with a symlink-safe POSIX <code>opendir/readdir</code> walker, eliminates backup-DB cache write amplification &amp; mouse-move heap allocations, and enforces <code>0600</code> permissions across all ledgers.",
+            "<b><code>0.001 ms</code> 瞬时切换、<code>35 ms</code> 纯 POSIX 热扫与零分配监听</b>：启动后台预热快照实现「花费」零转圈秒开，子线程预构建五档时间跨度；改用纯 POSIX <code>opendir/readdir</code> 目录扫描器并消除备份库重复写盘与全局鼠标移动堆分配，本地账本统一收紧为 <code>0600</code> 权限。",
+          ],
+        ]],
+      ],
+    },
+    {
+      ver: "v2.2.0", id: "v2-2-0", date: "2026-12-11", latest: false,
       title: [
         "60 curated vector menu bar icons, side-expanding AppKit switcher, zero-lag rendering & unmistakable updates",
         "60 款精选矢量菜单栏图标、纯 AppKit 侧边快选、零延迟切换与全位置醒目更新提示",

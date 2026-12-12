@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.2.1] - 2026-12-12
+
+### Added / 新增
+
+- **Instant Multi-Account Switch Preservation & Official Codex Profile Reconciliation**: Detects local account switches in `< 0.05 ms` across ChatGPT / Codex, Antigravity, Claude Code, Gemini CLI, Grok, and WorkBuddy (immediately recognizing newly switched unused accounts as `Active · 0` while permanently retaining previous accounts' cumulative spend and paid plan tiers). Adds monotonic read-only `/wham/profiles/me` daily usage reconciliation for Codex accounts so pruned or cloud-synced historical sessions match the official Codex App total to the single token with zero timezone-boundary or legacy-thread double-counting.  
+  **多账号切换实时识别、历史保留累加与 Codex 官方主页用量对齐**：毫秒级识别 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 账号切换（切到尚未产生消耗的新账号同样即刻识别并置顶，旧账号历史花费与付费套餐等级永久保留累加）；新增 Codex 官方个人主页每日/累计 Token 单调对齐，完整找回已轮转或跨端同步的历史消耗且零时区跨日虚增、零重复计费。
+- **100% Model & Historical Spend Pricing Coverage Across All 16 Clients**: Prices historical and aggregate token buckets across Codex (weighted by local per-day `state_5.sqlite` model distributions and empirical prompt-cache ratios), Hermes (preserving disjoint `cache_read_tokens` + fresh `input_tokens`), Grok per-turn context totals, and legacy Kimi sessions (`~/.kimi/config.toml` `default_model` resolution), while expanding built-in pricing & effort-slash normalization (`gpt-5.4/xhigh`, Antigravity internal `gemini-3-flash-b` / `gemini-3.8-flash-n` / `gemini-pro-orchestrator*`, `codex-auto-review`, `gpt-oss-120b`, `mimo-v2.5-pro`, `hy3` / `hy4`, `deepseek-flash`, `gemini-3.6/3.7-flash`, `grok-4.5` / `grok-4.20`). Menu Bar `By Account` rows now display token totals and currency spend side-by-side.  
+  **全量 16 类客户端模型定价补齐与历史消耗精准折算**：按本机每日真实模型分布与实测缓存比例为 Codex 历史回补消耗计费，补全 Hermes 缓存读与输入拆分计费、Grok 轮次上下文折算及 Kimi `config.toml` 默认模型关联；扩展 `gpt-5.4/xhigh` 档位后缀清洗及 Antigravity 内部模型别名、Codex 自动审查、MiMo V2.5、混元 HY3/HY4 等全部新模型牌价；菜单栏「按账号」列表同步并列展示 Token 用量与折算金额。
+
+### Changed & Fixed / 优化与修复
+
+- **Ultra-Fast `O(1)` Span Switching, `< 35 ms` POSIX `readdir` Warm Scans & Zero-Alloc Mouse Monitoring**: Pre-hydrates the last verified spend snapshot off-main-thread at launch (`~1.5 ms`, zero loading spinner), pre-computes all 5 time spans in the background for `0.001 ms` `O(1)` tab/filter switching (`0.0 ms` main-thread refresh overhead), replaces `FileManager.enumerator` with a symlink-safe pure POSIX `opendir/readdir` walker (`34.8 ms` 16-client warm scan), fixes a `state_5.sqlite` backup model flip-flop that previously rewrote the binary cache every 60s, eliminates heap `Task` allocations on global mouse movement, and hardens all local spend/snapshot ledgers to `0600` permissions.  
+  **`O(1)` 零延迟时间段切换、纯 POSIX 目录极速热扫与零分配鼠标监听**：启动即在后台毫秒级预热上次核验快照（点开「花费」零转圈秒出），后台子线程预构建全部 5 档时间跨度实现 `0.001 ms` 瞬时切换；改用带防环保护的纯 POSIX `opendir/readdir` 扫描器将 16 工具常驻热扫压至 `34.8 ms`，修复备份库模型名覆盖导致的后台重复写盘，消除全局鼠标移动的堆分配，并将本地缓存与快照统一收紧为 `0600` 权限。
+
+---
+
 ## [2.2.0] - 2026-12-11
 
 ### Added / 新增

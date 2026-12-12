@@ -14,7 +14,7 @@ window.AG_I18N = {
     "nav.download": "Download",
     "lang.switch": "中文",
 
-    "hero.eyebrow": "<b>v2.2.0</b> · macOS Tahoe · Open Source",
+    "hero.eyebrow": "<b>v2.2.1</b> · macOS Tahoe · Open Source",
     "hero.title": "Your AI quota,<br><em>as clear as water.</em>",
     "hero.sub": "AgentGauge turns every AI tool in your Dock into a living liquid gauge — paired with a 100% local multi-account Token Spend ledger across 16 client families and 60 curated vector menu bar icons. Supports Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek and 90 mainstream AI services &amp; gateways.",
     "hero.cta": "Download for macOS",
@@ -92,7 +92,7 @@ window.AG_I18N = {
     "mbi.focus": "Focus & Brew",
     "mbi.mascot": "Mascots",
 
-    "film.eyebrow": "The film · v2.2.0",
+    "film.eyebrow": "The film · v2.2.1",
     "film.title": "AgentGauge in <em>62 seconds.</em>",
     "film.desc": "Every frame was rendered by the app itself — real Metal tiles, real windows.",
 
@@ -148,7 +148,7 @@ window.AG_I18N = {
 
     "cta.title": "Put your AI quota<br><em>in the Dock.</em>",
     "cta.sub": "Free your attention for the work that matters.",
-    "cta.btn": "Download for macOS · v2.2.0",
+    "cta.btn": "Download for macOS · v2.2.1",
     "cta.gh": "Star on GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe or later · 100% Free & Open Source",
 
@@ -175,7 +175,7 @@ window.AG_I18N = {
     "nav.download": "下载",
     "lang.switch": "EN",
 
-    "hero.eyebrow": "<b>v2.2.0</b> · macOS Tahoe · 开源项目",
+    "hero.eyebrow": "<b>v2.2.1</b> · macOS Tahoe · 开源项目",
     "hero.title": "AI 额度，<br><em>清澈如水。</em>",
     "hero.sub": "AgentGauge 把 Dock 里的每个 AI 工具变成流动的液态仪表，同时内置覆盖 16 类客户端的 100% 本地多账号 Token 花费账本与 60 款精选矢量菜单栏图标。Claude、Codex、Grok Build (Cursor)、Antigravity、DeepSeek 等 90 款主流服务与自建网关，一目了然。",
     "hero.cta": "下载 macOS 版",
@@ -253,7 +253,7 @@ window.AG_I18N = {
     "mbi.focus": "效率与咖啡",
     "mbi.mascot": "趣味萌宠",
 
-    "film.eyebrow": "宣传片 · v2.2.0",
+    "film.eyebrow": "宣传片 · v2.2.1",
     "film.title": "<em>62 秒</em>，看懂 AgentGauge。",
     "film.desc": "每一帧都由应用自身渲染——真实的 Metal 图块，真实的系统窗口。",
 
@@ -309,7 +309,7 @@ window.AG_I18N = {
 
     "cta.title": "把 AI 额度，<br><em>装进你的 Dock。</em>",
     "cta.sub": "把注意力，留给真正重要的工作。",
-    "cta.btn": "下载 macOS 版 · v2.2.0",
+    "cta.btn": "下载 macOS 版 · v2.2.1",
     "cta.gh": "GitHub 开源仓库 · MIT",
     "cta.meta": "需要 macOS 26 Tahoe 或更新版本 · 完全免费开源",
 

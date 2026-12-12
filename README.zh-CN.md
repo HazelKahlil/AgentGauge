@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v2.2.0-141413?style=flat-square" alt="Release v2.2.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v2.2.1-141413?style=flat-square" alt="Release v2.2.1" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
@@ -61,8 +61,9 @@
 
 ---
 
-## v2.2.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v2.2.1 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
+- **多账号切换无损保留、Codex 官方主页对齐、全模型 100% 计费覆盖与 `O(1)` 极速引擎（`v2.2.1`）**：毫秒级识别 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 账号切换（切至未消耗新号即刻识别置顶，旧号历史花费与付费套餐等级永久保留累加）；新增 Codex 官方个人主页每日/累计用量对齐，找回轮转与跨端历史消耗且零重算；补齐全部 16 类客户端与新模型牌价折算（Codex 历史按日模型拆解、Hermes `cache_read_tokens` 完整找回、Grok 轮次折算、Kimi `config.toml` 默认模型关联、Antigravity 内部模型别名与 WorkBuddy MiMo/混元模型），菜单栏「按账号」同步并列展示 Token 与金额；引入启动快照预热（零转圈秒开）、后台五档时间跨度预构建（`0.001 ms` `O(1)` 切换）、纯 POSIX `opendir/readdir` `35 ms` 极速热扫、零分配全局鼠标监听与全账本 `0600` 权限保护。
 - **60 款精选轻量矢量菜单栏图标、纯 AppKit 侧边快选、零延迟切换与全入口醒目更新提示（`v2.2.0`）**：内置 60 款手工精选单色矢量 SVG 模板图标（含专属冒热气咖啡壶）与默认液态量规，支持任意导入自定义图标及「小 / 标准 / 大」实时比例切换；右键顶部图标展开纯 AppKit 视觉面板（6×2 常用快选 + 实时比例条 + 侧边展开 8×8 零滚动矩阵，单击即时预览、双击关闭），设置页统一改为右侧锚定弹窗；补全左上角原生 `AgentGauge` 应用菜单（含动态「检查更新…」）、版本号旁交互状态胶囊、设置与菜单栏高亮更新横幅及顶部珊瑚红更新点；彻底根治 `@Published` `willSet` 点击不换与悬停卡顿，采用赋值后同步 `didChange` + `@2x` 预着色 `CGImage` 脏矩形局部重绘（悬停 `< 0.1ms`，全量绘制提速 3.1 倍）。
 - **多账号持久化计费账本、Antigravity WAL 修复、90/90 全量图标与 ⌘V 粘贴修复（`v2.1.0`）**：按 `thread_id` 零重算回补 Codex 历史数据库，修复关闭态 WAL 模式 Antigravity IDE/CLI 数据库漏读，新增 **WorkBuddy** 与 **Grok CLI / Build** 解析（扩展至 16 类客户端）及 2026 主力模型牌价；上线永不遗忘的多账号分类账本、菜单栏「按工具 / 按账号」切换与「今年」统计；补齐全部 90/90 高清品牌图标，彻底修复全局 `⌘V` 粘贴并加速 DeepSeek 直连识别与多核并行扫描；同步整合 Grok Build v3.33+ 加密凭据解密、`Gemini.app` 原生用量面板直读与 Codex CLI 失效软链自愈。
 - **本地 Token 花费统计引擎、菜单栏「花费」标签与透明审计详情窗（`v2.0.0`）**：100% 本地解析 `Claude Code`、`Codex`、`Antigravity`、`Antigravity CLI`、`Gemini CLI`、`OpenCode`、`Kimi Code`、`Hermes`、`Pi Agent`、`Cline / Roo`、`Qwen Code`、`Factory Droid`、`Amp` 与 `OpenClaw` 共 14 类客户端本地日志；支持阶梯与缓存计费、USD/CNY 切换、菜单栏居中 `额度 | 花费` 切换（`今日 · 7天 · 30天 · All`）与独立毛玻璃明细/审计窗口（每日/每小时柱图、90 天热力图、逐源去重透明审计），并借助增量二进制文件缓存（`TokenSpendFileCache`）与后台预热实现十余 GB 日志约 325 ms 温刷与 `0 ms` 秒开。
@@ -91,7 +92,7 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v2.2.0`，`7.0 MB`）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v2.2.1`，`7.0 MB`）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash

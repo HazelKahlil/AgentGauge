@@ -132,7 +132,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 60 款精选矢量菜单栏图标、纯 AppKit 侧边快选、零延迟切换与全入口醒目更新提示}"
+RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 多账号切换无损保留、全模型 100% 计费覆盖与极速流畅引擎}"
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -170,9 +170,9 @@ let manifest: [String: Any] = [
     "urgency": "recommended",
     "title": title,
     "notes": [
-        "60 款精选轻量矢量菜单栏图标 + 自定义导入与三档比例（小 / 标准 / 大）：含专属冒热气咖啡壶与默认液态量规，支持任意导入本地图标自动适配深浅色。",
-        "纯 AppKit 右键视觉面板与统一侧边展开交互：右键顶部图标即现 6×2 快选、比例条与侧边 8×8 零滚动矩阵（单击即时预览、双击关闭）；设置页统一改为右侧锚定弹窗，并彻底消除点击不换与悬停卡顿（悬停 < 0.1ms、全量提速 3.1 倍）。",
-        "全入口醒目更新提醒与左上角原生 AgentGauge 菜单：补齐 macOS 左上角关于/检查更新/设置菜单，版本号旁新增交互状态胶囊、设置与菜单栏新增高亮更新横幅，顶部图标同步亮起珊瑚红更新提示点。"
+        "多账号切换实时识别与历史保留累加：跨 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 即刻识别新切入账号（含零消耗新号），旧账号累计花费与付费套餐永久保留，并支持 Codex 官方主页每日与累计 Token 精准对齐。",
+        "全量 16 类工具模型与历史消耗 100% 计费覆盖：补齐 Codex 历史按日模型拆解、Hermes 缓存读与输入计费、Grok 轮次折算、Kimi 默认模型映射及 Antigravity / WorkBuddy 全部新模型牌价，菜单栏「按账号」同步并列展示用量与金额。",
+        "极速零等待体验与底层稳定性升级：启动快照后台预热实现「花费」零转圈秒开，时间段与账号筛选升级为 O(1) 瞬时响应，纯 POSIX 目录扫描将 16 工具常驻热扫压至毫秒级，并消除后台重复写盘与全局鼠标监听分配开销。"
     ],
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
