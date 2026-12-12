@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" href="assets/icons/agentgauge.png?v=1.2.4" />
   <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
   <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@400,500,700&display=swap" />
-  <link rel="stylesheet" href="css/site.css?v=2.2.0" />
+  <link rel="stylesheet" href="css/site.css?v=2.2.0&amp;r=3" />
 </head>
 <body>
   <!-- ============ NAV ============ -->
@@ -28,6 +28,7 @@
         <a href="#features" data-i18n="nav.features">Features</a>
         <a href="#lab" data-i18n="nav.lab">Liquid Lab</a>
         <a href="#styles" data-i18n="nav.styles">Styles</a>
+        <a href="#icons" data-i18n="nav.icons">Menu Bar</a>
         <a href="#apps" data-i18n="nav.apps">Apps</a>
         <a href="#film" data-i18n="nav.film">Film</a>
         <a href="#changelog" data-i18n="nav.changelog">Changelog</a>
@@ -110,6 +111,9 @@
                   <path id="popRimPath" d="" fill="none" stroke="rgba(255,255,255,0.17)" stroke-width="1.15" stroke-linejoin="round" />
                 </svg>
               </div>
+
+              <!-- Live interactive Pure-AppKit Right-Click Status Bar Icon Switcher (v2.2.0) -->
+              <div class="ctx-wrap" id="ctxMenu" aria-hidden="true"></div>
 
               <!-- Live interactive macOS 26 Hover Tooltip Card -->
               <div class="tips" id="tips">
@@ -226,6 +230,16 @@
             <div class="card-copy"><h3 data-i18n="feat.menu.t"></h3><p data-i18n="feat.menu.d"></p></div>
           </article>
 
+          <article class="card card-ledger reveal" id="ledgerCard">
+            <div class="card-art art-matte bento-ledger-art" id="bentoLedgerMount"></div>
+            <div class="card-copy"><h3 data-i18n="feat.ledger.t"></h3><p data-i18n="feat.ledger.d"></p></div>
+          </article>
+
+          <article class="card card-ops reveal">
+            <div class="card-art art-matte bento-ops-art" id="bentoOpsMount"></div>
+            <div class="card-copy"><h3 data-i18n="feat.ops.t"></h3><p data-i18n="feat.ops.d"></p></div>
+          </article>
+
           <article class="card card-dodge reveal">
             <div class="card-art art-deep" id="dodgeArt">
               <canvas id="dodgeCanvas" width="512" height="512" aria-label="Low-water auto dodge demo"></canvas>
@@ -236,7 +250,7 @@
 
           <article class="card card-settings reveal" id="settingsCard">
             <div class="card-art art-matte bento-win-art" id="bentoWinArt">
-              <img class="shot-settings" src="assets/shots/settings.png?v=2.2.0" alt="AgentGauge v2.2.0 settings window" loading="lazy" />
+              <img class="shot-settings" src="assets/shots/settings.png?v=2.2.0&amp;r=2" alt="AgentGauge v2.2.0 settings window" loading="lazy" />
               <img class="shot-studio" src="assets/shots/studio.png?v=1.2.4" alt="Badge style studio" loading="lazy" />
             </div>
             <div class="card-copy"><h3 data-i18n="feat.settings.t"></h3><p data-i18n="feat.settings.d"></p></div>
@@ -273,6 +287,61 @@
       </div>
     </section>
 
+    <!-- ============ MENU BAR ICONS (60 VECTOR SVGs + SIDE-EXPANDING APPKIT SWITCHER) ============ -->
+    <section class="mbicons" id="icons">
+      <div class="wrap">
+        <div class="sec-head split">
+          <div>
+            <p class="eyebrow ink reveal" data-i18n="mbi.eyebrow"></p>
+            <h2 class="display h2 reveal" data-i18n="mbi.title"></h2>
+          </div>
+          <p class="lead reveal" data-i18n="mbi.desc"></p>
+        </div>
+
+        <div class="mbi-bar reveal">
+          <div class="mbi-preview" id="mbiPreviewBar" data-theme="dark">
+            <div class="mbi-menubar">
+              <span class="mbi-mb-app"><b>AgentGauge</b><i data-i18n="mbi.menuCheck">Check for Updates…</i></span>
+              <div class="mbi-mb-right">
+                <button type="button" class="mbi-status-item" id="mbiStatusBtn" aria-label="Selected menu bar icon">
+                  <span class="mbi-status-glyph" id="mbiStatusGlyph"></span>
+                  <span class="mbi-status-dot" id="mbiStatusDot" hidden></span>
+                </button>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5a10 10 0 0114 0M8.5 16a5.5 5.5 0 017 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor" stroke="none"/></svg>
+                <svg viewBox="0 0 28 20" fill="none" class="mbi-batt"><rect x="1.5" y="4" width="21" height="12" rx="3" stroke="currentColor" stroke-width="1.6"/><rect x="3.8" y="6.3" width="16.4" height="7.4" rx="1.5" fill="currentColor"/><path d="M24 8v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="mbi-clock mono">19:30</span>
+              </div>
+            </div>
+            <div class="mbi-meta">
+              <span class="mbi-cur-name" id="mbiCurName">Default · Liquid Vessel</span>
+              <span class="mbi-custom-pill" data-i18n="mbi.customBadge">+ Custom SVG / PNG / ICNS</span>
+            </div>
+          </div>
+
+          <div class="mbi-controls">
+            <div class="mbi-ctl-group">
+              <span class="mbi-ctl-lbl" data-i18n="mbi.scaleLbl">Scale</span>
+              <div class="mbi-seg" id="mbiScaleSeg" role="radiogroup">
+                <button type="button" data-mbi-scale="16" data-i18n="mbi.sSmall">Small</button>
+                <button type="button" data-mbi-scale="18" class="on" data-i18n="mbi.sStd">Standard</button>
+                <button type="button" data-mbi-scale="20" data-i18n="mbi.sLarge">Large</button>
+              </div>
+            </div>
+            <div class="mbi-ctl-group">
+              <span class="mbi-ctl-lbl" data-i18n="mbi.barTheme">Bar</span>
+              <div class="mbi-seg" id="mbiThemeSeg" role="radiogroup">
+                <button type="button" data-mbi-theme="dark" class="on" data-i18n="mbi.dark">Dark</button>
+                <button type="button" data-mbi-theme="light" data-i18n="mbi.light">Light</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="filters mbi-filters reveal" id="mbiFilters"></div>
+        <div class="mbi-grid reveal" id="mbiGrid" role="listbox" aria-label="60 curated vector menu bar icons"></div>
+      </div>
+    </section>
+
     <!-- ============ FILM ============ -->
     <section class="film" id="film">
       <div class="wrap">
@@ -301,7 +370,13 @@
           </div>
           <div class="reveal">
             <p class="lead" data-i18n="apps.desc"></p>
-            <div class="filters" id="appFilters"></div>
+            <div class="apps-toolbar">
+              <div class="filters" id="appFilters"></div>
+              <label class="app-search">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6L14 14" stroke-linecap="round"/></svg>
+                <input type="search" id="appSearch" autocomplete="off" spellcheck="false" data-i18n-placeholder="apps.search" placeholder="Search 90 services…" />
+              </label>
+            </div>
           </div>
         </div>
         <ul class="app-grid" id="appGrid"></ul>
@@ -352,7 +427,10 @@
         </div>
         <div class="faq-list reveal">
           <details><summary data-i18n="faq.q1"></summary><p data-i18n="faq.a1"></p></details>
+          <details><summary data-i18n="faq.q7"></summary><p data-i18n="faq.a7"></p></details>
+          <details><summary data-i18n="faq.q8"></summary><p data-i18n="faq.a8"></p></details>
           <details><summary data-i18n="faq.q2"></summary><p data-i18n="faq.a2"></p></details>
+          <details><summary data-i18n="faq.q9"></summary><p data-i18n="faq.a9"></p></details>
           <details><summary data-i18n="faq.q3"></summary><p data-i18n="faq.a3"></p></details>
           <details><summary data-i18n="faq.q4"></summary><p data-i18n="faq.a4"></p></details>
           <details><summary data-i18n="faq.q5"></summary><p data-i18n="faq.a5"></p></details>
@@ -394,6 +472,7 @@
         <a href="#features" data-i18n="nav.features"></a>
         <a href="#lab" data-i18n="nav.lab"></a>
         <a href="#styles" data-i18n="nav.styles"></a>
+        <a href="#icons" data-i18n="nav.icons"></a>
         <a href="#apps" data-i18n="nav.apps"></a>
       </div>
       <div>
@@ -424,8 +503,8 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>window.AG_CONFIG = { downloadUrl: "downloads/AgentGauge-macOS.dmg", fileName: "AgentGauge-v2.2.0-macOS.dmg", repoUrl: "https://github.com/HazelKahlil/AgentGauge", version: "2.2.0" };</script>
-  <script src="js/i18n.js?v=2.2.0"></script>
-  <script src="js/liquid.js?v=2.2.0"></script>
-  <script src="js/app.js?v=2.2.0"></script>
+  <script src="js/i18n.js?v=2.2.0&amp;r=3"></script>
+  <script src="js/liquid.js?v=2.2.0&amp;r=3"></script>
+  <script src="js/app.js?v=2.2.0&amp;r=3"></script>
 </body>
 </html>

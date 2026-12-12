@@ -7,21 +7,176 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const I18N = window.AG_I18N;
-  const ASSET_V = "1.2.4";
+  const ASSET_V = "2.2.0-r3";
   const ICON = (id) => `assets/icons/${id}.png?v=${ASSET_V}`;
+  const DEFAULT_LIQUID_SVG = `<svg viewBox="0 0 18 18" fill="none"><defs><clipPath id="mbc_d"><rect x="2.95" y="2.95" width="12.1" height="12.1" rx="2.5"/></clipPath></defs><rect x="1.8" y="1.8" width="14.4" height="14.4" rx="3.6" stroke="currentColor" stroke-width="1.4"/><g clip-path="url(#mbc_d)"><path d="M2.2 8.2C6.2 6.2 11.2 10.2 15.8 8.4" stroke="currentColor" stroke-opacity=".5" stroke-width="1.05"/><path fill-rule="evenodd" fill="currentColor" d="M2 16V9.8c4.4 1.8 9.4-2.4 14-.4V16zM5.5 12.75a1.15 1.15 0 102.3 0 1.15 1.15 0 10-2.3 0z"/></g></svg>`;
+  const renderMbGlyph = (id) => {
+    if (id === "default") return DEFAULT_LIQUID_SVG;
+    const u = `assets/menubar-icons/${id}.svg?v=${ASSET_V}`;
+    return `<span class="mb-mask-ico" style="-webkit-mask-image:url('${u}');mask-image:url('${u}')"></span>`;
+  };
 
-  /* ------------------------------------------------------------------ 30 authentic Coding-Plan & Foundation-Model vendors */
+  /* ------------------------------------------------------------------ All 90 supported AI Coding Agents, Foundation Models & Gateways */
   const APPS = [
-    ["codex", "ChatGPT / Codex", "c", "#3E8C79"], ["antigravity", "Antigravity", "c", "#5479B2"], ["claude", "Claude", "c", "#AD6E54"],
-    ["cursor", "Grok Build (Cursor)", "c", "#7165AD"], ["grokbot", "Grok Bot", "c", "#B37452"], ["windsurf", "Windsurf", "c", "#428E85"],
-    ["workbuddy", "WorkBuddy", "c", "#498596"], ["kimicode", "Kimi Code", "c", "#4B749F"], ["trae", "Trae", "c", "#4C9468"], ["kiro", "Kiro", "c", "#7C62AD"],
-    ["vscode", "VS Code (Copilot)", "c", "#4878A8"], ["qoder", "Qoder", "c", "#6368A8"], ["zed", "Zed", "c", "#4A6FA5"],
-    ["warp", "Warp", "c", "#4A86A8"], ["devin", "Devin", "c", "#458C86"], ["intellij", "IntelliJ IDEA", "c", "#AD5F6E"],
-    ["pycharm", "PyCharm", "c", "#4A9476"], ["webstorm", "WebStorm", "c", "#468996"],
-    ["gemini", "Gemini", "a", "#597AB2"], ["grok", "Grok", "a", "#788494"], ["deepseek", "DeepSeek", "a", "#536DA8"],
-    ["kimi", "Kimi", "a", "#6B7685"], ["chatglm", ["GLM", "智谱 GLM"], "a", "#4F6FB0"], ["qwen", ["Qwen", "通义千问 Qwen"], "a", "#6A64A8"],
-    ["doubao", ["Doubao", "豆包"], "a", "#547EB0"], ["minimax", "MiniMax", "a", "#A8667A"], ["perplexity", "Perplexity", "a", "#3E7C87"],
-    ["lechat", "Le Chat (Mistral)", "a", "#B57A4E"], ["manus", "Manus", "a", "#6B7685"], ["poe", "Poe", "a", "#7B66AD"],
+    ["codex", "ChatGPT / Codex", "c", "#3E8C79"],
+    ["antigravity", "Antigravity", "c", "#5479B2"],
+    ["claude", "Claude", "c", "#AD6E54"],
+    ["cursor", "Grok Build (Cursor)", "c", "#7165AD"],
+    ["grokbot", "Grok Bot", "c", "#B37452"],
+    ["windsurf", "Windsurf", "c", "#428E85"],
+    ["workbuddy", "WorkBuddy", "c", "#498596"],
+    ["kimicode", "Kimi Code", "c", "#4B749F"],
+    ["trae", "Trae", "c", "#4C9468"],
+    ["kiro", "Kiro", "c", "#7C62AD"],
+    ["vscode", "VS Code (Copilot)", "c", "#4878A8"],
+    ["qoder", "Qoder", "c", "#6368A8"],
+    ["zed", "Zed", "c", "#4A6FA5"],
+    ["warp", "Warp", "c", "#4A86A8"],
+    ["devin", "Devin", "c", "#458C86"],
+    ["intellij", "IntelliJ IDEA", "c", "#AD5F6E"],
+    ["pycharm", "PyCharm", "c", "#4A9476"],
+    ["webstorm", "WebStorm", "c", "#468996"],
+    ["geminicli", "Gemini CLI", "c", "#4E78B5"],
+    ["grokcli", "Grok CLI", "c", "#6D798A"],
+    ["jetbrainsai", "JetBrains AI", "c", "#9C5E7B"],
+    ["opencodego", "OpenCode Go", "c", "#4B867A"],
+    ["commandcode", "Command Code", "c", "#5579A8"],
+    ["clinepass", "Cline Pass", "c", "#5E72A8"],
+    ["dimagent", "DimAgent", "c", "#62739E"],
+    ["factory", "Factory (Droid)", "c", "#8C6D58"],
+    ["kilocode", "Kilo Code", "c", "#96744C"],
+    ["augment", "Augment Code", "c", "#557D8F"],
+    ["ibmbob", "IBM Bob", "c", "#4973A6"],
+    ["gitkraken", "GitKraken AI", "c", "#45877B"],
+    ["xkiro", "xKiro", "c", "#7A67A8"],
+    ["amp", "Amp", "c", "#A66356"],
+    ["codebuff", "Codebuff", "c", "#4F8A6E"],
+    ["v0", "v0 (Vercel)", "c", "#66707D"],
+    ["devpass", "DevPass", "c", "#5B74A6"],
+    ["helmcode", "Helmcode", "c", "#4E7A96"],
+    ["opendesign", "Open Design", "c", "#8C6599"],
+    ["gemini", "Gemini", "a", "#597AB2"],
+    ["grok", "Grok", "a", "#788494"],
+    ["deepseek", "DeepSeek", "a", "#536DA8"],
+    ["kimi", "Kimi (Moonshot API)", "a", "#6B7685"],
+    ["chatglm", ["GLM", "智谱 GLM"], "a", "#4F6FB0"],
+    ["zai", ["Z.ai", "Z.ai (GLM 国际站)"], "a", "#5975B8"],
+    ["qwen", ["Qwen", "通义千问 Qwen"], "a", "#6A64A8"],
+    ["alibabatokenplan", ["Alibaba Coding Plan", "阿里云百炼套餐"], "a", "#7A69B0"],
+    ["qwencloud", ["DashScope API", "百炼 DashScope"], "a", "#686EB2"],
+    ["doubao", ["Doubao / Volcengine", "豆包 / 火山方舟"], "a", "#547EB0"],
+    ["minimax", "MiniMax", "a", "#A8667A"],
+    ["stepfun", ["StepFun", "阶跃星辰"], "a", "#4C7CA8"],
+    ["xiaomimimo", ["Xiaomi MiMo", "小米 MiMo"], "a", "#B5734A"],
+    ["ollamacloud", "Ollama Cloud", "a", "#6D7682"],
+    ["openaiapi", "OpenAI Platform (API)", "a", "#3C8271"],
+    ["xaiapi", "xAI API (Console)", "a", "#697585"],
+    ["perplexity", "Perplexity", "a", "#3E7C87"],
+    ["lechat", "Le Chat (Mistral)", "a", "#B57A4E"],
+    ["manus", "Manus", "a", "#6B7685"],
+    ["poe", "Poe", "a", "#7B66AD"],
+    ["t3chat", "T3 Chat", "a", "#9C5B7C"],
+    ["elevenlabs", "ElevenLabs", "a", "#626C7A"],
+    ["longcat", ["LongCat", "美团 LongCat"], "a", "#B58D43"],
+    ["zoommate", "ZoomMate", "a", "#467AB3"],
+    ["notionai", "Notion AI", "a", "#6E737A"],
+    ["nousportal", "Nous Portal", "a", "#557C7D"],
+    ["raycastai", "Raycast AI", "a", "#AD5C5C"],
+    ["abacus", "Abacus.AI (ChatLLM)", "a", "#4E78A3"],
+    ["venice", "Venice AI", "a", "#8F6652"],
+    ["sakana", "Sakana AI", "a", "#B06875"],
+    ["huggingface", "Hugging Face", "a", "#B59348"],
+    ["replicate", "Replicate", "a", "#6D737D"],
+    ["tripo", "Tripo 3D", "a", "#4E8496"],
+    ["v2ex", "V2EX AI", "a", "#6E7782"],
+    ["sub2api", "sub2api", "g", "#49828C"],
+    ["newapi", ["New API", "New API 网关"], "g", "#557AA8"],
+    ["litellm", "LiteLLM Proxy", "g", "#627EA3"],
+    ["bifrost", "Bifrost Gateway", "g", "#7A69A6"],
+    ["llmproxy", "LLM API Key Proxy", "g", "#5B7D78"],
+    ["synthetic", "Synthetic", "g", "#4E8577"],
+    ["chutes", "Chutes", "g", "#5579A6"],
+    ["hyper", "Hyper (Charm)", "g", "#9C658C"],
+    ["atlascloud", "Atlas Cloud", "g", "#4D7DA1"],
+    ["aixy", "Aixy", "g", "#6971A6"],
+    ["neuralwatt", "Neuralwatt", "g", "#4E8C73"],
+    ["clawrouter", "ClawRouter", "g", "#A66A54"],
+    ["zenmux", "ZenMux", "g", "#537C8C"],
+    ["deepinfra", "DeepInfra", "g", "#5571A6"],
+    ["typesafe", "TypeSafe", "g", "#4E78A8"],
+    ["vercelaigateway", "Vercel AI Gateway", "g", "#66707D"],
+    ["trustedrouter", "TrustedRouter", "g", "#49807B"],
+    ["siliconflow", ["SiliconFlow", "SiliconFlow (国际站)"], "g", "#6966AD"],
+    ["siliconflowcn", ["SiliconFlow CN", "硅基流动 CN"], "g", "#7363B0"],
+  ];
+
+  /* ------------------------------------------------------------------ Default Liquid Vessel + 60 Curated Vector Menu Bar SVGs */
+  const MB_ICONS = [
+    ["default", ["Default · Liquid Vessel", "默认 · 液位量规"], "gauges"],
+    ["gauge-dial-wave", ["Liquid Dial", "液位表盘"], "gauges"],
+    ["gauge-bar-vertical", ["Vertical Gauge", "竖向刻度柱"], "gauges"],
+    ["gauge-dial-drop", ["Wave Dial", "水波仪表盘"], "gauges"],
+    ["gauge-beaker", ["Graduated Beaker", "刻度烧杯"], "gauges"],
+    ["gauge-dual-pill", ["Dual Pill Gauge", "双柱量规"], "gauges"],
+    ["gauge-dual-capsule", ["Dual Capsules", "双液位胶囊"], "gauges"],
+    ["gauge-flask-bubbles", ["Bubble Flask", "气泡圆底瓶"], "gauges"],
+    ["gauge-fuel-50", ["Fuel Gauge", "燃油余量表"], "gauges"],
+    ["gauge-barrel-tube", ["Tank Barrel", "储液桶量计"], "gauges"],
+    ["gauge-twin-tanks", ["Twin Tanks", "双联液位罐"], "gauges"],
+    ["gauge-chat-level", ["Level Bubble", "液位气泡框"], "gauges"],
+    ["gauge-drop-dial", ["Droplet Dial", "水滴刻度盘"], "gauges"],
+    ["gauge-wave-pulse", ["Wave Pulse", "液位脉冲屏"], "gauges"],
+    ["gauge-speed-ring", ["Minimal Dial", "极简表盘"], "gauges"],
+    ["gauge-tachometer", ["Tachometer", "指针转速表"], "gauges"],
+    ["compute-terminal-box", ["Terminal Box", "终端窗口"], "compute"],
+    ["compute-terminal-chat", ["Spark Terminal", "星光终端"], "compute"],
+    ["compute-meter-case", ["Meter Briefcase", "算力仪表箱"], "compute"],
+    ["compute-radar", ["Radar Scope", "扫描雷达"], "compute"],
+    ["compute-donut-chart", ["Donut Chart", "环形占比图"], "compute"],
+    ["compute-signal-bars", ["Signal Bars", "阶梯柱状图"], "compute"],
+    ["compute-api-coins", ["API Stack", "API 币堆"], "compute"],
+    ["compute-api-meter", ["API Meter", "API 额度槽"], "compute"],
+    ["compute-balance-scale", ["Balance Scale", "算力天平"], "compute"],
+    ["compute-piggy-bank", ["Piggy Bank", "算力存钱罐"], "compute"],
+    ["compute-bar-screen", ["Chart Monitor", "图表监控屏"], "compute"],
+    ["agent-satellite", ["Satellite Dish", "信号雷达锅"], "agents"],
+    ["agent-sparkles", ["AI Sparkles", "AI 星芒"], "agents"],
+    ["agent-node-smile", ["Smile Nodes", "微笑节点网"], "agents"],
+    ["agent-brain-profile", ["Neural Mind", "神经网络脑"], "agents"],
+    ["agent-astro-cat", ["Astro Cat", "宇航猫"], "agents"],
+    ["agent-brain-bar", ["Mind Meter", "思考进度条"], "agents"],
+    ["focus-tea-cup", ["Liquid Mug", "液位茶杯"], "focus"],
+    ["focus-teapot", ["Steam Teapot", "蒸汽茶壶"], "focus"],
+    ["focus-coffee-cup", ["Hot Coffee", "浓香咖啡杯"], "focus"],
+    ["focus-hourglass", ["Hourglass", "专注沙漏"], "focus"],
+    ["focus-bicycle", ["Bicycle", "轻骑单车"], "focus"],
+    ["focus-carafe", ["Coffee Carafe", "手冲咖啡壶"], "focus"],
+    ["focus-mug-steam", ["Steaming Mug", "暖手咖啡杯"], "focus"],
+    ["focus-sprout", ["Potted Sprout", "盆栽嫩芽"], "focus"],
+    ["focus-brew-pot", ["Glass Teapot", "玻璃茶壶"], "focus"],
+    ["mascot-owl-face", ["Owl Face", "大眼猫头鹰"], "mascot"],
+    ["mascot-cat-face", ["Cute Cat", "乖巧小猫"], "mascot"],
+    ["mascot-puppy-face", ["Cute Puppy", "垂耳小狗"], "mascot"],
+    ["mascot-bunny-face", ["Cute Bunny", "长耳小兔"], "mascot"],
+    ["mascot-bear-face", ["Cute Bear", "圆耳小熊"], "mascot"],
+    ["mascot-fox-face", ["Cute Fox", "灵动小狐"], "mascot"],
+    ["mascot-crown-octopus", ["Crown Octopus", "皇冠小章鱼"], "mascot"],
+    ["mascot-whale", ["Spout Whale", "喷水鲸鱼"], "mascot"],
+    ["mascot-squirrel", ["Squirrel", "捧果松鼠"], "mascot"],
+    ["mascot-bird", ["Songbird", "枝头小鸟"], "mascot"],
+    ["mascot-hedgehog", ["Hedgehog", "小刺猬"], "mascot"],
+    ["mascot-dolphin", ["Dolphin", "跃海海豚"], "mascot"],
+    ["mascot-snail", ["Snail", "慢行蜗牛"], "mascot"],
+    ["mascot-dino", ["Little Dino", "小恐龙"], "mascot"],
+    ["mascot-owl-stand", ["Standing Owl", "站姿猫头鹰"], "mascot"],
+    ["mascot-music-cat", ["Music Cat", "耳机猫"], "mascot"],
+    ["mascot-robo-dog", ["Robo Dog", "天线小狗"], "mascot"],
+    ["mascot-octopus", ["Smile Octopus", "微笑小章鱼"], "mascot"],
+    ["mascot-ruler-owl", ["Ruler Owl", "刻度猫头鹰"], "mascot"],
+  ];
+  const MB_QUICK_FAVS = [
+    "default", "gauge-dial-wave", "focus-carafe", "focus-mug-steam", "agent-sparkles", "compute-terminal-chat",
+    "mascot-cat-face", "mascot-owl-face", "agent-astro-cat", "compute-radar", "gauge-beaker", "mascot-whale",
   ];
   const TINT = Object.fromEntries(APPS.map((a) => [a[0], a[3]]));
 
@@ -205,6 +360,10 @@
       const v = t(el.dataset.i18n);
       if (typeof v === "string") el.innerHTML = v;
     });
+    $$("[data-i18n-placeholder]").forEach((el) => {
+      const v = t(el.dataset.i18nPlaceholder);
+      if (typeof v === "string") el.setAttribute("placeholder", v);
+    });
     document.title = t("meta.title");
     const md = $('meta[name="description"]');
     if (md) md.setAttribute("content", t("meta.desc"));
@@ -286,13 +445,106 @@
     `;
   }
 
-  /* ------------------------------------------------------------------ reusable MenuBarPopoverView component */
+  /* ------------------------------------------------------------------ Synthetic Multi-Account Local Token Spend dataset (16 clients) */
+  const SPEND_DATA = {
+    today: {
+      usd: 18.40, tok: ["84.2M tok", "8,420 万"], saved: 31.60,
+      bars: [18, 24, 15, 38, 62, 74, 52, 88, 96, 68, 44, 79],
+      tools: [
+        ["codex", "Codex", ["2 accounts", "2 个账号"], ["42.6M", "4,260 万"], 8.92],
+        ["antigravity", "Antigravity", ["AI Ultra", "AI Ultra"], ["24.1M", "2,410 万"], 5.18],
+        ["claude", "Claude Code", ["Max 20x", "Max 20x"], ["11.8M", "1,180 万"], 3.24],
+        ["cursor", "Grok Build", ["Ultra", "Ultra"], ["5.7M", "570 万"], 1.06],
+      ],
+      accounts: [
+        ["codex", "Codex · @dev", ["Active", "当前"], ["31.4M", "3,140 万"], 6.48],
+        ["antigravity", "Antigravity · studio@…", ["AI Ultra", "AI Ultra"], ["24.1M", "2,410 万"], 5.18],
+        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["11.8M", "1,180 万"], 3.24],
+        ["codex", "Codex · @work", ["Saved", "已归档"], ["11.2M", "1,120 万"], 2.44],
+      ],
+    },
+    "7d": {
+      usd: 142.80, tok: ["692M tok", "6.92 亿"], saved: 248.50,
+      bars: [42, 58, 76, 64, 92, 85, 100],
+      tools: [
+        ["codex", "Codex", ["2 accounts", "2 个账号"], ["348M", "3.48 亿"], 68.40],
+        ["antigravity", "Antigravity", ["2 accounts", "2 个账号"], ["196M", "1.96 亿"], 41.20],
+        ["claude", "Claude Code", ["Max 20x", "Max 20x"], ["94M", "9,400 万"], 24.10],
+        ["workbuddy", "WorkBuddy", ["Pro", "专业版"], ["54M", "5,400 万"], 9.10],
+      ],
+      accounts: [
+        ["codex", "Codex · @dev", ["Active", "当前"], ["246M", "2.46 亿"], 48.90],
+        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["152M", "1.52 亿"], 32.10],
+        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["94M", "9,400 万"], 24.10],
+        ["codex", "Codex · @work", ["Saved", "已归档"], ["102M", "1.02 亿"], 19.50],
+      ],
+    },
+    "30d": {
+      usd: 586.20, tok: ["3.14B tok", "31.4 亿"], saved: 1094.00,
+      bars: [34, 48, 52, 71, 66, 84, 59, 77, 92, 88, 63, 95, 81, 100],
+      tools: [
+        ["codex", "Codex", ["SQLite + Live", "历史库+实时"], ["1.62B", "16.2 亿"], 284.50],
+        ["antigravity", "Antigravity", ["WAL + CLI", "WAL+CLI"], ["860M", "8.6 亿"], 168.90],
+        ["claude", "Claude Code", ["Max 20x", "Max 20x"], ["430M", "4.3 亿"], 96.40],
+        ["cursor", "Grok Build", ["v3.33+", "v3.33+"], ["230M", "2.3 亿"], 36.40],
+      ],
+      accounts: [
+        ["codex", "Codex · @dev", ["Active", "当前"], ["1.18B", "11.8 亿"], 206.80],
+        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["640M", "6.4 亿"], 126.40],
+        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["430M", "4.3 亿"], 96.40],
+        ["codex", "Codex · @work", ["Saved", "已归档"], ["440M", "4.4 亿"], 77.70],
+      ],
+    },
+    ytd: {
+      usd: 4280.50, tok: ["68.8B tok", "688.2 亿"], saved: 8940.00,
+      bars: [22, 28, 35, 44, 51, 62, 58, 74, 83, 89, 94, 100],
+      tools: [
+        ["codex", "Codex", ["3 accounts", "3 个账号"], ["41.2B", "412.0 亿"], 2390.00],
+        ["antigravity", "Antigravity", ["2 accounts", "2 个账号"], ["16.8B", "168.0 亿"], 1084.50],
+        ["claude", "Claude Code", ["2 accounts", "2 个账号"], ["7.4B", "74.2 亿"], 592.00],
+        ["kimicode", "Kimi Code + Others", ["13 clients", "其余13端"], ["3.4B", "34.0 亿"], 214.00],
+      ],
+      accounts: [
+        ["codex", "Codex · @dev", ["Active", "当前"], ["29.6B", "296.0 亿"], 1710.00],
+        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["12.4B", "124.0 亿"], 802.50],
+        ["codex", "Codex · @work", ["Saved", "已归档"], ["11.6B", "116.0 亿"], 680.00],
+        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["7.4B", "74.2 亿"], 592.00],
+      ],
+    },
+    all: {
+      usd: 4862.90, tok: ["76.4B tok", "764.0 亿"], saved: 10120.00,
+      bars: [18, 25, 31, 42, 49, 60, 57, 72, 81, 88, 95, 100],
+      tools: [
+        ["codex", "Codex", ["state_5 + Live", "全量去重"], ["45.8B", "458.0 亿"], 2680.40],
+        ["antigravity", "Antigravity", ["1,040 WAL DBs", "1,040 库"], ["18.6B", "186.0 亿"], 1240.20],
+        ["claude", "Claude Code", ["2 accounts", "2 个账号"], ["8.2B", "82.0 亿"], 688.30],
+        ["workbuddy", "WorkBuddy + 12 CLI", ["16 families", "共16类端"], ["3.8B", "38.0 亿"], 254.00],
+      ],
+      accounts: [
+        ["codex", "Codex · @dev", ["Active", "当前"], ["32.9B", "329.0 亿"], 1924.00],
+        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["13.8B", "138.0 亿"], 918.20],
+        ["codex", "Codex · @work", ["Saved", "已归档"], ["12.9B", "129.0 亿"], 756.40],
+        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["8.2B", "82.0 亿"], 688.30],
+      ],
+    },
+  };
+  const fmtMoney = (usd, cur) => {
+    const v = cur === "cny" ? usd * 7.24 : usd;
+    const sym = cur === "cny" ? "¥" : "$";
+    return v >= 1000 ? `${sym}${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : `${sym}${v.toFixed(2)}`;
+  };
+
+  /* ------------------------------------------------------------------ reusable MenuBarPopoverView component (Quota | Spend) */
   const ICON_REFRESH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M13.2 8a5.2 5.2 0 11-1.5-3.7M13.2 2.8v2.9h-2.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const ICON_SLIDERS = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="#212228"/><circle cx="10.5" cy="8" r="1.4" fill="#212228"/><circle cx="6.8" cy="11.5" r="1.4" fill="#212228"/></svg>`;
   const ICON_POWER = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><path d="M8 2.4v5.2M4.6 4.3a5.2 5.2 0 106.8 0"/></svg>`;
 
   function mountPopover(mountEl, opts = {}) {
     const state = {
+      tab: opts.initialTab || "quota",
+      span: "ytd",
+      group: "accounts",
+      cur: "usd",
       selected: opts.initial || "antigravity",
       running: true,
       paused: new Set(POPOVER_ORDER.filter((id) => SNAPSHOTS[id].defaultPaused)),
@@ -300,7 +552,13 @@
 
     mountEl.innerHTML = `
       <div class="mbp${opts.staticSurface ? " mbp-static" : ""}">
-        <div class="mbp-top">
+        <div class="mbp-modebar">
+          <div class="mbp-mseg" role="tablist">
+            <button type="button" data-mbp-tab="quota"></button>
+            <button type="button" data-mbp-tab="spend"></button>
+          </div>
+        </div>
+        <div class="mbp-top" data-mbp-pane="quota">
           <div class="mbp-left">
             <div class="mbp-list">
               <div class="mbp-sel"></div>
@@ -326,6 +584,7 @@
             <div class="mbp-body"></div>
           </div>
         </div>
+        <div class="mbp-spend" data-mbp-pane="spend" hidden></div>
         <div class="mbp-foot">
           <button type="button" class="mbp-cbtn" data-mbp-toggle><span class="mbp-sdot"></span><span data-mbp-runlbl></span></button>
           <button type="button" class="mbp-cbtn" data-mbp-refresh-all>${ICON_REFRESH}<span data-mbp-reflbl></span></button>
@@ -339,6 +598,74 @@
     const selEl = $(".mbp-sel", root);
     const rows = $$(".mbp-row", root);
     const bodyEl = $(".mbp-body", root);
+    const quotaPane = $('[data-mbp-pane="quota"]', root);
+    const spendPane = $('[data-mbp-pane="spend"]', root);
+    const tabBtns = $$("[data-mbp-tab]", root);
+
+    function syncTabs() {
+      const labels = lang === "zh" ? { quota: "额度", spend: "花费" } : { quota: "Quota", spend: "Spend" };
+      tabBtns.forEach((b) => {
+        b.textContent = labels[b.dataset.mbpTab];
+        b.classList.toggle("on", b.dataset.mbpTab === state.tab);
+      });
+      quotaPane.hidden = state.tab !== "quota";
+      spendPane.hidden = state.tab !== "spend";
+    }
+
+    function syncSpend() {
+      if (state.tab !== "spend") return;
+      const d = SPEND_DATA[state.span];
+      const spanDefs = [
+        ["today", ["Today", "今日"]],
+        ["7d", ["7d", "7天"]],
+        ["30d", ["30d", "30天"]],
+        ["ytd", ["This Year", "今年"]],
+        ["all", ["All", "All"]],
+      ];
+      const list = state.group === "accounts" ? d.accounts : d.tools;
+      const savLbl = lang === "zh"
+        ? `缓存省 ${fmtMoney(d.saved, state.cur)}`
+        : `Cache saved ${fmtMoney(d.saved, state.cur)}`;
+      spendPane.innerHTML = `
+        <div class="mbp-sp-bar">
+          <div class="mbp-spans">${spanDefs.map(([k, l]) => `<button type="button" data-sp-span="${k}" class="${k === state.span ? "on" : ""}">${bi(l)}</button>`).join("")}</div>
+          <div class="mbp-gseg">
+            <button type="button" data-sp-grp="tools" class="${state.group === "tools" ? "on" : ""}">${lang === "zh" ? "按工具" : "Tools"}</button>
+            <button type="button" data-sp-grp="accounts" class="${state.group === "accounts" ? "on" : ""}">${lang === "zh" ? "按账号" : "Accounts"}</button>
+          </div>
+          <button type="button" class="mbp-cur" data-sp-cur>${state.cur === "usd" ? "USD $" : "CNY ¥"}</button>
+        </div>
+        <div class="mbp-sp-hero">
+          <div class="mbp-sp-tot"><b>${fmtMoney(d.usd, state.cur)}</b><span>${bi(d.tok)}</span></div>
+          <span class="mbp-sp-sav">✦ ${savLbl}</span>
+        </div>
+        <div class="mbp-sp-bars">${d.bars.map((h) => `<i style="height:${Math.max(14, h)}%"></i>`).join("")}</div>
+        <div class="mbp-sp-list">
+          ${list.map(([ico, name, tag, tok, usd]) => `
+            <div class="mbp-sp-row">
+              <img src="${ICON(ico)}" alt="" draggable="false" />
+              <span class="mbp-sp-rname">${name}</span>
+              <span class="mbp-sp-rtag">${bi(tag)}</span>
+              <span class="mbp-sp-rtok">${bi(tok)}</span>
+              <span class="mbp-sp-rcost">${fmtMoney(usd, state.cur)}</span>
+            </div>`).join("")}
+        </div>`;
+    }
+
+    spendPane.addEventListener("click", (e) => {
+      const sb = e.target.closest("[data-sp-span]");
+      if (sb) { if (opts.onInteract) opts.onInteract(); state.span = sb.dataset.spSpan; syncSpend(); return; }
+      const gb = e.target.closest("[data-sp-grp]");
+      if (gb) { if (opts.onInteract) opts.onInteract(); state.group = gb.dataset.spGrp; syncSpend(); return; }
+      const cb = e.target.closest("[data-sp-cur]");
+      if (cb) { if (opts.onInteract) opts.onInteract(); state.cur = state.cur === "usd" ? "cny" : "usd"; syncSpend(); }
+    });
+
+    tabBtns.forEach((b) => b.addEventListener("click", () => {
+      if (opts.onInteract) opts.onInteract();
+      state.tab = b.dataset.mbpTab;
+      render(false);
+    }));
 
     function syncSidebar() {
       const idx = Math.max(0, POPOVER_ORDER.indexOf(state.selected));
@@ -439,14 +766,18 @@
     }
 
     function render(animateBars = false) {
+      syncTabs();
       syncSidebar();
       syncDetail(animateBars);
+      syncSpend();
       syncFooter();
     }
 
     function select(id, fromUser = false) {
-      if (!SNAPSHOTS[id] || state.selected === id) return;
+      if (!SNAPSHOTS[id]) return;
       if (fromUser && opts.onInteract) opts.onInteract();
+      if (fromUser && state.tab !== "quota") { state.tab = "quota"; syncTabs(); }
+      if (state.selected === id) return;
       state.selected = id;
       syncSidebar();
       syncDetail(false);
@@ -501,6 +832,7 @@
       getSelected: () => state.selected,
       wakeAndSelect: (id) => {
         if (!SNAPSHOTS[id]) return;
+        state.tab = "quota";
         state.running = true;
         state.paused.delete(id);
         state.selected = id;
@@ -768,8 +1100,82 @@
   const popGlass = $("#popGlass");
   const popRimPath = $("#popRimPath");
   const gauge = $("#mbGauge");
+  const ctxMenu = $("#ctxMenu");
+  let mbSelectedIcon = "default";
+  let mbSelectedScale = 18;
+  let ctxSubOpen = false;
   let lastTouch = -1e9;
   function userTouched() { lastTouch = performance.now(); }
+
+  function setCtx(open) {
+    if (!ctxMenu) return;
+    if (open && pop.classList.contains("open")) setPop(false);
+    if (!open) ctxSubOpen = false;
+    ctxMenu.classList.toggle("open", open);
+    ctxMenu.setAttribute("aria-hidden", String(!open));
+    if (open) renderCtxMenu();
+  }
+
+  function applyMenuBarIcon(id, scalePx) {
+    if (id) mbSelectedIcon = id;
+    if (scalePx) mbSelectedScale = scalePx;
+    const heroSz = mbSelectedScale === 16 ? 15.5 : mbSelectedScale === 20 ? 19.5 : 17.5;
+    gauge.style.setProperty("--mb-ico-sz", `${heroSz}px`);
+    gauge.innerHTML = renderMbGlyph(mbSelectedIcon);
+    syncMbiSection();
+    if (ctxMenu && ctxMenu.classList.contains("open")) renderCtxMenu();
+  }
+
+  function renderCtxMenu() {
+    if (!ctxMenu) return;
+    const sLbls = lang === "zh" ? { 16: "小", 18: "标准", 20: "大" } : { 16: "S", 18: "Std", 20: "L" };
+    ctxMenu.innerHTML = `
+      <div class="ctx-panel">
+        <div class="ctx-head">
+          <span class="ctx-brand"><i></i>AgentGauge</span>
+          <span class="ctx-ver">v2.2.0 ↻</span>
+        </div>
+        <div class="ctx-sec-lbl"><span>${lang === "zh" ? "快捷图标" : "Quick Icons"}</span><span>6×2</span></div>
+        <div class="ctx-qgrid">
+          ${MB_QUICK_FAVS.map((id) => `<button type="button" class="ctx-tile${id === mbSelectedIcon ? " on" : ""}" data-ctx-ico="${id}" title="${bi(MB_ICONS.find((x) => x[0] === id)[1])}">${renderMbGlyph(id)}</button>`).join("")}
+        </div>
+        <div class="ctx-scale-row">
+          <span>${lang === "zh" ? "图标比例" : "Proportion"}</span>
+          <div class="ctx-sseg">
+            ${[16, 18, 20].map((sz) => `<button type="button" data-ctx-sz="${sz}" class="${sz === mbSelectedScale ? "on" : ""}">${sLbls[sz]}</button>`).join("")}
+          </div>
+        </div>
+        <button type="button" class="ctx-item${ctxSubOpen ? " on" : ""}" data-ctx-all>
+          <span>${lang === "zh" ? "全部 60 款图标" : "All 60 Icons"}</span><span>▸</span>
+        </button>
+        <button type="button" class="ctx-item" data-ctx-jump-icons>
+          <span>${lang === "zh" ? "打开图标展厅…" : "Browse Icon Gallery…"}</span><span>↗</span>
+        </button>
+      </div>
+      <div class="ctx-sub${ctxSubOpen ? " open" : ""}">
+        <div class="ctx-sec-lbl"><span>${lang === "zh" ? "全部 61 款（单击即时切换）" : "All 61 Icons (1-click live preview)"}</span></div>
+        <div class="ctx-fgrid">
+          ${MB_ICONS.map(([id, nm]) => `<button type="button" class="ctx-tile${id === mbSelectedIcon ? " on" : ""}" data-ctx-ico="${id}" title="${bi(nm)}">${renderMbGlyph(id)}</button>`).join("")}
+        </div>
+      </div>`;
+  }
+
+  if (ctxMenu) {
+    ctxMenu.addEventListener("click", (e) => {
+      e.stopPropagation();
+      userTouched();
+      const ico = e.target.closest("[data-ctx-ico]");
+      if (ico) { applyMenuBarIcon(ico.dataset.ctxIco, null); return; }
+      const sz = e.target.closest("[data-ctx-sz]");
+      if (sz) { applyMenuBarIcon(null, Number(sz.dataset.ctxSz)); return; }
+      if (e.target.closest("[data-ctx-all]")) { ctxSubOpen = !ctxSubOpen; renderCtxMenu(); return; }
+      if (e.target.closest("[data-ctx-jump-icons]")) {
+        setCtx(false);
+        const sec = $("#icons");
+        if (sec) sec.scrollIntoView({ behavior: "smooth" });
+      }
+    });
+  }
 
   function popoverContourPath(cx) {
     const c = clamp(Math.round(cx * 2) / 2, 38, 410);
@@ -788,6 +1194,7 @@
     popRimPath.setAttribute("d", d);
   }
   function setPop(open) {
+    if (open && ctxMenu && ctxMenu.classList.contains("open")) setCtx(false);
     if (open && isCompactStage()) {
       setDockActive(null);
       updateDockMagnification(null);
@@ -807,6 +1214,7 @@
   let gaugeHoverTimer = 0;
   gauge.addEventListener("pointerenter", (e) => {
     if (e.pointerType === "touch") return;
+    if (ctxMenu && ctxMenu.classList.contains("open")) return;
     userTouched();
     clearTimeout(gaugeHoverTimer);
     if (!pop.classList.contains("open")) {
@@ -818,13 +1226,24 @@
     e.stopPropagation();
     userTouched();
     clearTimeout(gaugeHoverTimer);
+    if (ctxMenu && ctxMenu.classList.contains("open")) { setCtx(false); return; }
     setPop(!pop.classList.contains("open"));
   });
+  gauge.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    userTouched();
+    clearTimeout(gaugeHoverTimer);
+    setCtx(!(ctxMenu && ctxMenu.classList.contains("open")));
+  });
 
-  // Clicking desktop wallpaper dismisses popover / active mobile Dock card just like macOS NSPopover (.transient)
+  // Clicking desktop wallpaper dismisses popover / context menu / active mobile Dock card
   inner.addEventListener("click", (e) => {
-    if (e.target.closest("#pop, #mbGauge, #dock, #wallPlaque")) return;
-    if (pop.classList.contains("open")) {
+    if (e.target.closest("#pop, #ctxMenu, #mbGauge, #dock, #wallPlaque")) return;
+    if (ctxMenu && ctxMenu.classList.contains("open")) {
+      userTouched();
+      setCtx(false);
+    } else if (pop.classList.contains("open")) {
       userTouched();
       setPop(false);
     } else if (activeDock) {
@@ -975,8 +1394,8 @@
   langListeners.push(() => setBentoHover(bentoHoverId));
   setBentoHover("antigravity");
 
-  // Card 2: Full interactive MenuBarPopoverView inside Bento
-  mountPopover($("#bentoPopMount"), { staticSurface: true, initial: "cursor" });
+  // Card 2: Full interactive MenuBarPopoverView inside Bento (defaults to Multi-Account Spend tab!)
+  mountPopover($("#bentoPopMount"), { staticSurface: true, initial: "cursor", initialTab: "spend" });
   const bentoPopArt = $("#bentoPopArt");
   const bentoPopScale = $("#bentoPopScale");
   function fitBentoPop() {
@@ -986,6 +1405,88 @@
     bentoPopScale.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
   }
   new ResizeObserver(fitBentoPop).observe(bentoPopArt);
+
+  // Card 2B: Multi-Account Persistent Spend Ledger & 90-Day Frosted Audit Window
+  const ledgerMount = $("#bentoLedgerMount");
+  const HEAT_PATTERN = [
+    0,1,0,2,1,0,1,2,3,1,0,2,2,3,1,2,4,3,2,1,2,3,
+    1,2,1,3,2,1,2,3,4,2,1,3,3,4,2,3,4,4,3,2,3,4,
+    0,1,2,2,3,2,3,2,3,4,3,2,4,3,4,4,3,4,4,3,4,4,
+    1,2,3,1,2,3,4,3,2,3,4,4,3,4,3,4,4,3,4,4,4,4,
+  ];
+  function renderBentoLedger() {
+    if (!ledgerMount) return;
+    const zh = lang === "zh";
+    ledgerMount.innerHTML = `
+      <div class="ldg-win">
+        <div class="ldg-head">
+          <div class="ldg-title">
+            <span class="ldg-dots"><i></i><i></i><i></i></span>
+            <span>${zh ? "本地 Token 花费与去重校验" : "Local Token Spend & Dedup Audit"}</span>
+          </div>
+          <div class="ldg-badges">
+            <span class="ldg-pill">${zh ? "16 类客户端" : "16 Clients"}</span>
+            <span class="ldg-pill">${zh ? "6 个历史账号" : "6 Accounts"}</span>
+            <span class="ldg-pill ok">${zh ? "0 重复计费 · 325 ms" : "0 Double-Count · 325 ms"}</span>
+          </div>
+        </div>
+        <div class="ldg-kpis">
+          <div class="ldg-kpi"><span>${zh ? "今年累计 (YTD)" : "This Year (YTD)"}</span><b>$4,280.50</b></div>
+          <div class="ldg-kpi"><span>${zh ? "累计 Token" : "Total Tokens"}</span><b>${zh ? "688.2 亿" : "68.8B"}</b></div>
+          <div class="ldg-kpi"><span>${zh ? "缓存读写节省" : "Cache Savings"}</span><b style="color:#4ce072">$8,940</b></div>
+          <div class="ldg-kpi"><span>${zh ? "回补历史会话" : "SQLite + WAL"}</span><b>1,040+ DBs</b></div>
+        </div>
+        <div class="ldg-heat" aria-hidden="true">
+          ${HEAT_PATTERN.map((lv) => `<i class="${lv ? `l${lv}` : ""}"></i>`).join("")}
+        </div>
+        <div class="ldg-accts">
+          <div class="ldg-acct">
+            <img src="${ICON("codex")}" alt="" />
+            <div class="ldg-acct-meta"><b>Codex · @dev</b><span>${zh ? "活跃主号 · state_5 + jsonl" : "Active · state_5 + jsonl"}</span></div>
+            <div class="ldg-acct-val"><b>$1,710</b><span>${zh ? "296.0 亿" : "29.6B"}</span></div>
+          </div>
+          <div class="ldg-acct">
+            <img src="${ICON("antigravity")}" alt="" />
+            <div class="ldg-acct-meta"><b>Antigravity · AI Ultra</b><span>${zh ? "多号自动归类 · WAL 只读回补" : "Multi-account · WAL immutable"}</span></div>
+            <div class="ldg-acct-val"><b>$802.50</b><span>${zh ? "124.0 亿" : "12.4B"}</span></div>
+          </div>
+          <div class="ldg-acct">
+            <img src="${ICON("codex")}" alt="" />
+            <div class="ldg-acct-meta"><b>Codex · @work</b><span>${zh ? "切换后永久保留 · 零重算" : "Preserved on switch · 0 dup"}</span></div>
+            <div class="ldg-acct-val"><b>$680.00</b><span>${zh ? "116.0 亿" : "11.6B"}</span></div>
+          </div>
+          <div class="ldg-acct">
+            <img src="${ICON("claude")}" alt="" />
+            <div class="ldg-acct-meta"><b>Claude Code · Max 20x</b><span>${zh ? "Opus 5.5 + 1h 缓存阶梯价" : "Opus 5.5 + tiered cache"}</span></div>
+            <div class="ldg-acct-val"><b>$592.00</b><span>${zh ? "74.2 亿" : "7.4B"}</span></div>
+          </div>
+        </div>
+      </div>`;
+  }
+  langListeners.push(renderBentoLedger);
+
+  // Card 2C: 44 Official Status Feeds & Scriptable --json CLI
+  const opsMount = $("#bentoOpsMount");
+  function renderBentoOps() {
+    if (!opsMount) return;
+    const zh = lang === "zh";
+    const feeds = [
+      ["Anthropic", false], ["OpenAI", false], ["Google AI", false],
+      ["xAI / Grok", false], ["DeepSeek", false], ["Cursor", false],
+      ["Windsurf", false], [zh ? "+37 官方源" : "+37 feeds", false],
+    ];
+    opsMount.innerHTML = `
+      <div class="ops-feeds">
+        ${feeds.map(([n, w]) => `<span class="ops-feed"><i class="${w ? "warn" : ""}"></i>${n}</span>`).join("")}
+      </div>
+      <div class="ops-cli">
+        <div class="ops-cli-top"><span>$ AgentGauge --json</span><span>0 ms · offline</span></div>
+        <code>{ <span class="k">"claude"</span>: { <span class="k">"pct"</span>: <span class="n">83</span>, <span class="k">"tier"</span>: <span class="s">"Max 20x"</span>,
+    <span class="k">"eta"</span>: <span class="s">"14h"</span>, <span class="k">"status"</span>: <span class="s">"ok"</span> },
+  <span class="k">"codex"</span>:  { <span class="k">"pct"</span>: <span class="n">82</span>, <span class="k">"reset"</span>: <span class="s">"3h 12m"</span> } }</code>
+      </div>`;
+  }
+  langListeners.push(renderBentoOps);
 
   // Card 4: Settings & Studio interactive window focus
   const bentoWinArt = $("#bentoWinArt");
@@ -1214,10 +1715,10 @@
   watchVisible(labTile, (v) => { lab.visible = v; if (v) ensureLoop(); });
   watchVisible(dodge.canvas, (v) => { dodge.visible = v; if (v) ensureLoop(); });
 
-  /* ================================================================== MARQUEE (deferred after hero icons) */
+  /* ================================================================== MARQUEE (deferred after hero icons · top 30 iconic services) */
   const mq = $("#marquee");
   setTimeout(() => {
-    const mqHtml = APPS.map((a) => `<img src="${ICON(a[0])}" alt="${appName(a[1])}" title="${appName(a[1])}" loading="lazy" decoding="async" width="52" height="52" />`).join("");
+    const mqHtml = APPS.slice(0, 30).map((a) => `<img src="${ICON(a[0])}" alt="${appName(a[1])}" title="${appName(a[1])}" loading="lazy" decoding="async" width="52" height="52" />`).join("");
     mq.innerHTML = mqHtml + mqHtml;
   }, 120);
 
@@ -1265,22 +1766,116 @@
   }
   langListeners.push(renderStyles);
 
-  /* ================================================================== APPS GRID */
+  /* ================================================================== MENU BAR ICONS GALLERY (61 Vector Icons + Live Preview) */
+  let mbiCat = "all";
+  let mbiTheme = "dark";
+  const mbiPreviewBar = $("#mbiPreviewBar");
+  const mbiStatusGlyph = $("#mbiStatusGlyph");
+  const mbiCurName = $("#mbiCurName");
+  const mbiFiltersEl = $("#mbiFilters");
+  const mbiGridEl = $("#mbiGrid");
+  const mbiScaleSeg = $("#mbiScaleSeg");
+  const mbiThemeSeg = $("#mbiThemeSeg");
+
+  function syncMbiSection() {
+    if (!mbiGridEl) return;
+    if (!mbiGridEl.children.length) {
+      mbiGridEl.innerHTML = MB_ICONS.map(([id, , cat]) => `
+        <button type="button" class="mbi-tile" data-mbi-id="${id}" data-mbi-cat="${cat}" role="option">
+          <span class="mbi-tile-ico">${renderMbGlyph(id)}</span>
+          <span class="mbi-tile-lbl"></span>
+        </button>`).join("");
+    }
+    const curEntry = MB_ICONS.find((x) => x[0] === mbSelectedIcon) || MB_ICONS[0];
+    if (mbiCurName) mbiCurName.textContent = bi(curEntry[1]);
+    if (mbiStatusGlyph) {
+      mbiStatusGlyph.style.setProperty("--mbi-sz", `${mbSelectedScale}px`);
+      mbiStatusGlyph.innerHTML = renderMbGlyph(mbSelectedIcon);
+    }
+    if (mbiPreviewBar) mbiPreviewBar.dataset.theme = mbiTheme;
+    if (mbiScaleSeg) {
+      $$("[data-mbi-scale]", mbiScaleSeg).forEach((b) => b.classList.toggle("on", Number(b.dataset.mbiScale) === mbSelectedScale));
+    }
+    if (mbiThemeSeg) {
+      $$("[data-mbi-theme]", mbiThemeSeg).forEach((b) => b.classList.toggle("on", b.dataset.mbiTheme === mbiTheme));
+    }
+
+    const catCounts = { all: MB_ICONS.length, gauges: 0, compute: 0, agents: 0, focus: 0, mascot: 0 };
+    MB_ICONS.forEach(([, , c]) => { catCounts[c] = (catCounts[c] || 0) + 1; });
+    const fDefs = [
+      ["all", "mbi.all"], ["gauges", "mbi.gauges"], ["compute", "mbi.compute"],
+      ["agents", "mbi.agents"], ["focus", "mbi.focus"], ["mascot", "mbi.mascot"],
+    ];
+    if (mbiFiltersEl) {
+      mbiFiltersEl.innerHTML = fDefs.map(([k, key]) => `<button type="button" class="filter${k === mbiCat ? " on" : ""}" data-mbi-f="${k}">${t(key)}<sup>${catCounts[k]}</sup></button>`).join("");
+    }
+    $$(".mbi-tile", mbiGridEl).forEach((tile) => {
+      const id = tile.dataset.mbiId;
+      const entry = MB_ICONS.find((x) => x[0] === id);
+      $(".mbi-tile-lbl", tile).textContent = bi(entry[1]);
+      tile.classList.toggle("on", id === mbSelectedIcon);
+      tile.setAttribute("aria-selected", String(id === mbSelectedIcon));
+      tile.hidden = mbiCat !== "all" && tile.dataset.mbiCat !== mbiCat;
+    });
+  }
+  if (mbiGridEl) {
+    mbiGridEl.addEventListener("click", (e) => {
+      const tile = e.target.closest("[data-mbi-id]");
+      if (tile) applyMenuBarIcon(tile.dataset.mbiId, null);
+    });
+  }
+  if (mbiFiltersEl) {
+    mbiFiltersEl.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mbi-f]");
+      if (!b) return;
+      mbiCat = b.dataset.mbiF;
+      syncMbiSection();
+    });
+  }
+  if (mbiScaleSeg) {
+    mbiScaleSeg.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mbi-scale]");
+      if (b) applyMenuBarIcon(null, Number(b.dataset.mbiScale));
+    });
+  }
+  if (mbiThemeSeg) {
+    mbiThemeSeg.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mbi-theme]");
+      if (!b) return;
+      mbiTheme = b.dataset.mbiTheme;
+      syncMbiSection();
+    });
+  }
+  langListeners.push(syncMbiSection);
+
+  /* ================================================================== APPS GRID (All 90 Services + 4 Categories + Instant Search) */
   let appFilter = "all";
+  let appQuery = "";
+  const appSearchEl = $("#appSearch");
   function renderApps() {
     const grid = $("#appGrid");
     if (!grid.children.length) {
-      grid.innerHTML = APPS.map((a) => `<li data-cat="${a[2]}"><img src="${ICON(a[0])}" alt="" loading="lazy" width="58" height="58" /><span data-app-name="${a[0]}"></span><i style="background:${a[3]}"></i></li>`).join("") +
-        `<li class="app-more" data-cat="more"><span class="more-badge">90</span><span data-more-label></span><i style="background:#587BA3"></i></li>`;
+      grid.innerHTML = APPS.map((a) => `<li data-cat="${a[2]}" data-id="${a[0]}"><img src="${ICON(a[0])}" alt="" loading="lazy" decoding="async" width="58" height="58" /><span data-app-name="${a[0]}"></span><i style="background:${a[3]}"></i></li>`).join("");
     }
     $$("[data-app-name]", grid).forEach((s) => { const a = APPS.find((x) => x[0] === s.dataset.appName); s.textContent = appName(a[1]); });
-    const moreLbl = $("[data-more-label]", grid);
-    if (moreLbl) moreLbl.textContent = t("apps.more");
-    const counts = { all: "90", c: 0, a: 0 };
+    const counts = { all: APPS.length, c: 0, a: 0, g: 0 };
     APPS.forEach((a) => counts[a[2]]++);
-    const fs = [["all", "apps.all"], ["c", "apps.coding"], ["a", "apps.ai"]];
+    const fs = [["all", "apps.all"], ["c", "apps.coding"], ["a", "apps.ai"], ["g", "apps.gw"]];
     $("#appFilters").innerHTML = fs.map(([k, key]) => `<button type="button" class="filter${k === appFilter ? " on" : ""}" data-f="${k}">${t(key)}<sup>${counts[k]}</sup></button>`).join("");
-    $$("li", grid).forEach((li) => li.classList.toggle("dim", appFilter !== "all" && li.dataset.cat !== "more" && li.dataset.cat !== appFilter));
+    const q = appQuery.trim().toLowerCase();
+    $$("li", grid).forEach((li) => {
+      const a = APPS.find((x) => x[0] === li.dataset.id);
+      const catMatch = appFilter === "all" || li.dataset.cat === appFilter;
+      const text = a ? `${a[0]} ${Array.isArray(a[1]) ? a[1].join(" ") : a[1]}`.toLowerCase() : "";
+      const qMatch = !q || text.includes(q);
+      if (q) {
+        li.hidden = !(catMatch && qMatch);
+        li.classList.remove("dim");
+      } else {
+        li.hidden = false;
+        li.classList.toggle("dim", !catMatch);
+      }
+    });
   }
   $("#appFilters").addEventListener("click", (e) => {
     const b = e.target.closest("[data-f]");
@@ -1288,6 +1883,12 @@
     appFilter = b.dataset.f;
     renderApps();
   });
+  if (appSearchEl) {
+    appSearchEl.addEventListener("input", () => {
+      appQuery = appSearchEl.value || "";
+      renderApps();
+    });
+  }
   langListeners.push(renderApps);
 
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
@@ -1821,6 +2422,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!modal.hidden) closeModal();
+      else if (ctxMenu && ctxMenu.classList.contains("open")) setCtx(false);
       else if (pop.classList.contains("open")) setPop(false);
     }
   });
