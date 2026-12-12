@@ -518,6 +518,7 @@ public struct CodexProvider: UsageProvider {
 
     private static func windowLabel(mins: Int?, fallback: String) -> String {
         guard let mins else { return fallback }
+        if mins >= 40320 { return "30d 月额度" }
         if mins >= 10080 { return "7d 周额度" }
         if mins >= 1440 { return "\(mins / 1440)d 额度" }
         if mins >= 60 { return "\(mins / 60)h 会话额度" }

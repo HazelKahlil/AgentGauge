@@ -46,7 +46,8 @@ public enum TokenSpendReaders {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         cacheURL: URL? = TokenSpendFileCache.defaultCacheURL(),
         existingCache: LockedTokenSpendFileCache? = nil,
-        discoveredAccounts: TokenSpendAccountRegistry.DiscoveredAccounts? = nil
+        discoveredAccounts: TokenSpendAccountRegistry.DiscoveredAccounts? = nil,
+        codexProfiles: [String: CodexAccountProfileActivity]? = nil
     ) -> [ClientScanResult] {
         let lockedCache: LockedTokenSpendFileCache?
         if let existingCache {
@@ -63,7 +64,7 @@ public enum TokenSpendReaders {
             )
         let tasks: [@Sendable () -> ClientScanResult] = [
             { scanClaudeCode(home: home, environment: environment, cache: lockedCache, accounts: accounts) },
-            { scanCodex(home: home, environment: environment, cache: lockedCache, accounts: accounts) },
+            { scanCodex(home: home, environment: environment, cache: lockedCache, accounts: accounts, codexProfiles: codexProfiles) },
             { scanAntigravity(client: .antigravityIDE, home: home, environment: environment, cache: lockedCache, accounts: accounts) },
             { scanAntigravity(client: .antigravityCLI, home: home, environment: environment, cache: lockedCache, accounts: accounts) },
             { scanGeminiCLI(home: home, environment: environment, cache: lockedCache, accounts: accounts) },
@@ -327,7 +328,8 @@ public enum TokenSpendReaders {
         home: URL,
         environment: [String: String] = [:],
         cache: LockedTokenSpendFileCache? = nil,
-        accounts: TokenSpendAccountRegistry.DiscoveredAccounts? = nil
+        accounts: TokenSpendAccountRegistry.DiscoveredAccounts? = nil,
+        codexProfiles: [String: CodexAccountProfileActivity]? = nil
     ) -> ClientScanResult {
         let codexHome: URL
         if let custom = environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
@@ -361,8 +363,12 @@ public enum TokenSpendReaders {
         let livePaths = Set(bestByRollout.values.map { $0.url.standardizedFileURL.path })
         let archivedRollouts = cache?.archivedCodexEntries(excluding: livePaths) ?? []
         let dbThreads = loadCodexStateDBThreads(codexHome: codexHome, cache: cache, accounts: accounts)
+        let isRealHome = home.standardizedFileURL.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let effectiveProfiles: [String: CodexAccountProfileActivity] = codexProfiles
+            ?? ((isRealHome && cache != nil) ? CodexProfileActivityStore.shared.allActivities() : [:])
+        let syncedProfiles = effectiveProfiles.filter { !$0.value.dailyTokensByDate.isEmpty }
 
-        guard !bestByRollout.isEmpty || !archivedRollouts.isEmpty || !dbThreads.threads.isEmpty else {
+        guard !bestByRollout.isEmpty || !archivedRollouts.isEmpty || !dbThreads.threads.isEmpty || !syncedProfiles.isEmpty else {
             return ClientScanResult(client: .codex)
         }
 
@@ -635,7 +641,25 @@ public enum TokenSpendReaders {
             }
         }
 
+        // Local calendar helper matching Codex App's `/wham/profiles/me` `daily_usage_buckets` local-date bucketing
+        var cal = Calendar.current
+        cal.timeZone = .current
+        func localDayKey(_ date: Date) -> String {
+            let comps = cal.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", comps.year ?? 2026, comps.month ?? 1, comps.day ?? 1)
+        }
+        func localNoon(from dayKey: String) -> Date? {
+            let parts = dayKey.split(separator: "-")
+            guard parts.count == 3,
+                  let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+            return cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12, minute: 0, second: 0))
+        }
+
+        let maxGlobalProfileCutoff = syncedProfiles.values.compactMap { $0.dailyTokensByDate.keys.max() }.max()
+
         // Recover rotated/pruned historical Codex threads from `state_5.sqlite` (+ backups) with ZERO double-counting!
+        // When official `/wham/profiles/me` daily buckets are available for an account (or globally for legacy `NULL`-creator threads),
+        // only recover `state_5.sqlite` threads strictly newer than that account's official cutoff date.
         var dbRecoveredCount = 0
         var dbRecoveredTokens = 0
         var dbOverlapSkipped = 0
@@ -647,6 +671,22 @@ public enum TokenSpendReaders {
             coveredThreadIDs.insert(t.id)
             if let stem = t.rolloutStem { coveredRolloutStems.insert(stem) }
             guard t.tokensUsed > 0 else { continue }
+
+            let tDay = localDayKey(t.timestamp)
+            if !syncedProfiles.isEmpty {
+                if let explicitAcc = t.accountID {
+                    if let prof = syncedProfiles[explicitAcc],
+                       let accCutoff = prof.dailyTokensByDate.keys.max(),
+                       tDay <= accCutoff {
+                        dbOverlapSkipped += 1
+                        continue
+                    }
+                } else if let globalCutoff = maxGlobalProfileCutoff, tDay <= globalCutoff {
+                    dbOverlapSkipped += 1
+                    continue
+                }
+            }
+
             dbRecoveredCount += 1
             dbRecoveredTokens += t.tokensUsed
             let resolvedThreadAcc = t.accountID
@@ -663,11 +703,89 @@ public enum TokenSpendReaders {
             ))
         }
 
+        // Reconcile each synced Codex account's official `/wham/profiles/me` daily & lifetime totals
+        // against local `.jsonl` rollouts so pruned/cloud sessions (e.g. 66.9 亿 / 694.0 亿) match Codex App 100%
+        // while keeping 100% of priced `.jsonl` model breakdowns and ZERO timezone-boundary over-counting.
+        var profileReconciledAccounts = 0
+        var profileReconciledTokens = 0
+        var profileBucketEvents = 0
+        for (accKey, prof) in syncedProfiles.sorted(by: { $0.key < $1.key }) {
+            guard let cutoffDay = prof.dailyTokensByDate.keys.max() else { continue }
+            var localThroughCutoff = 0
+            var localByDay: [String: Int] = [:]
+            for ev in events where ev.accountID == accKey {
+                let dKey = localDayKey(ev.timestamp)
+                if dKey <= cutoffDay {
+                    localThroughCutoff += ev.tokens.total
+                    localByDay[dKey, default: 0] += ev.tokens.total
+                }
+            }
+
+            let officialTotal = max(prof.lifetimeTokens, prof.dailyTokensByDate.values.reduce(0, +))
+            let missingTotal = max(0, officialTotal - localThroughCutoff)
+            guard missingTotal > 0 else {
+                profileReconciledAccounts += 1
+                continue
+            }
+
+            let rawGaps: [(day: String, gap: Int)] = prof.dailyTokensByDate
+                .sorted(by: { $0.key < $1.key })
+                .compactMap { (day, officialDayTok) in
+                    let gap = officialDayTok - (localByDay[day] ?? 0)
+                    return gap > 0 ? (day, gap) : nil
+                }
+
+            if rawGaps.isEmpty {
+                if let ts = localNoon(from: cutoffDay) {
+                    events.append(TokenSpendEvent(
+                        timestamp: ts,
+                        client: .codex,
+                        modelID: "codex (archived)",
+                        tokens: TokenBreakdown(unclassified: missingTotal),
+                        dedupKey: "codex:profile:\(accKey):\(cutoffDay)",
+                        isPartial: true,
+                        eventCount: 1,
+                        accountID: accKey
+                    ))
+                    profileBucketEvents += 1
+                }
+            } else {
+                let rawGapSum = rawGaps.reduce(0) { $0 + $1.gap }
+                var allocated = rawGaps.map { item in
+                    Int((Double(item.gap) * Double(missingTotal) / Double(max(1, rawGapSum))).rounded())
+                }
+                let diff = missingTotal - allocated.reduce(0, +)
+                if diff != 0,
+                   let bestIdx = rawGaps.indices.max(by: { rawGaps[$0].gap < rawGaps[$1].gap }) {
+                    allocated[bestIdx] = max(0, allocated[bestIdx] + diff)
+                }
+                for (idx, item) in rawGaps.enumerated() {
+                    let tok = allocated[idx]
+                    guard tok > 0, let ts = localNoon(from: item.day) else { continue }
+                    events.append(TokenSpendEvent(
+                        timestamp: ts,
+                        client: .codex,
+                        modelID: "codex (archived)",
+                        tokens: TokenBreakdown(unclassified: tok),
+                        dedupKey: "codex:profile:\(accKey):\(item.day)",
+                        isPartial: true,
+                        eventCount: 1,
+                        accountID: accKey
+                    ))
+                    profileBucketEvents += 1
+                }
+            }
+            profileReconciledAccounts += 1
+            profileReconciledTokens += missingTotal
+        }
+
         var notes: [String] = []
         if compressedSkipped > 0 {
             notes.append("\(compressedSkipped) 个 .zst 未解压（缺少 zstd）")
         }
-        if dbRecoveredCount > 0 {
+        if profileReconciledAccounts > 0 {
+            notes.append("含 \(profileReconciledAccounts) 账号官方主页对齐（回补 \(TokenSpendReport.formatCompactTokens(profileReconciledTokens))）")
+        } else if dbRecoveredCount > 0 {
             notes.append("含历史库回补 \(dbRecoveredCount) 会话（\(TokenSpendReport.formatCompactTokens(dbRecoveredTokens))）")
         }
 
@@ -675,7 +793,7 @@ public enum TokenSpendReaders {
             client: .codex,
             events: events,
             filesScanned: bestByRollout.count + archivedRolloutCount + dbThreads.dbCount,
-            rawEvents: totalRaw + dbRecoveredCount + dbOverlapSkipped,
+            rawEvents: totalRaw + dbRecoveredCount + dbOverlapSkipped + profileBucketEvents,
             duplicatesDropped: zeroDeltaDups + forkCrossFileDups + dbOverlapSkipped,
             forkReplaysDropped: forkReplays,
             compressedDecoded: compressedDecoded,

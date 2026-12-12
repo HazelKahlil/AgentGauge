@@ -33,7 +33,8 @@ public enum TokenSpendAggregator {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         cacheURL: URL? = TokenSpendFileCache.defaultCacheURL(),
         existingCache: LockedTokenSpendFileCache? = nil,
-        registry: TokenSpendAccountRegistry? = nil
+        registry: TokenSpendAccountRegistry? = nil,
+        codexProfiles: [String: CodexAccountProfileActivity]? = nil
     ) -> ScanBundle {
         let t0 = Date()
         let isRealUserHome = home.standardizedFileURL.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
@@ -48,7 +49,8 @@ public enum TokenSpendAggregator {
             environment: environment,
             cacheURL: cacheURL,
             existingCache: existingCache,
-            discoveredAccounts: discovered
+            discoveredAccounts: discovered,
+            codexProfiles: codexProfiles
         )
         let compactResults = rawResults.map { r in
             TokenSpendReaders.ClientScanResult(
@@ -432,8 +434,8 @@ public enum TokenSpendAggregator {
             let rt = rankTier(rhs)
             if lt != rt { return lt < rt }
             if lhs.tokens.total > 0 || rhs.tokens.total > 0 {
-                if abs(lhs.cost.total - rhs.cost.total) > 0.01 { return lhs.cost.total > rhs.cost.total }
                 if lhs.tokens.total != rhs.tokens.total { return lhs.tokens.total > rhs.tokens.total }
+                if abs(lhs.cost.total - rhs.cost.total) > 0.01 { return lhs.cost.total > rhs.cost.total }
             }
             if lhs.isActive != rhs.isActive { return lhs.isActive }
             if let lSeen = lhs.lastSeenAt, let rSeen = rhs.lastSeenAt, abs(lSeen.timeIntervalSince(rSeen)) > 1 {
@@ -519,7 +521,12 @@ public actor TokenSpendScanCoordinator {
         }
 
         let task = Task.detached(priority: .utility) {
-            TokenSpendAggregator.scanLocal(cacheURL: cacheURL, existingCache: activeCache)
+            let codexProfiles = await CodexProfileActivityStore.shared.refreshIfStale()
+            return TokenSpendAggregator.scanLocal(
+                cacheURL: cacheURL,
+                existingCache: activeCache,
+                codexProfiles: codexProfiles
+            )
         }
         inFlightScan = task
         let bundle = await task.value
@@ -641,7 +648,8 @@ public final class TokenSpendStore: ObservableObject {
 
         Task { [weak self] in
             let profiles = await Task.detached(priority: .userInitiated) {
-                TokenSpendAccountRegistry.discoverLocalAccounts(
+                _ = await CodexProfileActivityStore.shared.refreshIfStale(force: false)
+                return TokenSpendAccountRegistry.discoverLocalAccounts(
                     home: FileManager.default.homeDirectoryForCurrentUser,
                     environment: ProcessInfo.processInfo.environment,
                     registry: .shared

@@ -802,6 +802,87 @@ final class TokenSpendTests: XCTestCase {
         XCTAssertEqual(unusedAfterPrompt.tokens.total, 25_000)
     }
 
+    func testCodexProfileActivityReconciliationZeroTimezoneOvercountAndPlanUpgrade() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let registry = TokenSpendAccountRegistry(fileURL: tmp.appendingPathComponent("reg.json"))
+        // Paid tier (`Plus`) must never be downgraded by a later lapsed `"free"` JWT
+        let accBKey = registry.upsertProfile(client: .codex, identifier: "kahlils@sample.dev", displayLabel: "kahlils@sample.dev", planTier: "Plus", aliasRawID: "acct-b")
+        _ = registry.upsertProfile(client: .codex, identifier: "kahlils@sample.dev", displayLabel: "kahlils@sample.dev", planTier: "free", markActive: true)
+        XCTAssertEqual(registry.allProfiles()[accBKey]?.planTier, "Plus")
+
+        let accAKey = registry.upsertProfile(client: .codex, identifier: "dorothee@sample.dev", displayLabel: "dorothee@sample.dev", planTier: "free", aliasRawID: "acct-a")
+        _ = registry.upsertProfile(client: .codex, identifier: "dorothee@sample.dev", displayLabel: "dorothee@sample.dev", planTier: "prolite")
+        XCTAssertEqual(registry.allProfiles()[accAKey]?.planTier, "Pro Lite")
+
+        // Parse `/wham/profiles/me` JSON
+        let profileJSONB = """
+        {"profile":{"username":"hazelkahlil","display_name":"Kahlils"},"stats":{"lifetime_tokens":6685328921,"total_threads":5140,"daily_usage_buckets":[{"start_date":"2026-05-09","tokens":3000000000},{"start_date":"2026-09-11","tokens":3685328921}]}}
+        """
+        let actB = try XCTUnwrap(CodexProfileActivityStore.parseProfilesMeJSON(Data(profileJSONB.utf8), accountKey: accBKey))
+        XCTAssertEqual(actB.username, "hazelkahlil")
+        XCTAssertEqual(actB.lifetimeTokens, 6_685_328_921)
+
+        let actA = CodexAccountProfileActivity(
+            accountKey: accAKey,
+            username: "kahlils.dev",
+            displayName: "Dorothée",
+            lifetimeTokens: 69_394_947_549,
+            totalThreads: 9483,
+            dailyTokensByDate: [
+                "2026-12-06": 3_220_317,
+                "2026-12-07": 69_391_727_232,
+            ]
+        )
+
+        // Create local `.jsonl` on 2026-12-06 exceeding 2026-12-06's bucket (timezone boundary case) + post-cutoff 2026-12-12 `.jsonl` + legacy NULL `state_5.sqlite` row
+        let codexDir = tmp.appendingPathComponent(".codex", isDirectory: true)
+        let sessDir = codexDir.appendingPathComponent("sessions/2026/12", isDirectory: true)
+        try FileManager.default.createDirectory(at: sessDir, withIntermediateDirectories: true)
+
+        let rDec6 = sessDir.appendingPathComponent("rollout-2026-12-06T08-00-00-11111111-1111-1111-1111-111111111111.jsonl")
+        try """
+        {"timestamp":"2026-12-06T08:00:00Z","type":"session_meta","payload":{"id":"11111111-1111-1111-1111-111111111111"}}
+        {"timestamp":"2026-12-06T08:00:01Z","type":"turn_context","payload":{"model":"gpt-6.1-sol"}}
+        {"timestamp":"2026-12-06T08:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000000,"cached_input_tokens":0,"output_tokens":0,"total_tokens":10000000},"last_token_usage":{"input_tokens":10000000,"cached_input_tokens":0,"output_tokens":0,"total_tokens":10000000}}}}
+        """.write(to: rDec6, atomically: true, encoding: .utf8)
+
+        let rDec12 = sessDir.appendingPathComponent("rollout-2026-12-12T04-00-00-22222222-2222-2222-2222-222222222222.jsonl")
+        try """
+        {"timestamp":"2026-12-12T04:00:00Z","type":"session_meta","payload":{"id":"22222222-2222-2222-2222-222222222222"}}
+        {"timestamp":"2026-12-12T04:00:01Z","type":"turn_context","payload":{"model":"gpt-6.1-sol"}}
+        {"timestamp":"2026-12-12T04:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50000,"cached_input_tokens":0,"output_tokens":0,"total_tokens":50000},"last_token_usage":{"input_tokens":50000,"cached_input_tokens":0,"output_tokens":0,"total_tokens":50000}}}}
+        """.write(to: rDec12, atomically: true, encoding: .utf8)
+
+        try createSQLite(at: codexDir.appendingPathComponent("state_5.sqlite"), sql: """
+            CREATE TABLE threads (
+                id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+                tokens_used INTEGER, model TEXT, creator_account_id TEXT, creator_user_id TEXT
+            );
+            INSERT INTO threads VALUES ('11111111-1111-1111-1111-111111111111', '\(rDec6.path)', 1796544000, 1796544010, 10000000, 'gpt-6.1-sol', 'acct-a', NULL);
+            INSERT INTO threads VALUES ('22222222-2222-2222-2222-222222222222', '\(rDec12.path)', 1797048000, 1797048010, 50000, 'gpt-6.1-sol', 'acct-a', NULL);
+            INSERT INTO threads VALUES ('99999999-9999-9999-9999-999999999999', '/old/null.jsonl', 1785000000, 1785000010, 38740000000, 'codex (archived)', NULL, NULL);
+            """)
+
+        let bundle = TokenSpendAggregator.scanLocal(
+            home: tmp,
+            environment: [:],
+            cacheURL: tmp.appendingPathComponent("cache.bplist"),
+            registry: registry,
+            codexProfiles: [accAKey: actA, accBKey: actB]
+        )
+        let now = Date(timeIntervalSince1970: 1_797_070_000)
+        let report = TokenSpendAggregator.buildReport(from: bundle, span: .thisYear, now: now)
+
+        let gotA = try XCTUnwrap(report.accounts.first(where: { $0.accountKey == accAKey }))
+        let gotB = try XCTUnwrap(report.accounts.first(where: { $0.accountKey == accBKey }))
+
+        XCTAssertEqual(gotA.tokens.total, 69_394_947_549 + 50_000, "Main account must equal exact official lifetime_tokens + post-cutoff live delta, with zero NULL-row double-count or timezone inflation")
+        XCTAssertGreaterThan(gotA.cost.total, 0, "Rich .jsonl model pricing must stay 100% preserved")
+        XCTAssertEqual(gotB.tokens.total, 6_685_328_921, "Switched account @hazelkahlil must show its exact 66.9 亿 official tokens")
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {

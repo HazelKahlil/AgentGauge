@@ -147,8 +147,9 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                 existing.displayLabel = label
                 changed = true
             }
-            if let plan = normalizedPlan, !plan.isEmpty, existing.planTier != plan {
-                existing.planTier = plan
+            if let mergedPlan = Self.mergePlanTier(existing: existing.planTier, incoming: normalizedPlan),
+               existing.planTier != mergedPlan {
+                existing.planTier = mergedPlan
                 changed = true
             }
             if earliest < existing.firstSeenAt {
@@ -459,7 +460,9 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                 if disp != existing.displayLabel && (!disp.hasPrefix("acct_") || existing.displayLabel.hasPrefix("acct_")) {
                     existing.displayLabel = disp
                 }
-                if let plan = normalizedPlan, !plan.isEmpty { existing.planTier = plan }
+                if let mergedPlan = mergePlanTier(existing: existing.planTier, incoming: normalizedPlan) {
+                    existing.planTier = mergedPlan
+                }
                 if earliest < existing.firstSeenAt { existing.firstSeenAt = earliest }
                 if lastSeenAt > existing.lastSeenAt { existing.lastSeenAt = lastSeenAt }
                 if isActive { existing.isActive = true }
@@ -669,6 +672,57 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             }
         }
 
+        // 3b. Historical Codex backup (`~/.codex/auth.json.bak`) & local CodexBar snapshots (`managed-codex-homes` + `codex-account-snapshots.json`)
+        var historicalAuthCandidates: [URL] = [codexHome.appendingPathComponent("auth.json.bak")]
+        let managedHomesDir = home.appendingPathComponent("Library/Application Support/CodexBar/managed-codex-homes", isDirectory: true)
+        if let dirs = try? FileManager.default.contentsOfDirectory(at: managedHomesDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for dir in dirs {
+                historicalAuthCandidates.append(dir.appendingPathComponent("auth.json"))
+            }
+        }
+        for candURL in historicalAuthCandidates {
+            if let data = try? Data(contentsOf: candURL),
+               let rawStr = String(data: data, encoding: .utf8) {
+                let extracted = extractNonSecretAccountMetadata(fromJSON: rawStr)
+                if let ident = extracted.email ?? extracted.primaryAccountID {
+                    let mtime = (try? candURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+                    register(
+                        client: .codex,
+                        identifier: ident,
+                        label: extracted.email ?? shortCodexLabel(ident),
+                        planTier: extracted.planTier,
+                        aliasRawIDs: extracted.aliases,
+                        isActive: false,
+                        lastSeenAt: mtime
+                    )
+                }
+            }
+        }
+        let codexBarSnapsURL = home.appendingPathComponent("Library/Application Support/CodexBar/codex-account-snapshots.json")
+        if let snapData = try? Data(contentsOf: codexBarSnapsURL),
+           let snapRoot = (try? JSONSerialization.jsonObject(with: snapData)) as? [String: Any],
+           let records = snapRoot["records"] as? [[String: Any]] {
+            for rec in records {
+                let identObj = rec["accountIdentity"] as? [String: Any]
+                let snapObj = rec["snapshot"] as? [String: Any]
+                let email = nonEmpty(identObj?["normalizedEmail"] as? String) ?? nonEmpty(snapObj?["accountEmail"] as? String)
+                let wsAccID = nonEmpty(identObj?["workspaceAccountID"] as? String)
+                let loginMethod = nonEmpty(snapObj?["loginMethod"] as? String)
+                if let ident = email ?? wsAccID {
+                    var aliases: [String] = []
+                    if let wsAccID { aliases.append(wsAccID) }
+                    register(
+                        client: .codex,
+                        identifier: ident,
+                        label: email ?? shortCodexLabel(ident),
+                        planTier: loginMethod,
+                        aliasRawIDs: aliases,
+                        isActive: false
+                    )
+                }
+            }
+        }
+
         // Authoritative live Codex / ChatGPT (`~/.codex/auth.json`)
         let codexAuthURL = codexHome.appendingPathComponent("auth.json")
         if let authData = try? Data(contentsOf: codexAuthURL),
@@ -776,6 +830,28 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             registry?.setActiveAccountKeys(activeSet, for: client)
         }
 
+        // 8. Enrich Codex accounts with official `@username` handle from `CodexProfileActivityStore` when available
+        let isRealHome = home.standardizedFileURL.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        if isRealHome {
+            let activities = CodexProfileActivityStore.shared.allActivities()
+            for (k, var prof) in result.profiles where prof.client == .codex {
+                if let username = nonEmpty(activities[k]?.username) {
+                    let handleTag = "@\(username)"
+                    let basePlan = prof.planTier.flatMap { raw -> String? in
+                        let cleaned = raw
+                            .components(separatedBy: " · @").first?
+                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? raw
+                        if cleaned.isEmpty || cleaned.lowercased() == "free" || cleaned.hasPrefix("@") {
+                            return nil
+                        }
+                        return cleaned
+                    }
+                    prof.planTier = basePlan.map { "\($0) · \(handleTag)" } ?? handleTag
+                    result.profiles[k] = prof
+                }
+            }
+        }
+
         return result
     }
 
@@ -800,13 +876,26 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         switch trimmed.lowercased() {
         case "free": return "Free"
         case "plus": return "Plus"
-        case "pro": return "Pro"
+        case "pro", "pro20x", "pro_20x", "pro-20x": return "Pro"
+        case "prolite", "pro_lite", "pro-lite", "pro5x", "pro_5x", "pro-5x": return "Pro Lite"
         case "max": return "Max"
-        case "team": return "Team"
+        case "team", "business", "self_serve_business_usage_based": return "Team"
         case "enterprise": return "Enterprise"
         case "edu": return "Edu"
         default: return trimmed
         }
+    }
+
+    /// Never downgrades an already-observed paid plan tier (e.g. `Pro Lite`, `Plus`, `Max`) to `"Free"` in the historical spend ledger.
+    private static func mergePlanTier(existing: String?, incoming: String?) -> String? {
+        guard let inc = nonEmpty(incoming) else { return existing }
+        guard let cur = nonEmpty(existing) else { return inc }
+        let incIsFree = inc.lowercased() == "free"
+        let curIsFree = cur.lowercased() == "free"
+        if incIsFree && !curIsFree {
+            return cur
+        }
+        return inc
     }
 
     /// Normalizes Unix epoch timestamps stored in either seconds or milliseconds.

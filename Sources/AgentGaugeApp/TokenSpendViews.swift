@@ -1163,7 +1163,7 @@ struct TokenSpendDetailSheet: View {
                             .font(.system(size: 9, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
-                    if let plan = acc.planTier, !plan.isEmpty {
+                    if let plan = acc.planTier, !plan.isEmpty, plan.lowercased() != "free" {
                         Text(plan)
                             .font(.system(size: 8.5, weight: .medium))
                             .foregroundStyle(.secondary)

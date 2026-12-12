@@ -13,7 +13,8 @@ enum SpendDemoRenderer {
             box.prices = await TokenSpendPricingCatalog.shared.loadPrices()
             sem.signal()
         }
-        let bundle = TokenSpendAggregator.scanLocal()
+        let codexProfiles = CodexProfileActivityStore.shared.refreshIfStaleSync()
+        let bundle = TokenSpendAggregator.scanLocal(codexProfiles: codexProfiles)
         _ = sem.wait(timeout: .now() + 15)
         let prices = box.prices
 
@@ -82,7 +83,8 @@ enum SpendDemoRenderer {
             box.prices = await TokenSpendPricingCatalog.shared.loadPrices()
             sem.signal()
         }
-        let rawBundle = TokenSpendAggregator.scanLocal()
+        let codexProfiles = CodexProfileActivityStore.shared.refreshIfStaleSync()
+        let rawBundle = TokenSpendAggregator.scanLocal(codexProfiles: codexProfiles)
         _ = sem.wait(timeout: .now() + 15)
         let prices = box.prices
 
