@@ -82,29 +82,54 @@ enum SpendDemoRenderer {
             box.prices = await TokenSpendPricingCatalog.shared.loadPrices()
             sem.signal()
         }
-        let realBundle = TokenSpendAggregator.scanLocal()
+        let rawBundle = TokenSpendAggregator.scanLocal()
         _ = sem.wait(timeout: .now() + 15)
         let prices = box.prices
+
+        func maskEmail(_ label: String) -> String {
+            guard let atIdx = label.firstIndex(of: "@") else { return label }
+            let user = label[..<atIdx]
+            let domain = label[atIdx...]
+            let prefix = String(user.prefix(2))
+            return "\(prefix)***\(domain)"
+        }
+        var redactedProfiles: [String: TokenSpendAccountProfile] = [:]
+        for (k, var p) in rawBundle.accountProfiles {
+            p.displayLabel = maskEmail(p.displayLabel)
+            redactedProfiles[k] = p
+        }
+        let realBundle = TokenSpendAggregator.ScanBundle(
+            scannedAt: rawBundle.scannedAt,
+            scanDurationMs: rawBundle.scanDurationMs,
+            clientResults: rawBundle.clientResults,
+            accountProfiles: redactedProfiles
+        )
 
         // Load clean promo demo snapshots for the Quota tab + REAL local scan for the Spend tab!
         let store = AgentGaugeStore.shared
         store.enablePromoDemoMode()
 
-        // Preserve the user's real currency preference in UserDefaults while rendering both USD and CNY demos
+        // Preserve the user's real currency & span preferences in UserDefaults while rendering demos
         let savedCurrencyPref = UserDefaults.standard.string(forKey: "AgentGauge.tokenSpendCurrency")
+        let savedSpanPref = UserDefaults.standard.string(forKey: "AgentGauge.tokenSpendSpan")
         defer {
             if let savedCurrencyPref {
                 UserDefaults.standard.set(savedCurrencyPref, forKey: "AgentGauge.tokenSpendCurrency")
             } else {
                 UserDefaults.standard.removeObject(forKey: "AgentGauge.tokenSpendCurrency")
             }
+            if let savedSpanPref {
+                UserDefaults.standard.set(savedSpanPref, forKey: "AgentGauge.tokenSpendSpan")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "AgentGauge.tokenSpendSpan")
+            }
         }
 
         let spendStore = TokenSpendStore()
         spendStore.currency = .usd
-        spendStore.loadBundle(realBundle, prices: prices, span: .allTime)
+        spendStore.loadBundle(realBundle, prices: prices, span: .thisYear)
 
-        // 1. Menu Bar Popover — Quota Tab with geometrically centered `额度 | 花费` switcher (Dark)
+        // 1. Menu Bar Popover — Quota Tab (`Codex` selected, showing multi-account recognition shortcut)
         let quotaView = popoverBackdrop(isDark: true) {
             MenuBarPopoverView(
                 store: store,
@@ -112,7 +137,7 @@ enum SpendDemoRenderer {
                 onOpenSettings: {},
                 onOpenLogin: { _ in },
                 onQuit: {},
-                initialAgent: .claude,
+                initialAgent: .codex,
                 initialTab: .quota,
                 offscreenSafeGlass: true
             )
@@ -120,7 +145,7 @@ enum SpendDemoRenderer {
         renderPNG(quotaView, size: CGSize(width: 488, height: 384), isDark: true,
                   to: outputDir.appendingPathComponent("demo-1-menubar-quota-switcher.png"))
 
-        // 2. Menu Bar Popover — Spend Tab (Dark, `All` real data)
+        // 2. Menu Bar Popover — Spend Tab (Dark, `今年` real data)
         let spendDark = popoverBackdrop(isDark: true) {
             MenuBarPopoverView(
                 store: store,
@@ -128,7 +153,7 @@ enum SpendDemoRenderer {
                 onOpenSettings: {},
                 onOpenLogin: { _ in },
                 onQuit: {},
-                initialAgent: .claude,
+                initialAgent: .codex,
                 initialTab: .spend,
                 offscreenSafeGlass: true
             )
@@ -136,18 +161,19 @@ enum SpendDemoRenderer {
         renderPNG(spendDark, size: CGSize(width: 488, height: 384), isDark: true,
                   to: outputDir.appendingPathComponent("demo-2-menubar-spend-all-dark.png"))
 
-        // 3. Menu Bar Popover — Spend Tab (Light, 30d real data in CNY to stress horizontal pill fit!)
-        let spendStore30d = TokenSpendStore()
-        spendStore30d.currency = .cny
-        spendStore30d.loadBundle(realBundle, prices: prices, span: .thirtyDays)
+        // 3. Menu Bar Popover — Spend Tab (`今年` CNY + `按账号` filtered to Codex showing `当前 · 0` + preserved `56.03B` + `总账`)
+        let spendStoreAccounts = TokenSpendStore()
+        spendStoreAccounts.currency = .cny
+        spendStoreAccounts.loadBundle(realBundle, prices: prices, span: .thisYear)
+        spendStoreAccounts.focusClientAccounts(.codex)
         let spendLight = popoverBackdrop(isDark: false) {
             MenuBarPopoverView(
                 store: store,
-                spendStore: spendStore30d,
+                spendStore: spendStoreAccounts,
                 onOpenSettings: {},
                 onOpenLogin: { _ in },
                 onQuit: {},
-                initialAgent: .claude,
+                initialAgent: .codex,
                 initialTab: .spend,
                 offscreenSafeGlass: true
             )
@@ -155,11 +181,14 @@ enum SpendDemoRenderer {
         renderPNG(spendLight, size: CGSize(width: 488, height: 384), isDark: false,
                   to: outputDir.appendingPathComponent("demo-3-menubar-spend-cny-light.png"))
 
-        // 4. Deep-Dive Sheet — 16-week Braun Heatmap + Models + Full Accuracy Audit Table (Dark, All)
+        // 4. Deep-Dive Sheet — 16-week Braun Heatmap + Full Multi-Account Grid + Accuracy Audit Table (Dark, `今年` CNY)
+        let spendStoreSheet = TokenSpendStore()
+        spendStoreSheet.currency = .cny
+        spendStoreSheet.loadBundle(realBundle, prices: prices, span: .thisYear)
         let sheetDark = sheetBackdrop(isDark: true) {
-            TokenSpendDetailSheet(spendStore: spendStore, fixedHeight: 770, onClose: {})
+            TokenSpendDetailSheet(spendStore: spendStoreSheet, fixedHeight: 820, onClose: {})
         }
-        renderPNG(sheetDark, size: CGSize(width: 692, height: 810), isDark: true,
+        renderPNG(sheetDark, size: CGSize(width: 692, height: 860), isDark: true,
                   to: outputDir.appendingPathComponent("demo-4-detail-sheet-dark.png"))
 
         print("Rendered 4 @2x Token Spend Demo PNGs to \(outputDir.path)")

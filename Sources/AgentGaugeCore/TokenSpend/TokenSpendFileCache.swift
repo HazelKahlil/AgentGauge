@@ -69,10 +69,52 @@ public struct TokenSpendFileCache: Codable, Sendable {
         public let duplicatesDropped: Int
     }
 
+    public struct RawCodexDBThread: Codable, Sendable {
+        public let id: String
+        public let rolloutStem: String?
+        public let timestamp: Date
+        public let tokensUsed: Int
+        public let model: String
+        public let creatorAccountID: String?
+        public let creatorUserID: String?
+
+        public init(
+            id: String,
+            rolloutStem: String?,
+            timestamp: Date,
+            tokensUsed: Int,
+            model: String,
+            creatorAccountID: String?,
+            creatorUserID: String?
+        ) {
+            self.id = id
+            self.rolloutStem = rolloutStem
+            self.timestamp = timestamp
+            self.tokensUsed = tokensUsed
+            self.model = model
+            self.creatorAccountID = creatorAccountID
+            self.creatorUserID = creatorUserID
+        }
+    }
+
+    public struct CachedCodexStateDB: Codable, Sendable {
+        public let fingerprint: FileFingerprint
+        public let threads: [RawCodexDBThread]
+
+        public init(fingerprint: FileFingerprint, threads: [RawCodexDBThread]) {
+            self.fingerprint = fingerprint
+            self.threads = threads
+        }
+    }
+
     public var schemaVersion: Int = Self.currentSchemaVersion
     public var claudeFiles: [String: CachedClaudeFile] = [:]
     public var codexFiles: [String: CachedCodexFile] = [:]
     public var simpleFiles: [String: CachedSimpleFile] = [:]
+    /// Optional so existing schemaVersion 5 binary plist ledgers decode seamlessly without losing archived sessions.
+    public var codexStateDBs: [String: CachedCodexStateDB]? = nil
+    /// Monotonic append-only historical ledger of every Codex `thread.id` ever observed across account switches or DB pruning.
+    public var historicalCodexThreads: [String: RawCodexDBThread]? = nil
     /// Persistent binding of `(client:path)` -> canonical `accountKey` so switching accounts never re-attributes old sessions.
     public var fileAccountBindings: [String: String] = [:]
 
@@ -286,6 +328,82 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         cache.simpleFiles[key] = entry
         isDirty = true
         lock.unlock()
+    }
+
+    public func codexStateDBEntry(for path: String, fingerprint: TokenSpendFileCache.FileFingerprint) -> TokenSpendFileCache.CachedCodexStateDB? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let entry = cache.codexStateDBs?[path], entry.fingerprint == fingerprint {
+            return entry
+        }
+        return nil
+    }
+
+    public func storeCodexStateDB(_ entry: TokenSpendFileCache.CachedCodexStateDB, for path: String) {
+        lock.lock()
+        if cache.codexStateDBs == nil {
+            cache.codexStateDBs = [:]
+        }
+        cache.codexStateDBs?[path] = entry
+        isDirty = true
+        lock.unlock()
+    }
+
+    /// Monotonically merges observed Codex SQLite threads into the persistent ledger by `thread.id`
+    /// (`max(tokensUsed)`, non-nil creator attribution retained) and returns the union across current + historical threads.
+    /// Guarantees switching accounts or pruning/replacing `state_5.sqlite` never drops past token spend.
+    public func mergeAndLoadHistoricalCodexThreads(
+        _ incoming: [TokenSpendFileCache.RawCodexDBThread]
+    ) -> [TokenSpendFileCache.RawCodexDBThread] {
+        lock.lock()
+        defer { lock.unlock() }
+        var ledger = cache.historicalCodexThreads ?? [:]
+        var mutated = (cache.historicalCodexThreads == nil && !incoming.isEmpty)
+        for row in incoming {
+            if let existing = ledger[row.id] {
+                let mergedTokens = max(existing.tokensUsed, row.tokensUsed)
+                let mergedStem = row.rolloutStem ?? existing.rolloutStem
+                let mergedTS = max(existing.timestamp, row.timestamp)
+                let mergedModel = (row.model != "codex (archived)" && !row.model.isEmpty) ? row.model : existing.model
+                let mergedAccID = row.creatorAccountID ?? existing.creatorAccountID
+                let mergedUserID = row.creatorUserID ?? existing.creatorUserID
+                if mergedTokens != existing.tokensUsed
+                    || mergedStem != existing.rolloutStem
+                    || mergedTS != existing.timestamp
+                    || mergedModel != existing.model
+                    || mergedAccID != existing.creatorAccountID
+                    || mergedUserID != existing.creatorUserID {
+                    ledger[row.id] = TokenSpendFileCache.RawCodexDBThread(
+                        id: row.id,
+                        rolloutStem: mergedStem,
+                        timestamp: mergedTS,
+                        tokensUsed: mergedTokens,
+                        model: mergedModel,
+                        creatorAccountID: mergedAccID,
+                        creatorUserID: mergedUserID
+                    )
+                    mutated = true
+                }
+            } else {
+                ledger[row.id] = row
+                mutated = true
+            }
+        }
+        if mutated {
+            cache.historicalCodexThreads = ledger
+            isDirty = true
+        }
+        return Array(ledger.values)
+    }
+
+    /// Returns any existing pinned account binding for `key` without creating a new binding.
+    public func pinnedAccount(for key: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = cache.fileAccountBindings[key], !existing.isEmpty {
+            return existing
+        }
+        return nil
     }
 
     /// Returns previously cached account binding for `key`, or pins `defaultAccountKey` on first observation.

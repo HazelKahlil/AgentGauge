@@ -48,7 +48,7 @@ struct MenuBarTokenSpendView: View {
 
             if spendStore.isScanning && !spendStore.hasScannedOnce {
                 scanningPlaceholder
-            } else if report.isEmpty {
+            } else if report.isEmpty && spendStore.accountFilter == nil && spendStore.clientFilter == nil && report.accounts.isEmpty {
                 emptyPlaceholder
             } else {
                 MenuBarSpendChartSection(
@@ -74,7 +74,17 @@ struct MenuBarTokenSpendView: View {
             }
         }
         .onAppear {
+            if spendStore.preferAccountBreakdown {
+                leftBreakdownMode = .accounts
+                spendStore.preferAccountBreakdown = false
+            }
             spendStore.ensureLoaded()
+        }
+        .onChange(of: spendStore.preferAccountBreakdown) { _, preferAccounts in
+            if preferAccounts {
+                leftBreakdownMode = .accounts
+                spendStore.preferAccountBreakdown = false
+            }
         }
     }
 
@@ -121,13 +131,16 @@ struct MenuBarTokenSpendView: View {
                 }
 
                 HStack(spacing: 5) {
+                    let hasActiveFilter = (spendStore.clientFilter != nil || spendStore.accountFilter != nil)
                     let yiHint = TokenSpendReport.formatChineseYi(report.totalTokens.total).map { " (\($0))" } ?? ""
-                    Text("\(TokenSpendReport.formatCompactTokens(report.totalTokens.total))\(yiHint) tokens")
+                    let tokSuffix = hasActiveFilter ? "" : " tokens"
+                    Text("\(TokenSpendReport.formatCompactTokens(report.totalTokens.total))\(yiHint)\(tokSuffix)")
                         .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    if let ratio = report.totalTokens.cacheHitRatio {
+                    if !hasActiveFilter, let ratio = report.totalTokens.cacheHitRatio {
                         Text("·")
                             .foregroundStyle(.quaternary)
                         Text("命中 \(Int((ratio * 100).rounded()))%")
@@ -159,6 +172,7 @@ struct MenuBarTokenSpendView: View {
                         }
                         .buttonStyle(.plain)
                         .focusEffectDisabled()
+                        .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if let accKey = spendStore.accountFilter,
@@ -186,6 +200,15 @@ struct MenuBarTokenSpendView: View {
                         }
                         .buttonStyle(.plain)
                         .focusEffectDisabled()
+                    }
+
+                    if (spendStore.clientFilter != nil || spendStore.accountFilter != nil),
+                       report.unfilteredSpanTotalTokens > report.totalTokens.total {
+                        Text("· 总账 \(spendStore.currency.format(report.unfilteredSpanTotalCostUSD, compact: true))")
+                            .font(.system(size: 9.5, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .help("本机全部账号在「\(spendStore.selectedSpan.fullLabel)」内的合并总花费（旧账号永久保留 + 新账号累加）")
                     }
                 }
             }
@@ -259,97 +282,115 @@ struct MenuBarTokenSpendView: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                if leftBreakdownMode == .clients {
-                    ForEach(report.clients.prefix(maxRows)) { item in
-                        let isActive = spendStore.clientFilter == item.client
-                        let accent = Color.mineralHex(item.client.accentHex)
-                        Button {
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                spendStore.clientFilter = isActive ? nil : item.client
-                            }
-                        } label: {
-                            VStack(spacing: 2) {
-                                HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(accent)
-                                        .frame(width: 5.5, height: 5.5)
-                                    Text(item.client.shortName)
-                                        .font(.system(size: 10.5, weight: isActive ? .semibold : .medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text(item.cost.total > 0.0001
-                                         ? spendStore.currency.format(item.cost.total)
-                                         : TokenSpendReport.formatCompactTokens(item.tokens.total))
-                                        .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
-                                        .foregroundStyle(item.cost.total > 0.0001 ? .primary : .secondary)
-                                        .lineLimit(1)
-                                }
-                                GeometryReader { g in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.primary.opacity(0.065))
-                                        Capsule()
-                                            .fill(accent.opacity(isActive ? 0.95 : 0.65))
-                                            .frame(width: max(3, g.size.width * CGFloat(min(1, max(0, max(item.costShare, item.tokenShare))))))
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: isCompactHeight ? 3.5 : 4) {
+                        if leftBreakdownMode == .clients {
+                            ForEach(report.clients) { item in
+                                let isSelected = spendStore.clientFilter == item.client
+                                let accent = Color.mineralHex(item.client.accentHex)
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.15)) {
+                                        spendStore.clientFilter = isSelected ? nil : item.client
                                     }
-                                }
-                                .frame(height: 2.5)
-                            }
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1.5)
-                            .background(isActive ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
-                    }
-                } else {
-                    ForEach(report.accounts.prefix(maxRows)) { acc in
-                        let isActive = spendStore.accountFilter == acc.accountKey
-                        let accent = Color.mineralHex(acc.client.accentHex)
-                        Button {
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                spendStore.accountFilter = isActive ? nil : acc.accountKey
-                            }
-                        } label: {
-                            VStack(spacing: 2) {
-                                HStack(spacing: 4.5) {
-                                    Circle()
-                                        .fill(accent)
-                                        .frame(width: 5.5, height: 5.5)
-                                    Text(acc.displayLabel)
-                                        .font(.system(size: 10, weight: isActive ? .semibold : .medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Spacer(minLength: 4)
-                                    Text(acc.tokens.total > 0
-                                         ? TokenSpendReport.formatCompactTokens(acc.tokens.total)
-                                         : (acc.isActive ? "当前" : "已录"))
-                                        .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
-                                        .foregroundStyle(acc.tokens.total > 0 ? .primary : .tertiary)
-                                        .lineLimit(1)
-                                }
-                                GeometryReader { g in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.primary.opacity(0.065))
-                                        Capsule()
-                                            .fill(accent.opacity(isActive ? 0.95 : 0.65))
-                                            .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, acc.tokenShare)))))
+                                } label: {
+                                    VStack(spacing: 2) {
+                                        HStack(spacing: 5) {
+                                            Circle()
+                                                .fill(accent)
+                                                .frame(width: 5.5, height: 5.5)
+                                            Text(item.client.shortName)
+                                                .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 4)
+                                            Text(item.cost.total > 0.0001
+                                                 ? spendStore.currency.format(item.cost.total)
+                                                 : TokenSpendReport.formatCompactTokens(item.tokens.total))
+                                                .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
+                                                .foregroundStyle(item.cost.total > 0.0001 ? .primary : .secondary)
+                                                .lineLimit(1)
+                                        }
+                                        GeometryReader { g in
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(Color.primary.opacity(0.065))
+                                                Capsule()
+                                                    .fill(accent.opacity(isSelected ? 0.95 : 0.65))
+                                                    .frame(width: max(3, g.size.width * CGFloat(min(1, max(0, max(item.costShare, item.tokenShare))))))
+                                            }
+                                        }
+                                        .frame(height: 2.5)
                                     }
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1.5)
+                                    .background(isSelected ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(height: 2.5)
+                                .buttonStyle(.plain)
+                                .focusEffectDisabled()
                             }
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1.5)
-                            .background(isActive ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                            .contentShape(Rectangle())
+                        } else {
+                            ForEach(report.accounts) { acc in
+                                let isSelected = spendStore.accountFilter == acc.accountKey
+                                let accent = Color.mineralHex(acc.client.accentHex)
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.15)) {
+                                        spendStore.accountFilter = isSelected ? nil : acc.accountKey
+                                    }
+                                } label: {
+                                    VStack(spacing: 2) {
+                                        HStack(spacing: 4.5) {
+                                            Circle()
+                                                .fill(accent)
+                                                .frame(width: 5.5, height: 5.5)
+                                            Text(acc.displayLabel)
+                                                .font(.system(size: 10, weight: (isSelected || acc.isActive) ? .semibold : .medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            if acc.isActive && acc.tokens.total > 0 {
+                                                Circle()
+                                                    .fill(Color.agSage)
+                                                    .frame(width: 4.5, height: 4.5)
+                                            }
+                                            Spacer(minLength: 4)
+                                            if acc.tokens.total > 0 {
+                                                Text(TokenSpendReport.formatCompactTokens(acc.tokens.total))
+                                                    .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                            } else if acc.isActive {
+                                                Text("当前 · 0")
+                                                    .font(.system(size: 9.5, weight: .semibold, design: .rounded).monospacedDigit())
+                                                    .foregroundStyle(Color.agSage)
+                                                    .lineLimit(1)
+                                            } else {
+                                                Text("已录 · 0")
+                                                    .font(.system(size: 9.5, weight: .medium, design: .rounded).monospacedDigit())
+                                                    .foregroundStyle(.tertiary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        GeometryReader { g in
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(Color.primary.opacity(0.065))
+                                                Capsule()
+                                                    .fill((acc.isActive && acc.tokens.total == 0 ? Color.agSage : accent).opacity(isSelected ? 0.95 : 0.65))
+                                                    .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, acc.tokenShare)))))
+                                            }
+                                        }
+                                        .frame(height: 2.5)
+                                    }
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1.5)
+                                    .background(isSelected ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .focusEffectDisabled()
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
                     }
                 }
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, isCompactHeight ? 5 : 7)
@@ -369,32 +410,46 @@ struct MenuBarTokenSpendView: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                ForEach(report.models.prefix(maxRows)) { m in
-                    HStack(spacing: 5) {
-                        Text(m.displayName)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 4)
-                        if m.isPriced {
-                            Text(spendStore.currency.format(m.cost.total))
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
+                if report.models.isEmpty {
+                    Spacer(minLength: 4)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(spendStore.accountFilter != nil ? "该账号在此时间段暂无本地消耗" : "当前时间段暂无模型消耗")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(spendStore.accountFilter != nil ? "账号已识别并纳入本机账本，产生新对话后自动独立累计。" : "可切换右上角时间范围查看历史记录。")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                } else {
+                    ForEach(report.models.prefix(maxRows)) { m in
+                        HStack(spacing: 5) {
+                            Text(m.displayName)
+                                .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                        } else {
-                            Text("\(TokenSpendReport.formatCompactTokens(m.tokens.total)) · 未定价")
-                                .font(.system(size: 9, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.tertiary)
-                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 4)
+                            if m.isPriced {
+                                Text(spendStore.currency.format(m.cost.total))
+                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            } else {
+                                Text("\(TokenSpendReport.formatCompactTokens(m.tokens.total)) · 未定价")
+                                    .font(.system(size: 9, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
                         }
+                        .padding(.vertical, 0.5)
                     }
-                    .padding(.vertical, 0.5)
+
+                    Spacer(minLength: 2)
+
+                    tokenCompositionStrip(report.totalTokens)
                 }
-
-                Spacer(minLength: 2)
-
-                tokenCompositionStrip(report.totalTokens)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, isCompactHeight ? 5 : 7)
@@ -957,6 +1012,12 @@ struct TokenSpendDetailSheet: View {
                 .focusEffectDisabled()
             }
             Spacer()
+            if report.unfilteredSpanTotalTokens > report.totalTokens.total {
+                Text("全部账号\(spendStore.selectedSpan.compactLabel)总账：\(spendStore.currency.format(report.unfilteredSpanTotalCostUSD))（\(TokenSpendReport.formatCompactTokens(report.unfilteredSpanTotalTokens))）")
+                    .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Button("查看全部") {
                 withAnimation(.easeOut(duration: 0.15)) {
                     spendStore.clientFilter = nil
@@ -1031,84 +1092,8 @@ struct TokenSpendDetailSheet: View {
                 ],
                 spacing: 6
             ) {
-                ForEach(report.accounts.prefix(12)) { acc in
-                    let isSelected = spendStore.accountFilter == acc.accountKey
-                    let accent = Color.mineralHex(acc.client.accentHex)
-                    Button {
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            spendStore.accountFilter = isSelected ? nil : acc.accountKey
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 5) {
-                                Circle().fill(accent).frame(width: 6, height: 6)
-                                Text(acc.client.shortName)
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(accent)
-                                    .padding(.horizontal, 4.5)
-                                    .padding(.vertical, 1)
-                                    .background(accent.opacity(0.12), in: Capsule())
-                                Text(acc.displayLabel)
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                if acc.isActive {
-                                    Circle()
-                                        .fill(Color.agSage)
-                                        .frame(width: 5, height: 5)
-                                        .help("当前活跃账号")
-                                }
-                                Spacer(minLength: 2)
-                            }
-
-                            HStack(spacing: 6) {
-                                Text(acc.tokens.total > 0 ? TokenSpendReport.formatCompactTokens(acc.tokens.total) : "已记录")
-                                    .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(acc.tokens.total > 0 ? .primary : .tertiary)
-                                if let yi = TokenSpendReport.formatChineseYi(acc.tokens.total) {
-                                    Text(yi)
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                }
-                                if let plan = acc.planTier, !plan.isEmpty {
-                                    Text(plan)
-                                        .font(.system(size: 8.5, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                if acc.cost.total > 0.001 {
-                                    Text(spendStore.currency.format(acc.cost.total))
-                                        .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-
-                            GeometryReader { g in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Color.primary.opacity(0.06))
-                                    Capsule()
-                                        .fill(accent.opacity(isSelected ? 0.95 : 0.72))
-                                        .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, acc.tokenShare)))))
-                                }
-                            }
-                            .frame(height: 2.5)
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 7)
-                        .background(
-                            isSelected ? accent.opacity(colorScheme == .dark ? 0.18 : 0.10) : Color.primary.opacity(colorScheme == .dark ? 0.035 : 0.025),
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(isSelected ? accent.opacity(0.55) : Color.primary.opacity(0.06), lineWidth: isSelected ? 1.0 : 0.6)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+                ForEach(report.accounts) { acc in
+                    accountGridCell(acc)
                 }
             }
         }
@@ -1118,6 +1103,101 @@ struct TokenSpendDetailSheet: View {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
         )
+    }
+
+    private func accountGridCell(_ acc: TokenSpendAccountSummary) -> some View {
+        let isSelected = spendStore.accountFilter == acc.accountKey
+        let accent = Color.mineralHex(acc.client.accentHex)
+        let zeroColor: Color = acc.isActive ? Color.agSage : Color.secondary
+        let cardFill: Color = isSelected
+            ? accent.opacity(colorScheme == .dark ? 0.18 : 0.10)
+            : Color.primary.opacity(colorScheme == .dark ? 0.035 : 0.025)
+        let strokeColor: Color = isSelected ? accent.opacity(0.55) : Color.primary.opacity(0.06)
+
+        return Button {
+            withAnimation(.easeOut(duration: 0.15)) {
+                spendStore.accountFilter = isSelected ? nil : acc.accountKey
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Circle().fill(accent).frame(width: 6, height: 6)
+                    Text(acc.client.shortName)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1)
+                        .background(accent.opacity(0.12), in: Capsule())
+                    Text(acc.displayLabel)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if acc.isActive {
+                        Text("当前")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(Color.agSage)
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1)
+                            .background(Color.agSage.opacity(colorScheme == .dark ? 0.20 : 0.13), in: Capsule())
+                            .help("当前活跃登录账号")
+                    }
+                    Spacer(minLength: 2)
+                }
+
+                HStack(spacing: 6) {
+                    if acc.tokens.total > 0 {
+                        Text(TokenSpendReport.formatCompactTokens(acc.tokens.total))
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text("0")
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(zeroColor)
+                        Text(acc.isActive ? "当前登录 · 暂无消耗" : "已记录 · 暂无消耗")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(zeroColor.opacity(acc.isActive ? 1.0 : 0.72))
+                    }
+                    if let yi = TokenSpendReport.formatChineseYi(acc.tokens.total) {
+                        Text(yi)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    if let plan = acc.planTier, !plan.isEmpty {
+                        Text(plan)
+                            .font(.system(size: 8.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if acc.cost.total > 0.001 {
+                        Text(spendStore.currency.format(acc.cost.total))
+                            .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.06))
+                        Capsule()
+                            .fill(accent.opacity(isSelected ? 0.95 : 0.72))
+                            .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, acc.tokenShare)))))
+                    }
+                }
+                .frame(height: 2.5)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(cardFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(strokeColor, lineWidth: isSelected ? 1.0 : 0.6)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
     }
 
     private func kpiTile(title: String, value: String, sub: String, tint: Color) -> some View {
@@ -1154,7 +1234,7 @@ struct TokenSpendDetailSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("工具消耗排行")
                     .font(.system(size: 11.5, weight: .semibold))
-                ForEach(report.clients.prefix(8)) { c in
+                ForEach(report.clients) { c in
                     let isSelected = spendStore.clientFilter == c.client
                     let accent = Color.mineralHex(c.client.accentHex)
                     Button {

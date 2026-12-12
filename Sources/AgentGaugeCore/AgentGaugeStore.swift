@@ -97,6 +97,8 @@ public final class AgentGaugeStore: ObservableObject {
     }
 
     @Published public var planMultipliersByAccount: [String: PlanMultiplierChoice] = [:]
+    /// Incremented whenever a local multi-account switch or newly discovered account is recorded so Quota UI badges update live.
+    @Published public private(set) var accountRegistryRevision: UInt64 = 0
     private var rawSnapshots: [AgentID: QuotaSnapshot] = [:]
     private var refreshGeneration: [AgentID: UInt64] = [:]
 
@@ -333,6 +335,7 @@ public final class AgentGaugeStore: ObservableObject {
     private var workspaceObservers: [NSObjectProtocol] = []
     private var isSystemSleeping: Bool = false
     private var lastFastWakeSyncAt: Date = .distantPast
+    private var lastAuthFingerprintsByAgent: [AgentID: UInt64] = [:]
 
     private let defaults: UserDefaults
 
@@ -679,6 +682,7 @@ public final class AgentGaugeStore: ObservableObject {
         }
 
         permissionCheckTimer?.invalidate()
+        lastAuthFingerprintsByAgent = TokenSpendAccountRegistry.perAgentAuthFingerprints()
         permissionCheckTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.isSystemSleeping else { return }
@@ -688,6 +692,7 @@ public final class AgentGaugeStore: ObservableObject {
                     AppLogger.shared.log("AX", trusted ? "辅助功能权限已授予" : "辅助功能权限未授予")
                     self.overlayManager.setAccessibilityTrusted(trusted)
                 }
+                self.checkAndSyncLocalAccountSwitches()
                 await CodexDockIcons.shared.refresh()
             }
         }
@@ -1309,11 +1314,42 @@ public final class AgentGaugeStore: ObservableObject {
         }
     }
 
+    /// Ultra-fast (<0.05ms pure POSIX `stat`) watcher for local account/auth file switches across
+    /// ChatGPT/Codex, Antigravity, Claude, Gemini CLI, Grok/Cursor, and WorkBuddy.
+    /// Immediately updates `TokenSpendStore` account profiles and refreshes live Quota for any switched tool.
+    public func checkAndSyncLocalAccountSwitches() {
+        guard !promoFrozen, !isSystemSleeping else { return }
+        let current = TokenSpendAccountRegistry.perAgentAuthFingerprints()
+        if lastAuthFingerprintsByAgent.isEmpty {
+            lastAuthFingerprintsByAgent = current
+            return
+        }
+        var changedAgents: [AgentID] = []
+        for (agentID, fp) in current where lastAuthFingerprintsByAgent[agentID] != fp {
+            changedAgents.append(agentID)
+        }
+        guard !changedAgents.isEmpty else { return }
+        lastAuthFingerprintsByAgent = current
+
+        TokenSpendStore.shared.syncAccountsIfNeeded(force: true)
+        accountRegistryRevision &+= 1
+
+        for agentID in changedAgents where enabledAgents.contains(agentID) {
+            ProviderRegistry.invalidateCaches(for: agentID)
+            Task { [weak self] in
+                await self?.refresh(agentID: agentID, forceWebProbe: false)
+            }
+        }
+    }
+
     /// Ultra-lightweight (<0.5ms off-main-thread) sync triggered when the pointer approaches the Dock or opens the Menu Bar popover:
-    /// 1) Re-resolves Antigravity's active model pool (`Gemini` vs `Anthropic`) immediately after model dropdown switches;
-    /// 2) Triggers background refresh for any enabled provider whose `resetsAt` deadline has just passed.
+    /// 1) Detects local account switches immediately (<0.05ms `stat`) with zero throttle delay;
+    /// 2) Re-resolves Antigravity's active model pool (`Gemini` vs `Anthropic`) immediately after model dropdown switches;
+    /// 3) Triggers background refresh for any enabled provider whose `resetsAt` deadline has just passed.
     public func syncFastLocalStateOnUIWake() {
         guard !promoFrozen, !isSystemSleeping else { return }
+        checkAndSyncLocalAccountSwitches()
+
         let now = Date()
         guard now.timeIntervalSince(lastFastWakeSyncAt) >= 2.0 else { return }
         lastFastWakeSyncAt = now
@@ -1701,13 +1737,20 @@ public final class AgentGaugeStore: ObservableObject {
                 let email = effective.accountEmail
                 let handle = effective.accountHandle
                 let planTier = effective.planTier
-                Task.detached(priority: .utility) {
+                let identityChanged = (email != previous?.accountEmail) || (handle != previous?.accountHandle)
+                Task.detached(priority: .utility) { [weak self] in
                     TokenSpendAccountRegistry.shared.recordObservedAccount(
                         agentID: agentID,
                         email: email,
                         handle: handle,
                         planTier: planTier
                     )
+                    if identityChanged {
+                        await MainActor.run {
+                            self?.accountRegistryRevision &+= 1
+                            TokenSpendStore.shared.syncAccountsIfNeeded(force: true)
+                        }
+                    }
                 }
             }
             if geminiPanel?.isFresh != false {

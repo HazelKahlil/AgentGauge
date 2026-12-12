@@ -32,13 +32,16 @@ public enum TokenSpendAggregator {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         cacheURL: URL? = TokenSpendFileCache.defaultCacheURL(),
-        existingCache: LockedTokenSpendFileCache? = nil
+        existingCache: LockedTokenSpendFileCache? = nil,
+        registry: TokenSpendAccountRegistry? = nil
     ) -> ScanBundle {
         let t0 = Date()
+        let isRealUserHome = home.standardizedFileURL.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let effectiveRegistry: TokenSpendAccountRegistry? = registry ?? ((isRealUserHome && (cacheURL != nil || existingCache != nil)) ? .shared : nil)
         let discovered = TokenSpendAccountRegistry.discoverLocalAccounts(
             home: home,
             environment: environment,
-            registry: (cacheURL != nil || existingCache != nil) ? .shared : nil
+            registry: effectiveRegistry
         )
         let rawResults = TokenSpendReaders.scanAll(
             home: home,
@@ -95,6 +98,8 @@ public enum TokenSpendAggregator {
 
         var totalTokens = TokenBreakdown()
         var totalCost = TokenCostBreakdown()
+        var unfilteredSpanTokens = 0
+        var unfilteredSpanCostUSD = 0.0
         var totalUnpricedTokens = 0
         var unpricedModelSet: Set<String> = []
         var totalEvents = 0
@@ -184,6 +189,10 @@ public enum TokenSpendAggregator {
 
                 let passesClient = (clientFilter == nil || ev.client == clientFilter)
                 let passesSpan = (spanStart == nil || ev.timestamp >= spanStart!)
+                if passesSpan {
+                    unfilteredSpanTokens += ev.tokens.total
+                    unfilteredSpanCostUSD += evCost.total
+                }
                 if passesClient && passesSpan {
                     accountTokens[evAccountKey] = (accountTokens[evAccountKey] ?? TokenBreakdown()) + ev.tokens
                     accountCosts[evAccountKey] = (accountCosts[evAccountKey] ?? TokenCostBreakdown()) + evCost
@@ -357,6 +366,15 @@ public enum TokenSpendAggregator {
         var accountKeys = Set(accountTokens.keys)
         for (k, prof) in bundle.accountProfiles {
             if let filter = clientFilter, prof.client != filter { continue }
+            // Avoid duplicate 0-token `antigravity_cli:<email>` rows in the global view when `antigravity_ide:<email>` is already present.
+            if clientFilter == nil,
+               prof.client == .antigravityCLI,
+               (accountTokens[k]?.total ?? 0) == 0 {
+                let ideSibling = TokenSpendAccountRegistry.canonicalAccountKey(client: .antigravityIDE, identifier: prof.displayLabel)
+                if bundle.accountProfiles[ideSibling] != nil || accountTokens[ideSibling] != nil {
+                    continue
+                }
+            }
             accountKeys.insert(k)
         }
         let accounts: [TokenSpendAccountSummary] = accountKeys.compactMap { key in
@@ -392,12 +410,35 @@ public enum TokenSpendAggregator {
                 lastSeenAt: prof?.lastSeenAt
             )
         }.sorted { lhs, rhs in
-            if lhs.tokens.total != rhs.tokens.total {
-                if (lhs.tokens.total > 0) != (rhs.tokens.total > 0) { return lhs.tokens.total > 0 }
+            func rankTier(_ item: TokenSpendAccountSummary) -> Int {
+                let isLocalBucket = item.accountKey.hasSuffix(":__local__")
+                if clientFilter != nil {
+                    // Within a specific tool, pin the currently logged-in account right at #1 (even if 0 usage),
+                    // followed by historical accounts with spend, then inactive 0-usage accounts.
+                    if item.isActive && !isLocalBucket { return 0 }
+                    if item.tokens.total > 0 && !isLocalBucket { return 1 }
+                    if item.tokens.total > 0 { return 2 }
+                    return 3
+                } else {
+                    // Across all tools: real accounts with spend -> currently active 0-usage switched accounts ->
+                    // synthetic `:__local__` buckets -> historical inactive 0-usage accounts.
+                    if !isLocalBucket && item.tokens.total > 0 { return 0 }
+                    if !isLocalBucket && item.isActive { return 1 }
+                    if isLocalBucket && item.tokens.total > 0 { return 2 }
+                    return 3
+                }
+            }
+            let lt = rankTier(lhs)
+            let rt = rankTier(rhs)
+            if lt != rt { return lt < rt }
+            if lhs.tokens.total > 0 || rhs.tokens.total > 0 {
                 if abs(lhs.cost.total - rhs.cost.total) > 0.01 { return lhs.cost.total > rhs.cost.total }
-                return lhs.tokens.total > rhs.tokens.total
+                if lhs.tokens.total != rhs.tokens.total { return lhs.tokens.total > rhs.tokens.total }
             }
             if lhs.isActive != rhs.isActive { return lhs.isActive }
+            if let lSeen = lhs.lastSeenAt, let rSeen = rhs.lastSeenAt, abs(lSeen.timeIntervalSince(rSeen)) > 1 {
+                return lSeen > rSeen
+            }
             return lhs.displayLabel < rhs.displayLabel
         }
 
@@ -432,6 +473,8 @@ public enum TokenSpendAggregator {
             scanDurationMs: bundle.scanDurationMs,
             totalTokens: totalTokens,
             totalCost: totalCost,
+            unfilteredSpanTotalTokens: unfilteredSpanTokens,
+            unfilteredSpanTotalCostUSD: unfilteredSpanCostUSD,
             unpricedTokens: totalUnpricedTokens,
             unpricedModels: unpricedModelSet.sorted(),
             eventsCount: totalEvents,
@@ -490,8 +533,15 @@ public actor TokenSpendScanCoordinator {
 public final class TokenSpendStore: ObservableObject {
     public static let shared = TokenSpendStore()
 
-    @Published public var selectedSpan: TokenSpendSpan = .sevenDays {
+    @Published public var selectedSpan: TokenSpendSpan = {
+        if let raw = UserDefaults.standard.string(forKey: "AgentGauge.tokenSpendSpan"),
+           let s = TokenSpendSpan(rawValue: raw) {
+            return s
+        }
+        return .thisYear
+    }() {
         didSet {
+            UserDefaults.standard.set(selectedSpan.rawValue, forKey: "AgentGauge.tokenSpendSpan")
             guard !suppressRebuild else { return }
             rebuildReport()
         }
@@ -529,14 +579,29 @@ public final class TokenSpendStore: ObservableObject {
     @Published public private(set) var isScanning: Bool = false
     @Published public private(set) var report: TokenSpendReport = .empty()
     @Published public private(set) var hasScannedOnce: Bool = false
+    /// One-shot UI signal telling `MenuBarTokenSpendView` to open directly on the `按账号` list.
+    @Published public var preferAccountBreakdown: Bool = false
 
     private var lastBundle: TokenSpendAggregator.ScanBundle = .empty
     private var livePrices: [String: ModelAPIPricing] = [:]
     private var scanGeneration: UInt64 = 0
+    private var lastAuthFingerprint: UInt64 = 0
+    private var isSyncingAccounts: Bool = false
     private var suppressRebuild = false
     private static let autoRefreshTTL: TimeInterval = 60
 
     public init() {}
+
+    /// Focuses `花费` directly onto `client`'s multi-account breakdown (`按账号`) in a single report rebuild.
+    public func focusClientAccounts(_ client: TokenSpendClient?) {
+        suppressRebuild = true
+        clientFilter = client
+        accountFilter = nil
+        preferAccountBreakdown = true
+        suppressRebuild = false
+        rebuildReport()
+        ensureLoaded()
+    }
 
     /// Injects a pre-scanned bundle & pricing table (used by tests and offline preview rendering).
     public func loadBundle(
@@ -559,11 +624,53 @@ public final class TokenSpendStore: ObservableObject {
         rescan()
     }
 
-    /// Ensures spend data is present; silently refreshes incrementally if stale (>60s) without hiding current UI.
+    /// Fast (<1.5ms) account-switch detector: checks local auth file POSIX `stat` fingerprints (`<0.05ms`)
+    /// and immediately refreshes `accountProfiles` + triggers an incremental background rescan when any account switched.
+    @discardableResult
+    public func syncAccountsIfNeeded(force: Bool = false) -> Bool {
+        let currentFP = TokenSpendAccountRegistry.combinedAuthFingerprint()
+        guard force || currentFP != lastAuthFingerprint else { return false }
+        lastAuthFingerprint = currentFP
+
+        guard hasScannedOnce else {
+            if !isScanning { rescan() }
+            return true
+        }
+        guard !isSyncingAccounts else { return true }
+        isSyncingAccounts = true
+
+        Task { [weak self] in
+            let profiles = await Task.detached(priority: .userInitiated) {
+                TokenSpendAccountRegistry.discoverLocalAccounts(
+                    home: FileManager.default.homeDirectoryForCurrentUser,
+                    environment: ProcessInfo.processInfo.environment,
+                    registry: .shared
+                ).profiles
+            }.value
+            guard let self else { return }
+            self.isSyncingAccounts = false
+            self.lastBundle = TokenSpendAggregator.ScanBundle(
+                scannedAt: self.lastBundle.scannedAt,
+                scanDurationMs: self.lastBundle.scanDurationMs,
+                clientResults: self.lastBundle.clientResults,
+                accountProfiles: profiles
+            )
+            self.rebuildReport()
+            if !self.isScanning {
+                self.rescan()
+            }
+        }
+        return true
+    }
+
+    /// Ensures spend data is present; immediately picks up account switches or refreshes incrementally if stale (>60s).
     public func ensureLoaded() {
         if !hasScannedOnce {
             guard !isScanning else { return }
             rescan()
+            return
+        }
+        if syncAccountsIfNeeded() {
             return
         }
         if !isScanning && Date().timeIntervalSince(lastBundle.scannedAt) > Self.autoRefreshTTL {
@@ -584,6 +691,7 @@ public final class TokenSpendStore: ObservableObject {
             if !prices.isEmpty {
                 self.livePrices = prices
             }
+            self.lastAuthFingerprint = TokenSpendAccountRegistry.combinedAuthFingerprint()
             self.lastBundle = bundle
             self.hasScannedOnce = true
             self.isScanning = false

@@ -551,13 +551,45 @@ public enum TokenSpendReaders {
         // Map `state_5.sqlite` thread -> accountID so live rollout events inherit exact multi-account attribution
         var accountByThreadID: [String: String] = [:]
         var accountByRolloutStem: [String: String] = [:]
+        var attributedThreadCounts: [String: Int] = [:]
+        var totalAttributedThreads = 0
         for t in dbThreads.threads {
             if let acc = t.accountID {
                 accountByThreadID[t.id] = acc
                 if let stem = t.rolloutStem { accountByRolloutStem[stem] = acc }
+                attributedThreadCounts[acc, default: 0] += 1
+                totalAttributedThreads += 1
             }
         }
         let defaultCodexAccount = accounts?.activeByClient[.codex]
+        let codexAccountCount = accounts?.profiles.values.filter { $0.client == .codex }.count ?? 0
+        let dominantHistoricalCodexAccount: String? = {
+            guard totalAttributedThreads > 0,
+                  let best = attributedThreadCounts.max(by: {
+                      if $0.value != $1.value { return $0.value < $1.value }
+                      return $0.key > $1.key
+                  }),
+                  attributedThreadCounts.count == 1 || Double(best.value) / Double(totalAttributedThreads) >= 0.80 else {
+                return nil
+            }
+            return best.key
+        }()
+        let scanNow = Date()
+        func resolveUnattributedCodexAccount(bindingKey: String, itemTimestamp: Date) -> String? {
+            if let pinned = cache?.pinnedAccount(for: bindingKey) {
+                return pinned
+            }
+            // Single-account machine OR brand-new live session started within the last 15 minutes -> current active account.
+            // Pre-existing historical `NULL`-creator sessions on a multi-account machine NEVER teleport onto a newly
+            // switched unused account; they pin permanently to the dominant attributed historical owner (or `codex:__local__`).
+            let fallback: String?
+            if codexAccountCount <= 1 || scanNow.timeIntervalSince(itemTimestamp) <= 900 {
+                fallback = defaultCodexAccount
+            } else {
+                fallback = dominantHistoricalCodexAccount ?? TokenSpendAccountRegistry.defaultAccountKey(for: .codex)
+            }
+            return cache?.resolveOrPinAccount(for: bindingKey, fallback: fallback) ?? fallback
+        }
 
         // CRITICAL: Process ALL non-fork rollouts BEFORE any forked rollouts so parent
         // running-total signatures are registered first and never re-counted in child forks!
@@ -580,8 +612,7 @@ public enum TokenSpendReaders {
 
             let resolvedAcc = r.threadID.flatMap { accountByThreadID[$0] }
                 ?? accountByRolloutStem[r.rolloutStem]
-                ?? cache?.resolveOrPinAccount(for: "codex:\(r.rolloutStem)", fallback: defaultCodexAccount)
-                ?? defaultCodexAccount
+                ?? resolveUnattributedCodexAccount(bindingKey: "codex:\(r.rolloutStem)", itemTimestamp: r.earliestDate)
 
             if !r.isFork {
                 if hasAnyFork {
@@ -618,6 +649,8 @@ public enum TokenSpendReaders {
             guard t.tokensUsed > 0 else { continue }
             dbRecoveredCount += 1
             dbRecoveredTokens += t.tokensUsed
+            let resolvedThreadAcc = t.accountID
+                ?? resolveUnattributedCodexAccount(bindingKey: "codex:thread:\(t.id)", itemTimestamp: t.timestamp)
             events.append(TokenSpendEvent(
                 timestamp: t.timestamp,
                 client: .codex,
@@ -626,7 +659,7 @@ public enum TokenSpendReaders {
                 dedupKey: "codex:thread:\(t.id)",
                 isPartial: true,
                 eventCount: 1,
-                accountID: t.accountID ?? defaultCodexAccount
+                accountID: resolvedThreadAcc
             ))
         }
 
@@ -661,7 +694,7 @@ public enum TokenSpendReaders {
     }
 
     /// Reads Codex `state_5.sqlite` (and any historical `backups/state_5*.sqlite`) deduplicated strictly by `thread.id`.
-    /// Cached per SQLite `(db, wal)` fingerprint so warm refreshes cost <0.5ms.
+    /// Cached per SQLite `(db, wal)` fingerprint while resolving fresh account aliases on every pass in <0.2ms.
     private static func loadCodexStateDBThreads(
         codexHome: URL,
         cache: LockedTokenSpendFileCache?,
@@ -686,10 +719,7 @@ public enum TokenSpendReaders {
                 }
             dbURLs.append(contentsOf: stateBackups)
         }
-        guard !dbURLs.isEmpty else { return ([], 0) }
-
-        var seenIDs: Set<String> = []
-        var out: [CodexDBThread] = []
+        var rawCollected: [TokenSpendFileCache.RawCodexDBThread] = []
         let aliases = accounts?.aliases ?? [:]
 
         func resolveCodexAccount(accountID: String?, userID: String?) -> String? {
@@ -705,6 +735,13 @@ public enum TokenSpendReaders {
         }
 
         for dbURL in dbURLs {
+            let dbPath = dbURL.standardizedFileURL.path
+            let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) : nil
+            if let fp, let cachedDB = cache?.codexStateDBEntry(for: dbPath, fingerprint: fp) {
+                rawCollected.append(contentsOf: cachedDB.threads)
+                continue
+            }
+
             guard let db = openSQLiteReadOnly(dbURL) else {
                 continue
             }
@@ -717,10 +754,12 @@ public enum TokenSpendReaders {
                 wanted: ["id", "rollout_path", "created_at", "updated_at", "tokens_used", "model", "creator_account_id", "creator_user_id"],
                 present: cols
             )
+            var localSeen: Set<String> = []
+            var rawRows: [TokenSpendFileCache.RawCodexDBThread] = []
             sqliteEach(db, sql) { stmt in
                 guard let id = sqliteText(stmt, 0)?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !id.isEmpty,
-                      seenIDs.insert(id).inserted else { return }
+                      localSeen.insert(id).inserted else { return }
 
                 let rawRollout = sqliteText(stmt, 1)
                 let rolloutStem: String? = rawRollout.flatMap { path in
@@ -734,19 +773,69 @@ public enum TokenSpendReaders {
                 let tok = Int(max(0, sqlite3_column_int64(stmt, 4)))
                 let model = sqliteText(stmt, 5)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let resolvedModel = (model?.isEmpty == false) ? model! : "codex (archived)"
-                let acc = resolveCodexAccount(accountID: sqliteText(stmt, 6), userID: sqliteText(stmt, 7))
+                let rawAccID = sqliteText(stmt, 6)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawUserID = sqliteText(stmt, 7)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
-                out.append(CodexDBThread(
+                rawRows.append(TokenSpendFileCache.RawCodexDBThread(
                     id: id,
                     rolloutStem: rolloutStem,
                     timestamp: ts,
                     tokensUsed: tok,
                     model: resolvedModel,
-                    accountID: acc
+                    creatorAccountID: (rawAccID?.isEmpty == false) ? rawAccID : nil,
+                    creatorUserID: (rawUserID?.isEmpty == false) ? rawUserID : nil
                 ))
             }
+
+            rawCollected.append(contentsOf: rawRows)
+            if let fp, TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) == fp {
+                cache?.storeCodexStateDB(
+                    TokenSpendFileCache.CachedCodexStateDB(fingerprint: fp, threads: rawRows),
+                    for: dbPath
+                )
+            }
         }
-        return (out, dbURLs.count)
+
+        // Monotonic merge across all live/backup DBs AND persistent historical ledger (`max(tokensUsed)` per `thread.id`).
+        let unifiedRaw: [TokenSpendFileCache.RawCodexDBThread]
+        if let cache {
+            unifiedRaw = cache.mergeAndLoadHistoricalCodexThreads(rawCollected)
+        } else {
+            var byID: [String: TokenSpendFileCache.RawCodexDBThread] = [:]
+            for row in rawCollected {
+                if let existing = byID[row.id] {
+                    byID[row.id] = TokenSpendFileCache.RawCodexDBThread(
+                        id: row.id,
+                        rolloutStem: existing.rolloutStem ?? row.rolloutStem,
+                        timestamp: max(existing.timestamp, row.timestamp),
+                        tokensUsed: max(existing.tokensUsed, row.tokensUsed),
+                        model: (existing.model != "codex (archived)") ? existing.model : row.model,
+                        creatorAccountID: existing.creatorAccountID ?? row.creatorAccountID,
+                        creatorUserID: existing.creatorUserID ?? row.creatorUserID
+                    )
+                } else {
+                    byID[row.id] = row
+                }
+            }
+            unifiedRaw = Array(byID.values)
+        }
+        guard !unifiedRaw.isEmpty else { return ([], dbURLs.count) }
+
+        let sortedRaw = unifiedRaw.sorted { lhs, rhs in
+            if lhs.timestamp != rhs.timestamp { return lhs.timestamp > rhs.timestamp }
+            return lhs.id < rhs.id
+        }
+        let out = sortedRaw.map { raw in
+            CodexDBThread(
+                id: raw.id,
+                rolloutStem: raw.rolloutStem,
+                timestamp: raw.timestamp,
+                tokensUsed: raw.tokensUsed,
+                model: raw.model,
+                accountID: resolveCodexAccount(accountID: raw.creatorAccountID, userID: raw.creatorUserID)
+            )
+        }
+        return (out, max(dbURLs.count, out.isEmpty ? 0 : 1))
     }
 
     private static func extractCodexThreadID(fromRolloutStem stem: String) -> String? {
@@ -1676,7 +1765,9 @@ public enum TokenSpendReaders {
             home.appendingPathComponent(".kimi/sessions", isDirectory: true),
         ]
         let files = enumerateFiles(in: roots, names: ["wire.jsonl"])
-        guard !files.isEmpty else { return ClientScanResult(client: .kimiCode) }
+        let liveKeys = Set(files.map { "kimi:\($0.standardizedFileURL.path)" })
+        let archived = cache?.archivedSimpleEntries(prefix: "kimi:", excluding: liveKeys) ?? []
+        guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .kimiCode) }
 
         var taggedEvents: [TokenSpendEvent] = []
         var rawCount = 0
@@ -1748,6 +1839,11 @@ public enum TokenSpendReaders {
             }
         }
 
+        for (_, hit) in archived {
+            rawCount += hit.rawEvents
+            taggedEvents.append(contentsOf: hit.events)
+        }
+
         // Process modern (`M|`) before legacy (`L|`) and deduplicate across both directories globally.
         let ordered = taggedEvents.sorted { lhs, rhs in
             let lModern = lhs.dedupKey?.hasPrefix("M|") ?? false
@@ -1772,7 +1868,7 @@ public enum TokenSpendReaders {
         return ClientScanResult(
             client: .kimiCode,
             events: events,
-            filesScanned: files.count,
+            filesScanned: files.count + archived.count,
             rawEvents: rawCount,
             duplicatesDropped: dups
         )
@@ -1937,7 +2033,9 @@ public enum TokenSpendReaders {
     ) -> ClientScanResult {
         let root = home.appendingPathComponent(".pi/agent/sessions", isDirectory: true)
         let files = enumerateFiles(in: [root], extensions: ["jsonl"])
-        guard !files.isEmpty else { return ClientScanResult(client: .piAgent) }
+        let liveKeys = Set(files.map { "pi:\($0.standardizedFileURL.path)" })
+        let archived = cache?.archivedSimpleEntries(prefix: "pi:", excluding: liveKeys) ?? []
+        guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .piAgent) }
 
         var events: [TokenSpendEvent] = []
         var seen: Set<String> = []
@@ -1999,7 +2097,17 @@ public enum TokenSpendReaders {
                 events.append(ev)
             }
         }
-        return ClientScanResult(client: .piAgent, events: events, filesScanned: files.count, rawEvents: raw, duplicatesDropped: dups)
+        for (_, hit) in archived {
+            raw += hit.rawEvents
+            for ev in hit.events {
+                if let d = ev.dedupKey, !seen.insert(d).inserted {
+                    dups += 1
+                    continue
+                }
+                events.append(ev)
+            }
+        }
+        return ClientScanResult(client: .piAgent, events: events, filesScanned: files.count + archived.count, rawEvents: raw, duplicatesDropped: dups)
     }
 
     // MARK: - 9–14. Cline/Roo/Kilo, Qwen Code, Factory Droid, Amp, OpenClaw
@@ -2012,7 +2120,9 @@ public enum TokenSpendReaders {
             gs.appendingPathComponent("kilocode.kilo-code/tasks", isDirectory: true),
         ]
         let files = enumerateFiles(in: roots, names: ["ui_messages.json"])
-        guard !files.isEmpty else { return ClientScanResult(client: .clineFamily) }
+        let liveKeys = Set(files.map { "cline:\($0.standardizedFileURL.path)" })
+        let archived = cache?.archivedSimpleEntries(prefix: "cline:", excluding: liveKeys) ?? []
+        guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .clineFamily) }
 
         var events: [TokenSpendEvent] = []
         var raw = 0
@@ -2055,20 +2165,22 @@ public enum TokenSpendReaders {
                 )
             }
         }
-        return ClientScanResult(client: .clineFamily, events: events, filesScanned: files.count, rawEvents: raw)
+        for (_, hit) in archived {
+            events.append(contentsOf: hit.events)
+            raw += hit.rawEvents
+        }
+        return ClientScanResult(client: .clineFamily, events: events, filesScanned: files.count + archived.count, rawEvents: raw)
     }
 
     public static func scanQwenCode(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
         let root = home.appendingPathComponent(".qwen/projects", isDirectory: true)
         let files = enumerateFiles(in: [root], extensions: ["jsonl"])
-        guard !files.isEmpty else { return ClientScanResult(client: .qwenCode) }
         return scanGenericAssistantUsageJSONL(files: files, client: .qwenCode, cache: cache)
     }
 
     public static func scanFactoryDroid(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
         let root = home.appendingPathComponent(".factory/sessions", isDirectory: true)
         let files = enumerateFiles(in: [root], extensions: ["jsonl"])
-        guard !files.isEmpty else { return ClientScanResult(client: .factoryDroid) }
         return scanGenericAssistantUsageJSONL(files: files, client: .factoryDroid, cache: cache)
     }
 
@@ -2408,7 +2520,9 @@ public enum TokenSpendReaders {
     public static func scanAmp(home: URL, cache: LockedTokenSpendFileCache? = nil) -> ClientScanResult {
         let root = home.appendingPathComponent(".local/share/amp/threads", isDirectory: true)
         let files = enumerateFiles(in: [root], extensions: ["json"])
-        guard !files.isEmpty else { return ClientScanResult(client: .amp) }
+        let liveKeys = Set(files.map { "amp:\($0.standardizedFileURL.path)" })
+        let archived = cache?.archivedSimpleEntries(prefix: "amp:", excluding: liveKeys) ?? []
+        guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .amp) }
         var events: [TokenSpendEvent] = []
         var raw = 0
         for file in files {
@@ -2450,7 +2564,11 @@ public enum TokenSpendReaders {
                 )
             }
         }
-        return ClientScanResult(client: .amp, events: events, filesScanned: files.count, rawEvents: raw)
+        for (_, hit) in archived {
+            events.append(contentsOf: hit.events)
+            raw += hit.rawEvents
+        }
+        return ClientScanResult(client: .amp, events: events, filesScanned: files.count + archived.count, rawEvents: raw)
     }
 
     private static func scanGenericAssistantUsageJSONL(
@@ -2458,6 +2576,9 @@ public enum TokenSpendReaders {
         client: TokenSpendClient,
         cache: LockedTokenSpendFileCache?
     ) -> ClientScanResult {
+        let liveKeys = Set(files.map { "\(client.rawValue):\($0.standardizedFileURL.path)" })
+        let archived = cache?.archivedSimpleEntries(prefix: "\(client.rawValue):", excluding: liveKeys) ?? []
+        guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: client) }
         struct ParsedGenericFile {
             let path: String
             let firstTimestamp: Date
@@ -2577,6 +2698,18 @@ public enum TokenSpendReaders {
             }
         }
 
+        for (key, hit) in archived {
+            totalRaw += hit.rawEvents
+            totalIntraDups += hit.duplicatesDropped
+            if !hit.events.isEmpty {
+                let earliest = hit.events.map(\.timestamp).min() ?? .distantFuture
+                parsedFiles.append(ParsedGenericFile(
+                    path: key, firstTimestamp: earliest, events: hit.events,
+                    rawLines: hit.rawEvents, intraDups: hit.duplicatesDropped
+                ))
+            }
+        }
+
         parsedFiles.sort {
             if $0.firstTimestamp != $1.firstTimestamp { return $0.firstTimestamp < $1.firstTimestamp }
             return $0.path < $1.path
@@ -2597,7 +2730,7 @@ public enum TokenSpendReaders {
         return ClientScanResult(
             client: client,
             events: events,
-            filesScanned: files.count,
+            filesScanned: files.count + archived.count,
             rawEvents: totalRaw,
             duplicatesDropped: totalIntraDups + crossDups
         )

@@ -431,6 +431,8 @@ struct MenuBarPopoverView: View {
                                     .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                     .padding(.top, 2)
                                 }
+
+                                multiAccountSpendShortcut(for: agentID, accent: waterColor)
                             }
                             .padding(.vertical, 2)
                             .animation(.spring(response: 0.28, dampingFraction: 0.84), value: agentID)
@@ -439,7 +441,7 @@ struct MenuBarPopoverView: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: 9) {
                                 if !(agentID.authKind.acceptsAPIKey || agentID.authKind.requiresGatewayURL) {
-                                    Spacer(minLength: 26)
+                                    Spacer(minLength: 20)
                                 }
 
                                 Image(systemName: snap?.requiresWebLogin == true ? "person.crop.circle.badge.exclamationmark" : "waveform.path.ecg")
@@ -478,6 +480,8 @@ struct MenuBarPopoverView: View {
                                             .padding(.horizontal, 6)
                                     }
                                 }
+
+                                multiAccountSpendShortcut(for: agentID, accent: waterColor)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
@@ -490,6 +494,46 @@ struct MenuBarPopoverView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func multiAccountSpendShortcut(for agentID: AgentID, accent: Color) -> some View {
+        let _ = store.accountRegistryRevision
+        let knownAccounts = TokenSpendAccountRegistry.shared.accounts(for: agentID)
+        if knownAccounts.count > 1,
+           let primaryClient = TokenSpendAccountRegistry.spendClients(for: agentID).first {
+            Button {
+                spendStore.focusClientAccounts(primaryClient)
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                    activeTab = .spend
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(accent.opacity(0.9))
+                    Text("已识别 \(knownAccounts.count) 个账号 · 旧号保留累加")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("花费明细")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4.5)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .padding(.top, 1)
         }
     }
 

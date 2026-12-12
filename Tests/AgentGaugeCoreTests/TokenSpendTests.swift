@@ -675,6 +675,133 @@ final class TokenSpendTests: XCTestCase {
         XCTAssertEqual(report.clients.first?.client, .antigravityIDE)
     }
 
+    func testSwitchingToUnusedAccountPreservesOldAccountHistoryAndNeverDropsYTD() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let registry = TokenSpendAccountRegistry(fileURL: tmp.appendingPathComponent("accounts-registry.json"))
+        let cacheURL = tmp.appendingPathComponent("spend-ledger.bplist")
+        let codexDir = tmp.appendingPathComponent(".codex", isDirectory: true)
+        let sessionsDir = codexDir.appendingPathComponent("sessions/2026/12/01", isDirectory: true)
+        let cockpitDir = tmp.appendingPathComponent(".antigravity_cockpit", isDirectory: true)
+        try FileManager.default.createDirectory(at: sessionsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: cockpitDir, withIntermediateDirectories: true)
+
+        func makeFakeJWT(email: String, accountID: String, userID: String, plan: String) -> String {
+            let header = Data(#"{"alg":"none","typ":"JWT"}"#.utf8).base64EncodedString()
+            let payloadJSON = """
+            {"email":"\(email)","https://api.openai.com/auth":{"chatgpt_account_id":"\(accountID)","chatgpt_user_id":"\(userID)","chatgpt_plan_type":"\(plan)"}}
+            """
+            let body = Data(payloadJSON.utf8).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            return "\(header).\(body).sig"
+        }
+
+        // Cockpit multi-platform `account_store.sqlite` holds a 3rd historical Plus account
+        try createSQLite(at: cockpitDir.appendingPathComponent("account_store.sqlite"), sql: """
+            CREATE TABLE account_platform_state (platform TEXT PRIMARY KEY, current_account_id TEXT);
+            CREATE TABLE account_records (
+                platform TEXT, id TEXT, account_json TEXT, email TEXT, display_name TEXT,
+                plan_type TEXT, auth_mode TEXT, created_at REAL, last_used REAL, sort_order INTEGER, updated_at REAL
+            );
+            INSERT INTO account_records VALUES (
+                'codex', 'rec-plus', '{"account_id":"acct-plus-uuid","user_id":"user-plus-1","email":"plus@kalamos.dev","plan_type":"plus"}',
+                'plus@kalamos.dev', 'Plus User', 'plus', 'oauth', 1776000000, 1782000000, 0, 1782000000
+            );
+            """)
+
+        // Account A (`work@kalamos.dev`) is initially active with 1 live rollout + 1 attributed DB thread + 1 legacy NULL-creator DB thread
+        let jwtA = makeFakeJWT(email: "work@kalamos.dev", accountID: "acct-work-uuid", userID: "user-work-1", plan: "free")
+        try """
+        {"tokens":{"account_id":"acct-work-uuid","id_token":"\(jwtA)"}}
+        """.write(to: codexDir.appendingPathComponent("auth.json"), atomically: true, encoding: .utf8)
+
+        let rolloutA = sessionsDir.appendingPathComponent("rollout-2026-12-01T10-00-00-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl")
+        try """
+        {"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}}
+        {"timestamp":"2026-12-01T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6.1-sol"}}
+        {"timestamp":"2026-12-01T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":2000,"output_tokens":500,"total_tokens":10500},"last_token_usage":{"input_tokens":10000,"cached_input_tokens":2000,"output_tokens":500,"total_tokens":10500}}}}
+        """.write(to: rolloutA, atomically: true, encoding: .utf8)
+
+        let stateDB = codexDir.appendingPathComponent("state_5.sqlite")
+        try createSQLite(at: stateDB, sql: """
+            CREATE TABLE threads (
+                id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+                tokens_used INTEGER, model TEXT, creator_account_id TEXT, creator_user_id TEXT
+            );
+            INSERT INTO threads VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '\(rolloutA.path)', 1796119200, 1796119260, 10500, 'gpt-6.1-sol', 'acct-work-uuid', 'user-work-1');
+            INSERT INTO threads VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '/rotated/old-a.jsonl', 1795000000, 1795000500, 5000000000, 'gpt-6.1-sol', 'acct-work-uuid', 'user-work-1');
+            INSERT INTO threads VALUES ('cccccccc-cccc-cccc-cccc-cccccccccccc', '/rotated/legacy-null.jsonl', 1785000000, 1785000500, 3000000000, 'codex (archived)', NULL, NULL);
+            """)
+
+        let now = Date(timeIntervalSince1970: 1_797_070_000)
+        let bundle1 = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL, registry: registry)
+        let report1 = TokenSpendAggregator.buildReport(from: bundle1, span: .thisYear, now: now)
+        let expectedInitial = 10_500 + 5_000_000_000 + 3_000_000_000
+        XCTAssertEqual(report1.totalTokens.total, expectedInitial)
+        let initialCost = report1.totalCost.total
+        XCTAssertGreaterThan(initialCost, 0)
+
+        // Now user switches ChatGPT/Codex to brand-new unused Account B (`unused@kalamos.dev`, 0 prompts),
+        // AND even if the client/switcher wipes `state_5.sqlite` threads on switch, YTD MUST NOT DROP and NULL history MUST NOT TELEPORT!
+        let jwtB = makeFakeJWT(email: "unused@kalamos.dev", accountID: "acct-unused-uuid", userID: "user-unused-2", plan: "free")
+        try """
+        {"tokens":{"account_id":"acct-unused-uuid","id_token":"\(jwtB)"}}
+        """.write(to: codexDir.appendingPathComponent("auth.json"), atomically: true, encoding: .utf8)
+        try FileManager.default.removeItem(at: stateDB)
+        try createSQLite(at: stateDB, sql: """
+            CREATE TABLE threads (
+                id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+                tokens_used INTEGER, model TEXT, creator_account_id TEXT, creator_user_id TEXT
+            );
+            """)
+
+        let bundle2 = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL, registry: registry)
+        let report2 = TokenSpendAggregator.buildReport(from: bundle2, span: .thisYear, now: now)
+        XCTAssertEqual(report2.totalTokens.total, expectedInitial, "Switching away from old account must NEVER reduce YTD tokens")
+        XCTAssertEqual(report2.totalCost.total, initialCost, accuracy: 0.0001, "Switching away from old account must NEVER reduce YTD spend")
+
+        let workAcc = try XCTUnwrap(report2.accounts.first(where: { $0.displayLabel == "work@kalamos.dev" }))
+        let unusedAcc = try XCTUnwrap(report2.accounts.first(where: { $0.displayLabel == "unused@kalamos.dev" }))
+        let plusAcc = try XCTUnwrap(report2.accounts.first(where: { $0.displayLabel == "plus@kalamos.dev" }))
+
+        XCTAssertFalse(workAcc.isActive)
+        XCTAssertEqual(workAcc.tokens.total, expectedInitial, "Old account must retain 100% of its historical + NULL-creator threads")
+        XCTAssertTrue(unusedAcc.isActive)
+        XCTAssertEqual(unusedAcc.tokens.total, 0, "Newly switched unused account must truthfully show 0 tokens rather than stealing historical threads")
+        XCTAssertEqual(plusAcc.planTier, "Plus")
+
+        // When filtering to Codex, the newly switched active account (even with 0 usage) sorts #1 so user immediately sees it
+        let codexReport = TokenSpendAggregator.buildReport(from: bundle2, span: .thisYear, clientFilter: .codex, now: now)
+        XCTAssertEqual(codexReport.accounts.first?.accountKey, unusedAcc.accountKey)
+
+        // When clicking the 0-usage switched account, `unfilteredSpanTotalTokens` still preserves the full YTD ledger
+        let filteredUnused = TokenSpendAggregator.buildReport(from: bundle2, span: .thisYear, accountFilter: unusedAcc.accountKey, now: now)
+        XCTAssertEqual(filteredUnused.totalTokens.total, 0)
+        XCTAssertEqual(filteredUnused.unfilteredSpanTotalTokens, expectedInitial)
+        XCTAssertEqual(filteredUnused.accounts.count, 3)
+
+        // Finally, when the new account sends a prompt, YTD strictly adds new usage on top of preserved old usage
+        let rolloutB = sessionsDir.appendingPathComponent("rollout-2026-12-12T10-05-00-dddddddd-dddd-dddd-dddd-dddddddddddd.jsonl")
+        try """
+        {"timestamp":"2026-12-12T10:05:00Z","type":"session_meta","payload":{"id":"dddddddd-dddd-dddd-dddd-dddddddddddd"}}
+        {"timestamp":"2026-12-12T10:05:01Z","type":"turn_context","payload":{"model":"gpt-6.1-sol"}}
+        {"timestamp":"2026-12-12T10:05:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":20000,"cached_input_tokens":0,"output_tokens":5000,"total_tokens":25000},"last_token_usage":{"input_tokens":20000,"cached_input_tokens":0,"output_tokens":5000,"total_tokens":25000}}}}
+        """.write(to: rolloutB, atomically: true, encoding: .utf8)
+        try createSQLite(at: stateDB, sql: """
+            INSERT INTO threads VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd', '\(rolloutB.path)', 1797069900, 1797069905, 25000, 'gpt-6.1-sol', 'acct-unused-uuid', 'user-unused-2');
+            """)
+
+        let bundle3 = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: cacheURL, registry: registry)
+        let report3 = TokenSpendAggregator.buildReport(from: bundle3, span: .thisYear, now: now)
+        XCTAssertEqual(report3.totalTokens.total, expectedInitial + 25_000)
+        XCTAssertGreaterThan(report3.totalCost.total, initialCost)
+        let unusedAfterPrompt = try XCTUnwrap(report3.accounts.first(where: { $0.displayLabel == "unused@kalamos.dev" }))
+        XCTAssertEqual(unusedAfterPrompt.tokens.total, 25_000)
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {

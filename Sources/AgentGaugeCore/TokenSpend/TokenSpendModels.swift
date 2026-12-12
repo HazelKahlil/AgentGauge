@@ -608,6 +608,10 @@ public struct TokenSpendReport: Sendable, Equatable {
     public let scanDurationMs: Int
     public let totalTokens: TokenBreakdown
     public let totalCost: TokenCostBreakdown
+    /// All-accounts, all-clients cumulative tokens for the selected `span` (remains invariant even when filtering on a 0-usage switched account).
+    public let unfilteredSpanTotalTokens: Int
+    /// All-accounts, all-clients cumulative USD cost for the selected `span`.
+    public let unfilteredSpanTotalCostUSD: Double
     public let unpricedTokens: Int
     public let unpricedModels: [String]
     public let eventsCount: Int
@@ -643,6 +647,8 @@ public struct TokenSpendReport: Sendable, Equatable {
             scanDurationMs: 0,
             totalTokens: TokenBreakdown(),
             totalCost: TokenCostBreakdown(),
+            unfilteredSpanTotalTokens: 0,
+            unfilteredSpanTotalCostUSD: 0,
             unpricedTokens: 0,
             unpricedModels: [],
             eventsCount: 0,
