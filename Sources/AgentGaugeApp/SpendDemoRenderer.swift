@@ -193,7 +193,31 @@ enum SpendDemoRenderer {
         renderPNG(sheetDark, size: CGSize(width: 692, height: 860), isDark: true,
                   to: outputDir.appendingPathComponent("demo-4-detail-sheet-dark.png"))
 
-        print("Rendered 4 @2x Token Spend Demo PNGs to \(outputDir.path)")
+        // 5. Menu Bar Popover — Spend Tab filtered onto active switched Codex account (`6.69B / 66.9 亿` + `¥15,248` non-zero CNY spend)
+        let spendStoreSecondary = TokenSpendStore()
+        spendStoreSecondary.currency = .cny
+        spendStoreSecondary.loadBundle(realBundle, prices: prices, span: .thisYear)
+        spendStoreSecondary.focusClientAccounts(.codex)
+        if let activeCodex = spendStoreSecondary.report.accounts.first(where: { $0.client == .codex && $0.isActive && $0.tokens.total > 0 })
+            ?? spendStoreSecondary.report.accounts.first(where: { $0.client == .codex && $0.tokens.total > 0 }) {
+            spendStoreSecondary.accountFilter = activeCodex.accountKey
+        }
+        let spendSecondaryDark = popoverBackdrop(isDark: true) {
+            MenuBarPopoverView(
+                store: store,
+                spendStore: spendStoreSecondary,
+                onOpenSettings: {},
+                onOpenLogin: { _ in },
+                onQuit: {},
+                initialAgent: .codex,
+                initialTab: .spend,
+                offscreenSafeGlass: true
+            )
+        }
+        renderPNG(spendSecondaryDark, size: CGSize(width: 488, height: 384), isDark: true,
+                  to: outputDir.appendingPathComponent("demo-5-menubar-spend-secondary-account-dark.png"))
+
+        print("Rendered 5 @2x Token Spend Demo PNGs to \(outputDir.path)")
     }
 
     private static func popoverBackdrop<Content: View>(isDark: Bool, @ViewBuilder content: () -> Content) -> some View {

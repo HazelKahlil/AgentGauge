@@ -657,6 +657,61 @@ public enum TokenSpendReaders {
 
         let maxGlobalProfileCutoff = syncedProfiles.values.compactMap { $0.dailyTokensByDate.keys.max() }.max()
 
+        // Measure empirical Codex prompt-cache & output composition from parsed `.jsonl` rollouts (per account + global fallback).
+        // Real Codex agentic sessions are ~98.3% prompt-cache reads, ~1.5% fresh input, ~0.2% output; decomposing historical
+        // aggregate totals (`state_5.sqlite` & `/wham/profiles/me`) prevents both `$0.00` unpriced gaps and 10x uncached inflation.
+        let defaultCodexShares = (inShare: 0.015, outShare: 0.002)
+        var jsonlTotalsByAcc: [String: (inp: Int, out: Int, classified: Int)] = [:]
+        var jsonlGlobal = (inp: 0, out: 0, classified: 0)
+        for ev in events {
+            let cl = ev.tokens.classifiedTotal
+            guard cl > 0 else { continue }
+            jsonlGlobal.inp += ev.tokens.input
+            jsonlGlobal.out += ev.tokens.output
+            jsonlGlobal.classified += cl
+            if let acc = ev.accountID {
+                var cur = jsonlTotalsByAcc[acc] ?? (0, 0, 0)
+                cur.inp += ev.tokens.input
+                cur.out += ev.tokens.output
+                cur.classified += cl
+                jsonlTotalsByAcc[acc] = cur
+            }
+        }
+        let globalMeasuredShares: (inShare: Double, outShare: Double) = {
+            guard jsonlGlobal.classified >= 1_000_000 else { return defaultCodexShares }
+            let rawIn = Double(jsonlGlobal.inp) / Double(jsonlGlobal.classified)
+            let rawOut = Double(jsonlGlobal.out) / Double(jsonlGlobal.classified)
+            return (min(0.15, max(0.005, rawIn)), min(0.05, max(0.001, rawOut)))
+        }()
+        func codexShares(for accountKey: String?) -> (inShare: Double, outShare: Double) {
+            if let accountKey,
+               let accStats = jsonlTotalsByAcc[accountKey],
+               accStats.classified >= 1_000_000 {
+                let rawIn = Double(accStats.inp) / Double(accStats.classified)
+                let rawOut = Double(accStats.out) / Double(accStats.classified)
+                return (min(0.15, max(0.005, rawIn)), min(0.05, max(0.001, rawOut)))
+            }
+            return globalMeasuredShares
+        }
+        func fallbackCodexModel(forDayKey dayKey: String) -> String {
+            if dayKey < "2026-07-15" { return "gpt-5.4" }
+            if dayKey < "2026-10-15" { return "gpt-5.6-sol" }
+            return "gpt-6.1-terra"
+        }
+
+        // Index per-day model distributions from `state_5.sqlite` so `/wham/profiles/me` historical gap days
+        // inherit the exact models recorded locally on those dates before falling back to era defaults.
+        var dbAccountDayModels: [String: [String: [String: Int]]] = [:]
+        var dbUnattributedDayModels: [String: [String: Int]] = [:]
+        for t in dbThreads.threads where t.tokensUsed > 0 && !t.model.isEmpty && t.model != "codex (archived)" {
+            let dKey = localDayKey(t.timestamp)
+            if let explicitAcc = t.accountID {
+                dbAccountDayModels[explicitAcc, default: [:]][dKey, default: [:]][t.model, default: 0] += t.tokensUsed
+            } else {
+                dbUnattributedDayModels[dKey, default: [:]][t.model, default: 0] += t.tokensUsed
+            }
+        }
+
         // Recover rotated/pruned historical Codex threads from `state_5.sqlite` (+ backups) with ZERO double-counting!
         // When official `/wham/profiles/me` daily buckets are available for an account (or globally for legacy `NULL`-creator threads),
         // only recover `state_5.sqlite` threads strictly newer than that account's official cutoff date.
@@ -691,11 +746,15 @@ public enum TokenSpendReaders {
             dbRecoveredTokens += t.tokensUsed
             let resolvedThreadAcc = t.accountID
                 ?? resolveUnattributedCodexAccount(bindingKey: "codex:thread:\(t.id)", itemTimestamp: t.timestamp)
+            let resolvedModel = (t.model.isEmpty || t.model == "codex (archived)")
+                ? fallbackCodexModel(forDayKey: tDay)
+                : t.model
+            let shares = codexShares(for: resolvedThreadAcc)
             events.append(TokenSpendEvent(
                 timestamp: t.timestamp,
                 client: .codex,
-                modelID: t.model,
-                tokens: TokenBreakdown(unclassified: t.tokensUsed),
+                modelID: resolvedModel,
+                tokens: decomposeAggregateAgentTokens(t.tokensUsed, inputShare: shares.inShare, outputShare: shares.outShare),
                 dedupKey: "codex:thread:\(t.id)",
                 isPartial: true,
                 eventCount: 1,
@@ -705,10 +764,64 @@ public enum TokenSpendReaders {
 
         // Reconcile each synced Codex account's official `/wham/profiles/me` daily & lifetime totals
         // against local `.jsonl` rollouts so pruned/cloud sessions (e.g. 66.9 亿 / 694.0 亿) match Codex App 100%
-        // while keeping 100% of priced `.jsonl` model breakdowns and ZERO timezone-boundary over-counting.
+        // while keeping 100% of priced `.jsonl` model breakdowns, real per-day DB model weights, and ZERO timezone-boundary over-counting.
         var profileReconciledAccounts = 0
         var profileReconciledTokens = 0
         var profileBucketEvents = 0
+        func appendPricedProfileGap(totalGap: Int, dayKey: String, timestamp: Date, accountKey: String) {
+            guard totalGap > 0 else { return }
+            let shares = codexShares(for: accountKey)
+            let canUseUnattributedDB = (accountKey == dominantHistoricalCodexAccount || codexAccountCount <= 1)
+            let modelWeights: [String: Int]? = {
+                if let exact = dbAccountDayModels[accountKey]?[dayKey], !exact.isEmpty { return exact }
+                if canUseUnattributedDB, let legacy = dbUnattributedDayModels[dayKey], !legacy.isEmpty { return legacy }
+                return nil
+            }()
+
+            if let modelWeights, !modelWeights.isEmpty {
+                let ordered = modelWeights.sorted { lhs, rhs in
+                    if lhs.value != rhs.value { return lhs.value > rhs.value }
+                    return lhs.key < rhs.key
+                }
+                let weightSum = max(1, ordered.reduce(0) { $0 + $1.value })
+                var modelAllocs = ordered.map { item in
+                    Int((Double(item.value) * Double(totalGap) / Double(weightSum)).rounded())
+                }
+                let mDiff = totalGap - modelAllocs.reduce(0, +)
+                if mDiff != 0, !modelAllocs.isEmpty {
+                    modelAllocs[0] = max(0, modelAllocs[0] + mDiff)
+                }
+                for (mIdx, entry) in ordered.enumerated() {
+                    let mTok = modelAllocs[mIdx]
+                    guard mTok > 0 else { continue }
+                    events.append(TokenSpendEvent(
+                        timestamp: timestamp,
+                        client: .codex,
+                        modelID: entry.key,
+                        tokens: decomposeAggregateAgentTokens(mTok, inputShare: shares.inShare, outputShare: shares.outShare),
+                        dedupKey: "codex:profile:\(accountKey):\(dayKey):\(entry.key)",
+                        isPartial: true,
+                        eventCount: 1,
+                        accountID: accountKey
+                    ))
+                    profileBucketEvents += 1
+                }
+            } else {
+                let model = fallbackCodexModel(forDayKey: dayKey)
+                events.append(TokenSpendEvent(
+                    timestamp: timestamp,
+                    client: .codex,
+                    modelID: model,
+                    tokens: decomposeAggregateAgentTokens(totalGap, inputShare: shares.inShare, outputShare: shares.outShare),
+                    dedupKey: "codex:profile:\(accountKey):\(dayKey)",
+                    isPartial: true,
+                    eventCount: 1,
+                    accountID: accountKey
+                ))
+                profileBucketEvents += 1
+            }
+        }
+
         for (accKey, prof) in syncedProfiles.sorted(by: { $0.key < $1.key }) {
             guard let cutoffDay = prof.dailyTokensByDate.keys.max() else { continue }
             var localThroughCutoff = 0
@@ -737,17 +850,7 @@ public enum TokenSpendReaders {
 
             if rawGaps.isEmpty {
                 if let ts = localNoon(from: cutoffDay) {
-                    events.append(TokenSpendEvent(
-                        timestamp: ts,
-                        client: .codex,
-                        modelID: "codex (archived)",
-                        tokens: TokenBreakdown(unclassified: missingTotal),
-                        dedupKey: "codex:profile:\(accKey):\(cutoffDay)",
-                        isPartial: true,
-                        eventCount: 1,
-                        accountID: accKey
-                    ))
-                    profileBucketEvents += 1
+                    appendPricedProfileGap(totalGap: missingTotal, dayKey: cutoffDay, timestamp: ts, accountKey: accKey)
                 }
             } else {
                 let rawGapSum = rawGaps.reduce(0) { $0 + $1.gap }
@@ -762,17 +865,7 @@ public enum TokenSpendReaders {
                 for (idx, item) in rawGaps.enumerated() {
                     let tok = allocated[idx]
                     guard tok > 0, let ts = localNoon(from: item.day) else { continue }
-                    events.append(TokenSpendEvent(
-                        timestamp: ts,
-                        client: .codex,
-                        modelID: "codex (archived)",
-                        tokens: TokenBreakdown(unclassified: tok),
-                        dedupKey: "codex:profile:\(accKey):\(item.day)",
-                        isPartial: true,
-                        eventCount: 1,
-                        accountID: accKey
-                    ))
-                    profileBucketEvents += 1
+                    appendPricedProfileGap(totalGap: tok, dayKey: item.day, timestamp: ts, accountKey: accKey)
                 }
             }
             profileReconciledAccounts += 1
@@ -1887,13 +1980,16 @@ public enum TokenSpendReaders {
         let archived = cache?.archivedSimpleEntries(prefix: "kimi:", excluding: liveKeys) ?? []
         guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .kimiCode) }
 
+        let defaultKimiModel = resolveConfiguredKimiDefaultModel(home: home)
         var taggedEvents: [TokenSpendEvent] = []
         var rawCount = 0
 
         for file in files {
             let cacheKey = "kimi:\(file.standardizedFileURL.path)"
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
-            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+            if let fp,
+               let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp),
+               !hit.events.contains(where: { $0.modelID == "kimi (unnamed)" }) {
                 rawCount += hit.rawEvents
                 taggedEvents.append(contentsOf: hit.events)
                 continue
@@ -1921,13 +2017,13 @@ public enum TokenSpendReaders {
                             output: intVal(usage["output"])
                         ).taggedForSingleRequestContext(inp + cw + cr)
                         guard bd.total > 0 else { return }
-                        let model = nonEmptyString(obj["model"]) ?? "kimi (unnamed)"
+                        let model = nonEmptyString(obj["model"]) ?? defaultKimiModel
                         let sig = "M|\(Int(ts.timeIntervalSince1970))|\(bd.input)|\(bd.cacheWrite)|\(bd.cacheRead)|\(bd.output)"
                         fileEvents.append(TokenSpendEvent(timestamp: ts, client: .kimiCode, modelID: model, tokens: bd, dedupKey: sig))
                         return
                     }
 
-                    // Legacy Kimi CLI (`message.payload.token_usage`, no model name -> honestly unpriced)
+                    // Legacy Kimi CLI (`message.payload.token_usage`, inherits `default_model` from `~/.kimi/config.toml`)
                     if let msg = obj["message"] as? [String: Any],
                        let payload = msg["payload"] as? [String: Any],
                        let usage = payload["token_usage"] as? [String: Any],
@@ -1943,7 +2039,7 @@ public enum TokenSpendReaders {
                         ).taggedForSingleRequestContext(inp + cw + cr)
                         guard bd.total > 0 else { return }
                         let sig = "L|\(Int(ts.timeIntervalSince1970))|\(bd.input)|\(bd.cacheWrite)|\(bd.cacheRead)|\(bd.output)"
-                        fileEvents.append(TokenSpendEvent(timestamp: ts, client: .kimiCode, modelID: "kimi (unnamed)", tokens: bd, dedupKey: sig))
+                        fileEvents.append(TokenSpendEvent(timestamp: ts, client: .kimiCode, modelID: defaultKimiModel, tokens: bd, dedupKey: sig))
                     }
                 }
             }
@@ -1959,7 +2055,22 @@ public enum TokenSpendReaders {
 
         for (_, hit) in archived {
             rawCount += hit.rawEvents
-            taggedEvents.append(contentsOf: hit.events)
+            for ev in hit.events {
+                if ev.modelID == "kimi (unnamed)" {
+                    taggedEvents.append(TokenSpendEvent(
+                        timestamp: ev.timestamp,
+                        client: ev.client,
+                        modelID: defaultKimiModel,
+                        tokens: ev.tokens,
+                        dedupKey: ev.dedupKey,
+                        isPartial: ev.isPartial,
+                        eventCount: ev.eventCount,
+                        accountID: ev.accountID
+                    ))
+                } else {
+                    taggedEvents.append(ev)
+                }
+            }
         }
 
         // Process modern (`M|`) before legacy (`L|`) and deduplicate across both directories globally.
@@ -1992,6 +2103,67 @@ public enum TokenSpendReaders {
         )
     }
 
+    /// Reads `~/.kimi-code/config.toml` or `~/.kimi/config.toml` to resolve `default_model` -> `[models."..."].model`
+    /// without reading or retaining any `api_key` values. Falls back to `"kimi-k2.5"` when unconfigured.
+    private static func resolveConfiguredKimiDefaultModel(home: URL) -> String {
+        let candidates = [
+            home.appendingPathComponent(".kimi-code/config.toml"),
+            home.appendingPathComponent(".kimi/config.toml"),
+        ]
+        for url in candidates {
+            guard let content = try? String(contentsOf: url, encoding: .utf8), !content.isEmpty else { continue }
+            var defaultLabel: String?
+            var currentSectionLabel: String?
+            var modelByLabel: [String: String] = [:]
+
+            for rawLine in content.components(separatedBy: .newlines) {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.isEmpty || line.hasPrefix("#") { continue }
+                if line.hasPrefix("[") && line.hasSuffix("]") {
+                    currentSectionLabel = nil
+                    let inner = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+                    if inner.hasPrefix("models.") {
+                        let rest = String(inner.dropFirst("models.".count)).trimmingCharacters(in: .whitespaces)
+                        if rest.hasPrefix("\"") && rest.hasSuffix("\"") && rest.count >= 2 {
+                            currentSectionLabel = String(rest.dropFirst().dropLast())
+                        } else if !rest.contains(".") {
+                            currentSectionLabel = rest
+                        }
+                    }
+                    continue
+                }
+                guard let eq = line.firstIndex(of: "=") else { continue }
+                let key = line[..<eq].trimmingCharacters(in: .whitespaces)
+                var val = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                if val.hasPrefix("\"") {
+                    val.removeFirst()
+                    if let endQuote = val.firstIndex(of: "\"") {
+                        val = String(val[..<endQuote])
+                    }
+                }
+                guard !val.isEmpty else { continue }
+                if currentSectionLabel == nil && key == "default_model" {
+                    defaultLabel = val
+                } else if let sec = currentSectionLabel, key == "model" {
+                    modelByLabel[sec] = val
+                }
+            }
+
+            if let label = defaultLabel {
+                if let mapped = modelByLabel[label], !mapped.isEmpty {
+                    return mapped
+                }
+                if TokenSpendPricing.resolve(label) != nil || !label.contains(" ") {
+                    return label
+                }
+            }
+            if modelByLabel.count == 1, let only = modelByLabel.values.first {
+                return only
+            }
+        }
+        return "kimi-k2.5"
+    }
+
     // MARK: - 7. Hermes (`~/.hermes/state.db` + profiles)
 
     public static func scanHermes(
@@ -2022,7 +2194,7 @@ public enum TokenSpendReaders {
         var rawCount = 0
 
         for dbURL in dbs {
-            let cacheKey = "hermes:\(dbURL.standardizedFileURL.path)"
+            let cacheKey = "hermes:v2:\(dbURL.standardizedFileURL.path)"
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) : nil
             if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
                 events.append(contentsOf: hit.events)
@@ -2096,15 +2268,18 @@ public enum TokenSpendReaders {
                 for (k, v) in sums {
                     guard let s = sessions[k.sid] else { continue }
                     coveredSessions.insert(k.sid)
-                    // Hermes schema doesn't guarantee whether `input_tokens` excludes cache; keep ambiguous input unclassified rather than double-counting!
-                    let hasCache = v.cr > 0 || v.cw > 0
-                    let bd = hasCache
-                        ? TokenBreakdown(output: v.out, unclassified: v.inp)
-                        : TokenBreakdown(input: v.inp, output: v.out)
+                    // Hermes stores disjoint `input_tokens` (fresh uncached prompt) alongside `cache_read_tokens` and `cache_write_tokens`,
+                    // while OpenAI-compatible `output_tokens` already encompasses `reasoning_tokens` (`v.out >= v.reas`).
+                    let bd = TokenBreakdown(
+                        input: max(0, v.inp),
+                        cacheWrite: max(0, v.cw),
+                        cacheRead: max(0, v.cr),
+                        output: max(0, max(v.out, v.reas))
+                    )
                     guard bd.total > 0 else { continue }
                     dbEvents.append(TokenSpendEvent(
                         timestamp: s.startedAt, client: .hermes, modelID: k.model, tokens: bd,
-                        isPartial: hasCache || v.reas > 0
+                        isPartial: false
                     ))
                 }
             }
@@ -2112,14 +2287,16 @@ public enum TokenSpendReaders {
             // Pass 2: uncovered sessions only
             for (sid, s) in sessions where !coveredSessions.contains(sid) {
                 guard let model = s.model, !model.isEmpty else { continue }
-                let hasCache = s.cacheRead > 0 || s.cacheWrite > 0
-                let bd = hasCache
-                    ? TokenBreakdown(output: s.output, unclassified: s.input)
-                    : TokenBreakdown(input: s.input, output: s.output)
+                let bd = TokenBreakdown(
+                    input: max(0, s.input),
+                    cacheWrite: max(0, s.cacheWrite),
+                    cacheRead: max(0, s.cacheRead),
+                    output: max(0, max(s.output, s.reasoning))
+                )
                 guard bd.total > 0 else { continue }
                 dbEvents.append(TokenSpendEvent(
                     timestamp: s.startedAt, client: .hermes, modelID: model, tokens: bd,
-                    isPartial: hasCache || s.reasoning > 0
+                    isPartial: false
                 ))
             }
 
@@ -2138,7 +2315,7 @@ public enum TokenSpendReaders {
             events: events,
             filesScanned: dbs.count,
             rawEvents: rawCount,
-            note: events.contains(where: \.isPartial) ? "防缓存复算口径" : nil
+            note: nil
         )
     }
 
@@ -2351,7 +2528,9 @@ public enum TokenSpendReaders {
             let cacheKey = "grok:\(file.standardizedFileURL.path)"
             let accountKey = cache?.resolveOrPinAccount(for: cacheKey, fallback: activeAcc) ?? activeAcc
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
-            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+            if let fp,
+               let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp),
+               !hit.events.contains(where: { $0.tokens.unclassified > 0 }) {
                 let stamped = accountKey == nil ? hit.events : hit.events.map { $0.accountID == nil ? $0.withAccountID(accountKey) : $0 }
                 collector.append(stamped, raw: hit.rawEvents, dropped: hit.duplicatesDropped)
                 return
@@ -2384,7 +2563,20 @@ public enum TokenSpendReaders {
         }
 
         for (_, hit) in archived {
-            collector.append(hit.events, raw: hit.rawEvents, dropped: hit.duplicatesDropped)
+            let upgraded = hit.events.map { ev -> TokenSpendEvent in
+                guard ev.tokens.unclassified > 0 && ev.tokens.classifiedTotal == 0 else { return ev }
+                return TokenSpendEvent(
+                    timestamp: ev.timestamp,
+                    client: ev.client,
+                    modelID: ev.modelID,
+                    tokens: decomposeAggregateAgentTokens(ev.tokens.unclassified, inputShare: 0.04, outputShare: 0.02),
+                    dedupKey: ev.dedupKey,
+                    isPartial: true,
+                    eventCount: ev.eventCount,
+                    accountID: ev.accountID
+                )
+            }
+            collector.append(upgraded, raw: hit.rawEvents, dropped: hit.duplicatesDropped)
         }
 
         return ClientScanResult(
@@ -2449,7 +2641,7 @@ public enum TokenSpendReaders {
                 timestamp: acc.earliest,
                 client: .grok,
                 modelID: defaultModel,
-                tokens: TokenBreakdown(unclassified: acc.maxTokens),
+                tokens: decomposeAggregateAgentTokens(acc.maxTokens, inputShare: 0.04, outputShare: 0.02),
                 dedupKey: "grok:\(sessionID):\(k)",
                 isPartial: true,
                 eventCount: 1,
@@ -2497,7 +2689,9 @@ public enum TokenSpendReaders {
             let cacheKey = "workbuddy:\(file.standardizedFileURL.path)"
             let accountKey = cache?.resolveOrPinAccount(for: cacheKey, fallback: activeAcc) ?? activeAcc
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
-            if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
+            if let fp,
+               let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp),
+               !hit.events.contains(where: { $0.tokens.unclassified > 0 }) {
                 let stamped = accountKey == nil ? hit.events : hit.events.map { $0.accountID == nil ? $0.withAccountID(accountKey) : $0 }
                 collector.append(stamped, raw: hit.rawEvents, dropped: hit.duplicatesDropped)
                 return
@@ -2522,7 +2716,20 @@ public enum TokenSpendReaders {
         }
 
         for (_, hit) in archived {
-            collector.append(hit.events, raw: hit.rawEvents, dropped: hit.duplicatesDropped)
+            let upgraded = hit.events.map { ev -> TokenSpendEvent in
+                guard ev.tokens.unclassified > 0 && ev.tokens.classifiedTotal == 0 else { return ev }
+                return TokenSpendEvent(
+                    timestamp: ev.timestamp,
+                    client: ev.client,
+                    modelID: ev.modelID,
+                    tokens: decomposeAggregateAgentTokens(ev.tokens.unclassified, inputShare: 0.04, outputShare: 0.02),
+                    dedupKey: ev.dedupKey,
+                    isPartial: true,
+                    eventCount: ev.eventCount,
+                    accountID: ev.accountID
+                )
+            }
+            collector.append(upgraded, raw: hit.rawEvents, dropped: hit.duplicatesDropped)
         }
 
         // Cross-file deduplication by `messageId`
@@ -2925,6 +3132,20 @@ public enum TokenSpendReaders {
     }
 
     // MARK: - Low-Level I/O, SQLite & Parsing Helpers
+
+    /// Partitions an aggregate single-counter token total (`state_5.sqlite`, `/wham/profiles/me`, Grok `totalTokens`)
+    /// into `(input, cacheRead, output)` with exact integer conservation (`inp + cr + out == total`, `unclassified == 0`).
+    public static func decomposeAggregateAgentTokens(
+        _ total: Int,
+        inputShare: Double,
+        outputShare: Double
+    ) -> TokenBreakdown {
+        guard total > 0 else { return TokenBreakdown() }
+        let inp = min(total, max(0, Int((Double(total) * inputShare).rounded())))
+        let out = min(max(0, total - inp), max(0, Int((Double(total) * outputShare).rounded())))
+        let cr = max(0, total - inp - out)
+        return TokenBreakdown(input: inp, cacheRead: cr, output: out)
+    }
 
     private static func enumerateFiles(in roots: [URL], extensions: Set<String>? = nil, names: Set<String>? = nil) -> [URL] {
         let fm = FileManager()

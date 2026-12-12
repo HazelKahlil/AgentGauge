@@ -331,6 +331,12 @@ public enum TokenSpendCurrency: String, CaseIterable, Identifiable, Codable, Sen
     public func format(_ usdAmount: Double, cnyPerUSD: Double = defaultCNYPerUSD, compact: Bool = false) -> String {
         let v = (self == .cny) ? (usdAmount * cnyPerUSD) : usdAmount
         if v <= 0.0001 { return "\(symbol)0.00" }
+        if compact && v >= 1_000_000 {
+            return String(format: "%@%.2fM", symbol, v / 1_000_000.0)
+        }
+        if compact && v >= 100_000 {
+            return String(format: "%@%.0fk", symbol, v / 1000.0)
+        }
         if compact && v >= 1000 {
             return String(format: "%@%.1fk", symbol, v / 1000.0)
         }

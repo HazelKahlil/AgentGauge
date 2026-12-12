@@ -91,8 +91,8 @@ struct MenuBarTokenSpendView: View {
     // MARK: Header Band
 
     private var headerBand: some View {
-        HStack(alignment: .top, spacing: 6) {
-            VStack(alignment: .leading, spacing: 2.5) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(spendStore.currency.format(report.totalCost.total))
                         .font(.system(size: 20.5, weight: .bold, design: .rounded).monospacedDigit())
@@ -130,121 +130,124 @@ struct MenuBarTokenSpendView: View {
                     }
                 }
 
-                HStack(spacing: 5) {
-                    let hasActiveFilter = (spendStore.clientFilter != nil || spendStore.accountFilter != nil)
-                    let yiHint = TokenSpendReport.formatChineseYi(report.totalTokens.total).map { " (\($0))" } ?? ""
-                    let tokSuffix = hasActiveFilter ? "" : " tokens"
-                    Text("\(TokenSpendReport.formatCompactTokens(report.totalTokens.total))\(yiHint)\(tokSuffix)")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
 
-                    if !hasActiveFilter, let ratio = report.totalTokens.cacheHitRatio {
-                        Text("·")
-                            .foregroundStyle(.quaternary)
-                        Text("命中 \(Int((ratio * 100).rounded()))%")
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    if let filter = spendStore.clientFilter {
+                // Period Micro-Pills (`今日 · 7天 · 30天 · 今年 · All`) — fixed horizontal size prevents wrapping under large CNY values
+                HStack(spacing: 1) {
+                    ForEach(TokenSpendSpan.allCases) { span in
+                        let active = spendStore.selectedSpan == span
                         Button {
                             withAnimation(.easeOut(duration: 0.16)) {
-                                spendStore.clientFilter = nil
+                                spendStore.selectedSpan = span
                             }
                         } label: {
-                            HStack(spacing: 3) {
-                                Circle()
-                                    .fill(Color.mineralHex(filter.accentHex))
-                                    .frame(width: 5, height: 5)
-                                Text(filter.shortName)
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .lineLimit(1)
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 7.5, weight: .bold))
-                            }
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
+                            Text(span.compactLabel)
+                                .font(.system(size: 9, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? .primary : .secondary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 3.5)
+                                .background {
+                                    if active {
+                                        Capsule()
+                                            .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.90))
+                                            .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
+                                    }
+                                }
                         }
                         .buttonStyle(.plain)
                         .focusEffectDisabled()
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-
-                    if let accKey = spendStore.accountFilter,
-                       let acc = report.accounts.first(where: { $0.accountKey == accKey }) {
-                        Button {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                spendStore.accountFilter = nil
-                            }
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "person.crop.circle")
-                                    .font(.system(size: 8.5, weight: .semibold))
-                                Text(acc.displayLabel)
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .frame(maxWidth: 92)
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 7, weight: .bold))
-                            }
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
-                    }
-
-                    if (spendStore.clientFilter != nil || spendStore.accountFilter != nil),
-                       report.unfilteredSpanTotalTokens > report.totalTokens.total {
-                        Text("· 总账 \(spendStore.currency.format(report.unfilteredSpanTotalCostUSD, compact: true))")
-                            .font(.system(size: 9.5, weight: .medium, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                            .help("本机全部账号在「\(spendStore.selectedSpan.fullLabel)」内的合并总花费（旧账号永久保留 + 新账号累加）")
                     }
                 }
+                .padding(2)
+                .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
             }
 
-            Spacer(minLength: 4)
+            // Full-width sub-header row so active client + account filter pills + `总账` readout never get squeezed by the period capsule
+            HStack(spacing: 5) {
+                let hasActiveFilter = (spendStore.clientFilter != nil || spendStore.accountFilter != nil)
+                let yiHint = TokenSpendReport.formatChineseYi(report.totalTokens.total).map { " (\($0))" } ?? ""
+                let tokSuffix = hasActiveFilter ? "" : " tokens"
+                Text("\(TokenSpendReport.formatCompactTokens(report.totalTokens.total))\(yiHint)\(tokSuffix)")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
-            // Period Micro-Pills (`今日 · 7天 · 30天 · 今年 · All`) — fixed horizontal size prevents wrapping under large CNY values
-            HStack(spacing: 1) {
-                ForEach(TokenSpendSpan.allCases) { span in
-                    let active = spendStore.selectedSpan == span
+                if !hasActiveFilter, let ratio = report.totalTokens.cacheHitRatio {
+                    Text("·")
+                        .foregroundStyle(.quaternary)
+                    Text("命中 \(Int((ratio * 100).rounded()))%")
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                if let filter = spendStore.clientFilter {
                     Button {
                         withAnimation(.easeOut(duration: 0.16)) {
-                            spendStore.selectedSpan = span
+                            spendStore.clientFilter = nil
                         }
                     } label: {
-                        Text(span.compactLabel)
-                            .font(.system(size: 9, weight: active ? .semibold : .medium))
-                            .foregroundStyle(active ? .primary : .secondary)
-                            .lineLimit(1)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 3.5)
-                            .background {
-                                if active {
-                                    Capsule()
-                                        .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.90))
-                                        .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
-                                }
-                            }
+                        HStack(spacing: 3) {
+                            Circle()
+                                .fill(Color.mineralHex(filter.accentHex))
+                                .frame(width: 5, height: 5)
+                            Text(filter.shortName)
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .lineLimit(1)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 7.5, weight: .bold))
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+
+                if let accKey = spendStore.accountFilter,
+                   let acc = report.accounts.first(where: { $0.accountKey == accKey }) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            spendStore.accountFilter = nil
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "person.crop.circle")
+                                .font(.system(size: 8.5, weight: .semibold))
+                            Text(acc.displayLabel)
+                                .font(.system(size: 9, weight: .semibold))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 7, weight: .bold))
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                 }
+
+                if (spendStore.clientFilter != nil || spendStore.accountFilter != nil),
+                   report.unfilteredSpanTotalTokens > report.totalTokens.total {
+                    Text("· 总账 \(spendStore.currency.format(report.unfilteredSpanTotalCostUSD, compact: true))")
+                        .font(.system(size: 9.5, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .help("本机全部账号在「\(spendStore.selectedSpan.fullLabel)」内的合并总花费（旧账号永久保留 + 新账号累加）")
+                }
+
+                Spacer(minLength: 0)
             }
-            .padding(2)
-            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
-            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -354,10 +357,19 @@ struct MenuBarTokenSpendView: View {
                                             }
                                             Spacer(minLength: 4)
                                             if acc.tokens.total > 0 {
-                                                Text(TokenSpendReport.formatCompactTokens(acc.tokens.total))
-                                                    .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(1)
+                                                HStack(spacing: 3.5) {
+                                                    Text(TokenSpendReport.formatCompactTokens(acc.tokens.total))
+                                                        .font(.system(size: 9.5, weight: .medium, design: .rounded).monospacedDigit())
+                                                        .foregroundStyle(acc.cost.total > 0.0001 ? .secondary : .primary)
+                                                        .lineLimit(1)
+                                                    if acc.cost.total > 0.0001 {
+                                                        Text(spendStore.currency.format(acc.cost.total, compact: true))
+                                                            .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                                                            .foregroundStyle(.primary)
+                                                            .lineLimit(1)
+                                                    }
+                                                }
+                                                .fixedSize(horizontal: true, vertical: false)
                                             } else if acc.isActive {
                                                 Text("当前 · 0")
                                                     .font(.system(size: 9.5, weight: .semibold, design: .rounded).monospacedDigit())
@@ -375,7 +387,7 @@ struct MenuBarTokenSpendView: View {
                                                 Capsule().fill(Color.primary.opacity(0.065))
                                                 Capsule()
                                                     .fill((acc.isActive && acc.tokens.total == 0 ? Color.agSage : accent).opacity(isSelected ? 0.95 : 0.65))
-                                                    .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, acc.tokenShare)))))
+                                                    .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, max(acc.costShare, acc.tokenShare))))))
                                             }
                                         }
                                         .frame(height: 2.5)
@@ -867,7 +879,7 @@ struct TokenSpendDetailSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("本地 Token 花费与统计校验")
                             .font(.system(size: 15, weight: .semibold))
-                        Text("完全在本机读取日志，按公开 API 牌价折算（非实付账单）")
+                        Text("本机直读日志 · 按公开 API 牌价折算（非实付账单）")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -1254,7 +1266,9 @@ struct TokenSpendDetailSheet: View {
                                 Text(c.cost.total > 0.001 ? spendStore.currency.format(c.cost.total) : "—")
                                     .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                                     .foregroundStyle(c.cost.total > 0.001 ? .primary : .tertiary)
-                                    .frame(width: 58, alignment: .trailing)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
+                                    .frame(minWidth: 62, alignment: .trailing)
                             }
                             GeometryReader { g in
                                 ZStack(alignment: .leading) {
@@ -1296,7 +1310,9 @@ struct TokenSpendDetailSheet: View {
                         Text(m.isPriced ? spendStore.currency.format(m.cost.total) : "未定价")
                             .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(m.isPriced ? .primary : .tertiary)
-                            .frame(width: 58, alignment: .trailing)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .frame(minWidth: 62, alignment: .trailing)
                     }
                 }
                 Spacer(minLength: 0)
@@ -1331,7 +1347,7 @@ struct TokenSpendDetailSheet: View {
                 Text("有效轮次").frame(width: 58, alignment: .trailing)
                 Text("已去重/回放").frame(width: 72, alignment: .trailing)
                 Text("Token").frame(width: 66, alignment: .trailing)
-                Text("全期折算").frame(width: 68, alignment: .trailing)
+                Text("全期折算").frame(width: 78, alignment: .trailing)
                 Spacer()
                 Text("说明").frame(alignment: .trailing)
             }
@@ -1358,7 +1374,9 @@ struct TokenSpendDetailSheet: View {
                         .frame(width: 66, alignment: .trailing)
                     Text(entry.costUSD > 0 ? spendStore.currency.format(entry.costUSD) : "未定价")
                         .foregroundStyle(entry.costUSD > 0 ? .primary : .tertiary)
-                        .frame(width: 68, alignment: .trailing)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(width: 78, alignment: .trailing)
                     Spacer()
                     Text(auditBadgeNote(entry))
                         .foregroundStyle(.tertiary)

@@ -442,6 +442,11 @@ public enum TokenSpendPricing {
             "claude-3-5-haiku": anthropicHaiku35,
 
             // OpenAI / Codex
+            "gpt-6.3-astra": ModelAPIPricing(
+                displayName: "GPT-6.3 Astra",
+                inputPerMillion: 8.0, outputPerMillion: 40.0,
+                cacheReadPerMillion: 0.40, cacheWrite5mPerMillion: 10.0
+            ),
             "gpt-6.2-astra": ModelAPIPricing(
                 displayName: "GPT-6.2 Astra",
                 inputPerMillion: 8.0, outputPerMillion: 40.0,
@@ -502,6 +507,7 @@ public enum TokenSpendPricing {
                 inputPerMillion: 5.0, outputPerMillion: 30.0,
                 cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 5.0
             ),
+            "gpt-5.5-mini": gpt54Mini,
             "gpt-5.5-pro": ModelAPIPricing(
                 displayName: "GPT-5.5 Pro",
                 inputPerMillion: 30.0, outputPerMillion: 180.0,
@@ -515,6 +521,21 @@ public enum TokenSpendPricing {
             "gpt-5.3-codex": gpt53Codex,
             "gpt-5.3-codex-spark": gpt54Mini,
             "gpt-5.3": gpt53Codex,
+            "codex-auto-review": ModelAPIPricing(
+                displayName: "Codex Auto Review",
+                inputPerMillion: 1.75, outputPerMillion: 14.0,
+                cacheReadPerMillion: 0.175, cacheWrite5mPerMillion: 1.75
+            ),
+            "gpt-reserve": ModelAPIPricing(
+                displayName: "GPT Reserve",
+                inputPerMillion: 1.0, outputPerMillion: 5.0,
+                cacheReadPerMillion: 0.05, cacheWrite5mPerMillion: 1.25
+            ),
+            "gpt-oss-120b": ModelAPIPricing(
+                displayName: "GPT-OSS 120B",
+                inputPerMillion: 0.15, outputPerMillion: 0.60,
+                cacheReadPerMillion: 0.03, cacheWrite5mPerMillion: 0.15
+            ),
             "gpt-5.2-codex": gpt52,
             "gpt-5.2": gpt52,
             "gpt-5.1-codex": gpt51,
@@ -532,7 +553,7 @@ public enum TokenSpendPricing {
             "o4-mini": o4Mini,
             "codex-mini-latest": o4Mini,
 
-            // Google Gemini
+            // Google Gemini & Antigravity internal aliases
             "gemini-4-carbon": ModelAPIPricing(
                 displayName: "Gemini 4 Carbon",
                 inputPerMillion: 4.0, outputPerMillion: 20.0,
@@ -543,7 +564,22 @@ public enum TokenSpendPricing {
                 inputPerMillion: 4.0, outputPerMillion: 20.0,
                 cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 4.0
             ),
+            "gemini-pro-orchestrator-argon": ModelAPIPricing(
+                displayName: "Gemini 4 Argon",
+                inputPerMillion: 4.0, outputPerMillion: 20.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 4.0
+            ),
+            "gemini-pro-orchestrator-carbon": ModelAPIPricing(
+                displayName: "Gemini 4 Carbon",
+                inputPerMillion: 4.0, outputPerMillion: 20.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 4.0
+            ),
             "gemini-4-neon": ModelAPIPricing(
+                displayName: "Gemini 4 Neon",
+                inputPerMillion: 3.0, outputPerMillion: 15.0,
+                cacheReadPerMillion: 0.15, cacheWrite5mPerMillion: 3.0
+            ),
+            "gemini-pro-orchestrator-neon": ModelAPIPricing(
                 displayName: "Gemini 4 Neon",
                 inputPerMillion: 3.0, outputPerMillion: 15.0,
                 cacheReadPerMillion: 0.15, cacheWrite5mPerMillion: 3.0
@@ -553,14 +589,45 @@ public enum TokenSpendPricing {
                 inputPerMillion: 1.50, outputPerMillion: 7.50,
                 cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 1.50
             ),
+            "gemini-pro-orchestrator": ModelAPIPricing(
+                displayName: "Gemini 4 Hydrogen",
+                inputPerMillion: 1.50, outputPerMillion: 7.50,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 1.50
+            ),
             "gemini-3.8-flash": ModelAPIPricing(
                 displayName: "Gemini 3.8 Flash",
+                inputPerMillion: 0.75, outputPerMillion: 3.75,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 0.75
+            ),
+            "gemini-3.8-flash-n": ModelAPIPricing(
+                displayName: "Gemini 3.8 Flash",
+                inputPerMillion: 0.75, outputPerMillion: 3.75,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 0.75
+            ),
+            "gemini-3.8-flash-b": ModelAPIPricing(
+                displayName: "Gemini 3.8 Flash",
+                inputPerMillion: 0.75, outputPerMillion: 3.75,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 0.75
+            ),
+            "gemini-flash-worker-agy": ModelAPIPricing(
+                displayName: "Gemini 3.8 Flash",
+                inputPerMillion: 0.75, outputPerMillion: 3.75,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 0.75
+            ),
+            "gemini-3.7-flash": ModelAPIPricing(
+                displayName: "Gemini 3.7 Flash",
+                inputPerMillion: 0.75, outputPerMillion: 3.75,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 0.75
+            ),
+            "gemini-3.6-flash": ModelAPIPricing(
+                displayName: "Gemini 3.6 Flash",
                 inputPerMillion: 0.75, outputPerMillion: 3.75,
                 cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 0.75
             ),
             "gemini-3.5-pro": gemini31Pro,
             "gemini-3.5-flash": gemini35Flash,
             "gemini-3.5-flash-n": gemini35Flash,
+            "gemini-3.5-flash-b": gemini35Flash,
             "gemini-3.5-flash-control": gemini35Flash,
             "gemini-3.5-flash-xpe": gemini35Flash,
             "gemini-3.1-pro": gemini31Pro,
@@ -568,6 +635,8 @@ public enum TokenSpendPricing {
             "gemini-3-pro": gemini3Pro,
             "gemini-3-pro-preview": gemini3Pro,
             "gemini-3-flash": gemini3Flash,
+            "gemini-3-flash-b": gemini3Flash,
+            "gemini-3-flash-n": gemini3Flash,
             "gemini-3-flash-preview": gemini3Flash,
             "gemini-2.5-pro": gemini25Pro,
             "gemini-2.5-pro-preview": gemini25Pro,
@@ -599,6 +668,16 @@ public enum TokenSpendPricing {
                 inputPerMillion: 0.15, outputPerMillion: 0.60,
                 cacheReadPerMillion: 0.003, cacheWrite5mPerMillion: 0.15
             ),
+            "deepseek-v4-flash-vision-exp": ModelAPIPricing(
+                displayName: "DeepSeek V4 Flash Vision",
+                inputPerMillion: 0.15, outputPerMillion: 0.60,
+                cacheReadPerMillion: 0.003, cacheWrite5mPerMillion: 0.15
+            ),
+            "deepseek-flash": ModelAPIPricing(
+                displayName: "DeepSeek Flash",
+                inputPerMillion: 0.15, outputPerMillion: 0.60,
+                cacheReadPerMillion: 0.003, cacheWrite5mPerMillion: 0.15
+            ),
             "deepseek-chat": deepseekChat,
             "deepseek-v3": deepseekChat,
             "deepseek-v3.2": deepseekChat,
@@ -607,12 +686,57 @@ public enum TokenSpendPricing {
             "deepseek-r1": deepseekReasoner,
 
             // Moonshot Kimi
+            "kimi-k3.1-pro": ModelAPIPricing(
+                displayName: "Kimi K3.1 Pro",
+                inputPerMillion: 2.0, outputPerMillion: 10.0,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 2.0
+            ),
+            "kimi-k3": ModelAPIPricing(
+                displayName: "Kimi K3",
+                inputPerMillion: 3.0, outputPerMillion: 15.0,
+                cacheReadPerMillion: 0.30, cacheWrite5mPerMillion: 3.0
+            ),
+            "kimi-k2.7-code": ModelAPIPricing(
+                displayName: "Kimi K2.7 Code",
+                inputPerMillion: 0.95, outputPerMillion: 4.0,
+                cacheReadPerMillion: 0.19, cacheWrite5mPerMillion: 0.95
+            ),
+            "kimi-k2.6": ModelAPIPricing(
+                displayName: "Kimi K2.6",
+                inputPerMillion: 0.95, outputPerMillion: 4.0,
+                cacheReadPerMillion: 0.16, cacheWrite5mPerMillion: 0.95
+            ),
             "kimi-k2.5": kimiK25,
             "kimi-k2": kimiK2,
             "kimi-k2-thinking": kimiK2,
             "kimi-k2-turbo-preview": kimiK2,
 
             // Zhipu GLM
+            "glm-5.4": ModelAPIPricing(
+                displayName: "GLM-5.4",
+                inputPerMillion: 1.19516, outputPerMillion: 4.18306,
+                cacheReadPerMillion: 0.29879, cacheWrite5mPerMillion: 1.19516
+            ),
+            "glm-5.3": ModelAPIPricing(
+                displayName: "GLM-5.3",
+                inputPerMillion: 1.19516, outputPerMillion: 4.18306,
+                cacheReadPerMillion: 0.29879, cacheWrite5mPerMillion: 1.19516
+            ),
+            "glm-5.3-flash": ModelAPIPricing(
+                displayName: "GLM-5.3 Flash",
+                inputPerMillion: 0.11952, outputPerMillion: 0.41831,
+                cacheReadPerMillion: 0.03436, cacheWrite5mPerMillion: 0.11952
+            ),
+            "glm-5.2": ModelAPIPricing(
+                displayName: "GLM-5.2",
+                inputPerMillion: 1.19516, outputPerMillion: 4.18306,
+                cacheReadPerMillion: 0.29879, cacheWrite5mPerMillion: 1.19516
+            ),
+            "glm-5.1": ModelAPIPricing(
+                displayName: "GLM-5.1",
+                inputPerMillion: 0.89637, outputPerMillion: 3.58548,
+                cacheReadPerMillion: 0.19421, cacheWrite5mPerMillion: 0.89637
+            ),
             "glm-5": glm5,
             "glm-5.0": glm5,
             "glm-4.7": glm47,
@@ -628,10 +752,62 @@ public enum TokenSpendPricing {
             "qwen-max": qwen3Max,
 
             // MiniMax
+            "minimax-m4": ModelAPIPricing(
+                displayName: "MiniMax M4",
+                inputPerMillion: 0.80, outputPerMillion: 3.10,
+                cacheReadPerMillion: 0.05, cacheWrite5mPerMillion: 0.80
+            ),
+            "minimax-m3": ModelAPIPricing(
+                displayName: "MiniMax M3",
+                inputPerMillion: 0.30, outputPerMillion: 1.20,
+                cacheReadPerMillion: 0.06, cacheWrite5mPerMillion: 0.30
+            ),
+            "minimax-m3.1-flash": ModelAPIPricing(
+                displayName: "MiniMax M3.1 Flash",
+                inputPerMillion: 0.15, outputPerMillion: 0.60,
+                cacheReadPerMillion: 0.015, cacheWrite5mPerMillion: 0.15
+            ),
             "minimax-m2.5": minimaxM25,
             "minimax-m2.1": minimaxM25,
             "minimax-m2": minimaxM2,
             "minimax-m2.5-highspeed": minimaxM25,
+
+            // Xiaomi MiMo & Tencent Hunyuan
+            "mimo-v2.6-pro": ModelAPIPricing(
+                displayName: "MiMo V2.6 Pro",
+                inputPerMillion: 0.435, outputPerMillion: 0.87,
+                cacheReadPerMillion: 0.0036, cacheWrite5mPerMillion: 0.435
+            ),
+            "mimo-v2.5-pro": ModelAPIPricing(
+                displayName: "MiMo V2.5 Pro",
+                inputPerMillion: 0.435, outputPerMillion: 0.87,
+                cacheReadPerMillion: 0.0036, cacheWrite5mPerMillion: 0.435
+            ),
+            "mimo-v2.6-flash": ModelAPIPricing(
+                displayName: "MiMo V2.6 Flash",
+                inputPerMillion: 0.14, outputPerMillion: 0.28,
+                cacheReadPerMillion: 0.0028, cacheWrite5mPerMillion: 0.14
+            ),
+            "mimo-v2.5-flash": ModelAPIPricing(
+                displayName: "MiMo V2.5 Flash",
+                inputPerMillion: 0.14, outputPerMillion: 0.28,
+                cacheReadPerMillion: 0.0028, cacheWrite5mPerMillion: 0.14
+            ),
+            "hy4": ModelAPIPricing(
+                displayName: "Hunyuan 4",
+                inputPerMillion: 0.55, outputPerMillion: 2.20,
+                cacheReadPerMillion: 0.055, cacheWrite5mPerMillion: 0.55
+            ),
+            "hy4-flash": ModelAPIPricing(
+                displayName: "Hunyuan 4 Flash",
+                inputPerMillion: 0.11, outputPerMillion: 0.44,
+                cacheReadPerMillion: 0.011, cacheWrite5mPerMillion: 0.11
+            ),
+            "hy3": ModelAPIPricing(
+                displayName: "Hunyuan 3",
+                inputPerMillion: 0.55, outputPerMillion: 2.20,
+                cacheReadPerMillion: 0.055, cacheWrite5mPerMillion: 0.55
+            ),
 
             // xAI Grok
             "grok-4.7": ModelAPIPricing(
@@ -643,6 +819,26 @@ public enum TokenSpendPricing {
                 displayName: "Grok 4.6",
                 inputPerMillion: 2.0, outputPerMillion: 6.0,
                 cacheReadPerMillion: 0.50, cacheWrite5mPerMillion: 2.0
+            ),
+            "grok-4.5": ModelAPIPricing(
+                displayName: "Grok 4.5",
+                inputPerMillion: 2.0, outputPerMillion: 6.0,
+                cacheReadPerMillion: 0.30, cacheWrite5mPerMillion: 2.0
+            ),
+            "grok-4.20": ModelAPIPricing(
+                displayName: "Grok 4.20",
+                inputPerMillion: 1.25, outputPerMillion: 2.50,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 1.25
+            ),
+            "grok-4.20-reasoning": ModelAPIPricing(
+                displayName: "Grok 4.20 (Reasoning)",
+                inputPerMillion: 1.25, outputPerMillion: 2.50,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 1.25
+            ),
+            "grok-4.20-non-reasoning": ModelAPIPricing(
+                displayName: "Grok 4.20",
+                inputPerMillion: 1.25, outputPerMillion: 2.50,
+                cacheReadPerMillion: 0.20, cacheWrite5mPerMillion: 1.25
             ),
             "grok-4": grok4,
             "grok-4-0709": grok4,
@@ -699,6 +895,14 @@ public enum TokenSpendPricing {
     public static func normalizeModelID(_ raw: String) -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if s.isEmpty { return "" }
+        // Strip trailing reasoning-effort / tier slash qualifiers BEFORE dropping leading provider prefixes
+        // so `gpt-5.4/xhigh` or `openai/gpt-5.4/high` becomes `gpt-5.4` instead of `xhigh`!
+        if let range = s.range(
+            of: #"/(?:extra-low|xhigh|high|medium|low|minimal|max|fast|thinking|reasoning|default|auto|free)$"#,
+            options: .regularExpression
+        ) {
+            s = String(s[..<range.lowerBound])
+        }
         // Drop provider prefix (`anthropic/claude-sonnet-4-6`, `openai/gpt-5.4`, `openrouter/google/...`)
         while let slash = s.firstIndex(of: "/") {
             s = String(s[s.index(after: slash)...])
@@ -732,10 +936,10 @@ public enum TokenSpendPricing {
 
         push(normalized)
 
-        // Strip known effort/thinking/build/tiered suffixes
+        // Strip known effort/thinking/build/tiered/free suffixes
         let suffixes = [
             "-extra-low", "-xhigh", "-high", "-medium", "-low", "-minimal",
-            "-thinking", "-reasoning", "-tiered", "-fast", "-build", "-1m", "-latest", "-v1"
+            "-thinking", "-reasoning", "-tiered", "-fast", "-build", "-free", "-1m", "-latest", "-v1"
         ]
         var stripped = normalized
         var changed = true

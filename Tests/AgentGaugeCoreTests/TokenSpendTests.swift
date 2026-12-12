@@ -213,15 +213,16 @@ final class TokenSpendTests: XCTestCase {
 
         let res = TokenSpendReaders.scanHermes(home: tmp)
         XCTAssertEqual(res.events.count, 2, "s2 covered by session_model_usage must NOT be double-counted in sessions pass")
-        let s1 = try XCTUnwrap(res.events.first(where: { !$0.isPartial }))
+        let s1 = try XCTUnwrap(res.events.first(where: { $0.tokens.cacheRead == 0 }))
         XCTAssertEqual(s1.tokens.input, 5000)
         XCTAssertEqual(s1.tokens.output, 1000)
 
-        let s2 = try XCTUnwrap(res.events.first(where: { $0.isPartial }))
-        XCTAssertEqual(s2.tokens.input, 0, "Cached Hermes session must keep ambiguous input unclassified rather than double-counting")
-        XCTAssertEqual(s2.tokens.unclassified, 8000)
+        let s2 = try XCTUnwrap(res.events.first(where: { $0.tokens.cacheRead > 0 }))
+        XCTAssertEqual(s2.tokens.input, 8000, "Hermes stores disjoint fresh input_tokens alongside cache_read_tokens")
+        XCTAssertEqual(s2.tokens.cacheRead, 6000)
+        XCTAssertEqual(s2.tokens.cacheWrite, 1000)
         XCTAssertEqual(s2.tokens.output, 500)
-        XCTAssertEqual(res.note, "防缓存复算口径")
+        XCTAssertEqual(s2.tokens.unclassified, 0)
     }
 
     // MARK: - 6. models.dev Parser First-Party Priority & Mid-Dated Alias Normalization
@@ -879,8 +880,86 @@ final class TokenSpendTests: XCTestCase {
         let gotB = try XCTUnwrap(report.accounts.first(where: { $0.accountKey == accBKey }))
 
         XCTAssertEqual(gotA.tokens.total, 69_394_947_549 + 50_000, "Main account must equal exact official lifetime_tokens + post-cutoff live delta, with zero NULL-row double-count or timezone inflation")
-        XCTAssertGreaterThan(gotA.cost.total, 0, "Rich .jsonl model pricing must stay 100% preserved")
+        XCTAssertGreaterThan(gotA.cost.total, 1000.0, "Main account must price BOTH .jsonl rollouts AND historical reconciled tokens")
         XCTAssertEqual(gotB.tokens.total, 6_685_328_921, "Switched account @hazelkahlil must show its exact 66.9 亿 official tokens")
+        XCTAssertGreaterThan(gotB.cost.total, 1000.0, "Switched account @hazelkahlil (66.9 亿) must compute API-equivalent spend, never $0.00")
+        XCTAssertEqual(report.unpricedTokens, 0, "Zero historical or reconciled Codex tokens may be left unpriced")
+    }
+
+    func testCompleteCostCoverageAcrossKimiConfigGrokAntigravityAndEffortSlashes() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        // 1. Legacy Kimi `wire.jsonl` resolves `default_model` -> `[models."..."].model` from `~/.kimi/config.toml`
+        let kimiDir = tmp.appendingPathComponent(".kimi", isDirectory: true)
+        let kimiSess = kimiDir.appendingPathComponent("sessions/p1/s1", isDirectory: true)
+        try FileManager.default.createDirectory(at: kimiSess, withIntermediateDirectories: true)
+        try """
+        default_model = "DeepSeeker V4 Flash"
+
+        [models."DeepSeeker V4 Flash"]
+        provider = "custom"
+        model = "deepseek-v4-flash"
+        """.write(to: kimiDir.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+        try """
+        {"timestamp":1796112000,"message":{"payload":{"token_usage":{"input_other":100000,"input_cache_creation":0,"input_cache_read":900000,"output":20000}}}}
+        """.write(to: kimiSess.appendingPathComponent("wire.jsonl"), atomically: true, encoding: .utf8)
+
+        let kimiRes = TokenSpendReaders.scanKimiCode(home: tmp)
+        XCTAssertEqual(kimiRes.events.count, 1)
+        XCTAssertEqual(kimiRes.events[0].modelID, "deepseek-v4-flash")
+
+        // 2. Grok turn `totalTokens` decomposes cleanly with zero unclassified tokens and positive cost
+        let grokJSONL = """
+        {"timestamp":1796112000,"params":{"_meta":{"turnStartMs":1796112000000,"promptId":"p1","totalTokens":1000000,"agentTimestampMs":1796112002000}}}
+        """
+        let grokParsed = TokenSpendReaders.parseGrokUpdatesJSONL(Data(grokJSONL.utf8), sessionID: "g1", defaultModel: "grok-4.7-build-fast")
+        XCTAssertEqual(grokParsed.events.count, 1)
+        XCTAssertEqual(grokParsed.events[0].tokens.total, 1_000_000)
+        XCTAssertEqual(grokParsed.events[0].tokens.unclassified, 0)
+
+        let bundle = TokenSpendAggregator.ScanBundle(
+            scannedAt: Date(timeIntervalSince1970: 1_796_299_200),
+            scanDurationMs: 2,
+            clientResults: [
+                kimiRes,
+                TokenSpendReaders.ClientScanResult(client: .grok, events: grokParsed.events, filesScanned: 1, rawEvents: 1)
+            ]
+        )
+        let rep = TokenSpendAggregator.buildReport(from: bundle, span: .allTime, now: Date(timeIntervalSince1970: 1_796_299_200))
+        XCTAssertEqual(rep.unpricedTokens, 0)
+        XCTAssertGreaterThan(rep.totalCost.total, 0.5)
+
+        // 3. Effort slashes (`gpt-5.4/xhigh`), provider prefixes (`krill/grok-4.5`), Antigravity internal aliases, WorkBuddy `-free`
+        let mustResolve = [
+            "gpt-5.4/xhigh",
+            "openai/gpt-5.4/high",
+            "krill/grok-4.5",
+            "codex-auto-review",
+            "gpt-reserve",
+            "gpt-oss-120b-medium",
+            "gemini-3-flash-b",
+            "gemini-3.8-flash-n",
+            "gemini-flash-worker-agy",
+            "gemini-pro-orchestrator",
+            "gemini-pro-orchestrator-argon",
+            "mimo-v2.5-pro",
+            "hy3",
+            "hy4-free",
+            "hy4-flash-free",
+            "deepseek-flash",
+            "gemini-3.7-flash-high",
+            "grok-4.20-reasoning",
+            "glm-5.3",
+            "kimi-k3.1-pro",
+            "minimax-m4",
+        ]
+        for modelID in mustResolve {
+            XCTAssertNotNil(TokenSpendPricing.resolve(modelID), "Expected pricing resolution for \(modelID)")
+        }
+        XCTAssertEqual(TokenSpendPricing.resolve("gpt-5.4/xhigh")?.canonicalKey, "gpt-5.4")
+        XCTAssertEqual(TokenSpendCurrency.cny.format(200_000, cnyPerUSD: 7.25, compact: true), "¥1.45M")
+        XCTAssertEqual(TokenSpendCurrency.cny.format(25_000, cnyPerUSD: 7.25, compact: true), "¥181k")
     }
 
     // MARK: - Helpers
