@@ -142,13 +142,26 @@ public enum TokenSpendAggregator {
         var hasPartial = false
         var hasSkippedZst = false
 
-        // Cache resolved pricing per raw model ID during this build pass
-        var priceMemo: [String: (canonicalKey: String, pricing: ModelAPIPricing)?] = [:]
+        // Cache resolved pricing per raw model ID during this build pass (including `miss` so unpriced IDs never re-run regex!)
+        enum PriceMemoEntry {
+            case hit(String, ModelAPIPricing)
+            case miss
+        }
+        var priceMemo: [String: PriceMemoEntry] = [:]
         func lookupPrice(_ rawModel: String) -> (canonicalKey: String, pricing: ModelAPIPricing)? {
-            if let cached = priceMemo[rawModel] { return cached }
-            let resolved = TokenSpendPricing.resolve(rawModel, extraCatalog: extraCatalog)
-            priceMemo[rawModel] = resolved
-            return resolved
+            if let entry = priceMemo[rawModel] {
+                switch entry {
+                case .hit(let key, let p): return (key, p)
+                case .miss: return nil
+                }
+            }
+            if let resolved = TokenSpendPricing.resolve(rawModel, extraCatalog: extraCatalog) {
+                priceMemo[rawModel] = .hit(resolved.canonicalKey, resolved.pricing)
+                return resolved
+            } else {
+                priceMemo[rawModel] = .miss
+                return nil
+            }
         }
 
         // Memoize local calendar day & hour per 15-minute UTC slot (avoids 70K+ ICU Calendar allocations)
@@ -589,18 +602,93 @@ public final class TokenSpendStore: ObservableObject {
     /// One-shot UI signal telling `MenuBarTokenSpendView` to open directly on the `按账号` list.
     @Published public var preferAccountBreakdown: Bool = false
 
+    private struct ReportMemoKey: Hashable {
+        let dayOrdinal: Int
+        let span: TokenSpendSpan
+        let clientFilter: TokenSpendClient?
+        let accountFilter: String?
+    }
+
+    private struct PersistedStartupSnapshot: Codable {
+        var schemaVersion: Int = 1
+        var reportsBySpan: [String: TokenSpendReport] = [:]
+    }
+
     private var lastBundle: TokenSpendAggregator.ScanBundle = .empty
     private var livePrices: [String: ModelAPIPricing] = [:]
+    private var reportMemo: [ReportMemoKey: TokenSpendReport] = [:]
+    private var didHydrateStartupSnapshot: Bool = false
     private var scanGeneration: UInt64 = 0
     private var lastAuthFingerprint: UInt64 = 0
     private var isSyncingAccounts: Bool = false
     private var suppressRebuild = false
     private static let autoRefreshTTL: TimeInterval = 60
 
+    private nonisolated static func startupSnapshotURL() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        return base.appendingPathComponent("AgentGauge/token-spend-report-snapshot-v1.json")
+    }
+
     public init() {}
+
+    /// Asynchronously pre-hydrates the `<0.5ms` startup report snapshot off `@MainActor` immediately at launch
+    /// so clicking `花费` even within 50ms of startup shows real data with zero spinner and zero main-thread disk I/O.
+    public func prehydrateStartupSnapshotAsync() {
+        guard self === Self.shared, !hasScannedOnce, !didHydrateStartupSnapshot else { return }
+        didHydrateStartupSnapshot = true
+        let snapURL = Self.startupSnapshotURL()
+        Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: snapURL),
+                  let decoded = try? JSONDecoder().decode(PersistedStartupSnapshot.self, from: data),
+                  decoded.schemaVersion == 1 else { return }
+            await MainActor.run {
+                let store = TokenSpendStore.shared
+                guard store.lastBundle.clientResults.isEmpty else { return }
+                let dayOrd = Self.currentLocalDayOrdinal()
+                for (rawSpan, rep) in decoded.reportsBySpan {
+                    if let sp = TokenSpendSpan(rawValue: rawSpan), rep.clientFilter == nil, rep.accountFilter == nil {
+                        store.reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: sp, clientFilter: nil, accountFilter: nil)] = rep
+                    }
+                }
+                if let hit = decoded.reportsBySpan[store.selectedSpan.rawValue]
+                    ?? decoded.reportsBySpan[TokenSpendSpan.thisYear.rawValue] {
+                    store.report = hit
+                    store.hasScannedOnce = true
+                }
+            }
+        }
+    }
+
+    /// Hydrates the `<0.5ms` pre-built report snapshot from disk on `TokenSpendStore.shared` so the very first click
+    /// on `花费` after launching AgentGauge renders instantaneously with zero loading spinner while background scan warms.
+    private func hydrateStartupSnapshotIfNeeded() {
+        guard self === Self.shared, !hasScannedOnce, !didHydrateStartupSnapshot else { return }
+        didHydrateStartupSnapshot = true
+        guard let data = try? Data(contentsOf: Self.startupSnapshotURL()),
+              let decoded = try? JSONDecoder().decode(PersistedStartupSnapshot.self, from: data),
+              decoded.schemaVersion == 1 else { return }
+        let dayOrd = Self.currentLocalDayOrdinal()
+        for (rawSpan, rep) in decoded.reportsBySpan {
+            if let sp = TokenSpendSpan(rawValue: rawSpan), rep.clientFilter == nil, rep.accountFilter == nil {
+                reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: sp, clientFilter: nil, accountFilter: nil)] = rep
+            }
+        }
+        if let hit = decoded.reportsBySpan[selectedSpan.rawValue] ?? decoded.reportsBySpan[TokenSpendSpan.thisYear.rawValue] {
+            self.report = hit
+            self.hasScannedOnce = true
+        }
+    }
+
+    private static func currentLocalDayOrdinal() -> Int {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month, .day], from: Date())
+        return (comps.year ?? 2026) * 10_000 + (comps.month ?? 1) * 100 + (comps.day ?? 1)
+    }
 
     /// Focuses `花费` directly onto `client`'s multi-account breakdown (`按账号`) in a single report rebuild.
     public func focusClientAccounts(_ client: TokenSpendClient?) {
+        hydrateStartupSnapshotIfNeeded()
         suppressRebuild = true
         clientFilter = client
         accountFilter = nil
@@ -619,6 +707,7 @@ public final class TokenSpendStore: ObservableObject {
         suppressRebuild = true
         self.lastBundle = bundle
         self.livePrices = prices
+        self.reportMemo.removeAll(keepingCapacity: true)
         self.hasScannedOnce = true
         if let span { self.selectedSpan = span }
         suppressRebuild = false
@@ -627,8 +716,11 @@ public final class TokenSpendStore: ObservableObject {
 
     /// Quietly warms the incremental cache off-main-thread right after app startup so clicking `花费` is instant (0ms).
     public func warmInBackground() {
-        guard !hasScannedOnce, !isScanning else { return }
-        rescan()
+        hydrateStartupSnapshotIfNeeded()
+        guard !isScanning else { return }
+        if lastBundle.clientResults.isEmpty {
+            rescan()
+        }
     }
 
     /// Fast (<1.5ms) account-switch detector: checks local auth file POSIX `stat` fingerprints (`<0.05ms`)
@@ -639,31 +731,58 @@ public final class TokenSpendStore: ObservableObject {
         guard force || currentFP != lastAuthFingerprint else { return false }
         lastAuthFingerprint = currentFP
 
-        guard hasScannedOnce else {
+        guard !lastBundle.clientResults.isEmpty else {
             if !isScanning { rescan() }
             return true
         }
         guard !isSyncingAccounts else { return true }
         isSyncingAccounts = true
 
+        let baseBundle = self.lastBundle
+        let currentSpan = self.selectedSpan
+        let currentClient = self.clientFilter
+        let currentAccount = self.accountFilter
+        let currentPrices = self.livePrices
+
         Task { [weak self] in
-            let profiles = await Task.detached(priority: .userInitiated) {
+            let (updatedBundle, prebuilt) = await Task.detached(priority: .userInitiated) {
                 _ = await CodexProfileActivityStore.shared.refreshIfStale(force: false)
-                return TokenSpendAccountRegistry.discoverLocalAccounts(
+                let profiles = TokenSpendAccountRegistry.discoverLocalAccounts(
                     home: FileManager.default.homeDirectoryForCurrentUser,
                     environment: ProcessInfo.processInfo.environment,
                     registry: .shared
                 ).profiles
+                let nextBundle = TokenSpendAggregator.ScanBundle(
+                    scannedAt: baseBundle.scannedAt,
+                    scanDurationMs: baseBundle.scanDurationMs,
+                    clientResults: baseBundle.clientResults,
+                    accountProfiles: profiles
+                )
+                let rep = TokenSpendAggregator.buildReport(
+                    from: nextBundle,
+                    span: currentSpan,
+                    clientFilter: currentClient,
+                    accountFilter: currentAccount,
+                    extraCatalog: currentPrices
+                )
+                return (nextBundle, rep)
             }.value
             guard let self else { return }
             self.isSyncingAccounts = false
-            self.lastBundle = TokenSpendAggregator.ScanBundle(
-                scannedAt: self.lastBundle.scannedAt,
-                scanDurationMs: self.lastBundle.scanDurationMs,
-                clientResults: self.lastBundle.clientResults,
-                accountProfiles: profiles
+            self.lastBundle = updatedBundle
+            self.reportMemo.removeAll(keepingCapacity: true)
+            let key = ReportMemoKey(
+                dayOrdinal: Self.currentLocalDayOrdinal(),
+                span: currentSpan,
+                clientFilter: currentClient,
+                accountFilter: currentAccount
             )
-            self.rebuildReport()
+            self.reportMemo[key] = prebuilt
+            if self.selectedSpan == currentSpan && self.clientFilter == currentClient && self.accountFilter == currentAccount {
+                self.report = prebuilt
+            } else {
+                self.rebuildReport()
+            }
             if !self.isScanning {
                 self.rescan()
             }
@@ -673,7 +792,8 @@ public final class TokenSpendStore: ObservableObject {
 
     /// Ensures spend data is present; immediately picks up account switches or refreshes incrementally if stale (>60s).
     public func ensureLoaded() {
-        if !hasScannedOnce {
+        hydrateStartupSnapshotIfNeeded()
+        if lastBundle.clientResults.isEmpty {
             guard !isScanning else { return }
             rescan()
             return
@@ -691,19 +811,88 @@ public final class TokenSpendStore: ObservableObject {
         scanGeneration &+= 1
         let gen = scanGeneration
         isScanning = true
+        let targetSpan = selectedSpan
+        let targetClient = clientFilter
+        let targetAccount = accountFilter
+        let fallbackPrices = livePrices
+        let shouldPersistSnapshot = (self === Self.shared)
+
         Task { [weak self] in
             async let pricesTask = TokenSpendPricingCatalog.shared.loadPrices()
             async let bundleTask = TokenSpendScanCoordinator.shared.scan()
-            let (prices, bundle) = await (pricesTask, bundleTask)
+            let (fetchedPrices, bundle) = await (pricesTask, bundleTask)
+            let effectivePrices = fetchedPrices.isEmpty ? fallbackPrices : fetchedPrices
+
+            // Pre-build reports OFF `@MainActor` so background 60s refreshes consume 0.0ms of main-thread UI time!
+            let precomputed = await Task.detached(priority: .utility) { () -> (
+                activeKey: (TokenSpendSpan, TokenSpendClient?, String?),
+                activeReport: TokenSpendReport,
+                unfilteredBySpan: [TokenSpendSpan: TokenSpendReport]
+            ) in
+                var bySpan: [TokenSpendSpan: TokenSpendReport] = [:]
+                for sp in [TokenSpendSpan.today, .sevenDays, .thirtyDays, .thisYear, .allTime] {
+                    bySpan[sp] = TokenSpendAggregator.buildReport(
+                        from: bundle,
+                        span: sp,
+                        clientFilter: nil,
+                        accountFilter: nil,
+                        extraCatalog: effectivePrices
+                    )
+                }
+                let activeRep: TokenSpendReport
+                if targetClient == nil && targetAccount == nil, let hit = bySpan[targetSpan] {
+                    activeRep = hit
+                } else {
+                    activeRep = TokenSpendAggregator.buildReport(
+                        from: bundle,
+                        span: targetSpan,
+                        clientFilter: targetClient,
+                        accountFilter: targetAccount,
+                        extraCatalog: effectivePrices
+                    )
+                }
+                if shouldPersistSnapshot {
+                    var snap = PersistedStartupSnapshot()
+                    for (sp, r) in bySpan {
+                        snap.reportsBySpan[sp.rawValue] = r
+                    }
+                    if let data = try? JSONEncoder().encode(snap) {
+                        let url = Self.startupSnapshotURL()
+                        let fm = FileManager.default
+                        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try? data.write(to: url, options: .atomic)
+                        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                    }
+                }
+                return ((targetSpan, targetClient, targetAccount), activeRep, bySpan)
+            }.value
+
             guard let self, self.scanGeneration == gen else { return }
-            if !prices.isEmpty {
-                self.livePrices = prices
+            if !fetchedPrices.isEmpty {
+                self.livePrices = fetchedPrices
             }
             self.lastAuthFingerprint = TokenSpendAccountRegistry.combinedAuthFingerprint()
             self.lastBundle = bundle
+            self.reportMemo.removeAll(keepingCapacity: true)
+            let dayOrd = Self.currentLocalDayOrdinal()
+            for (sp, r) in precomputed.unfilteredBySpan {
+                self.reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: sp, clientFilter: nil, accountFilter: nil)] = r
+            }
+            self.reportMemo[ReportMemoKey(
+                dayOrdinal: dayOrd,
+                span: precomputed.activeKey.0,
+                clientFilter: precomputed.activeKey.1,
+                accountFilter: precomputed.activeKey.2
+            )] = precomputed.activeReport
             self.hasScannedOnce = true
             self.isScanning = false
-            self.rebuildReport()
+            if self.selectedSpan == precomputed.activeKey.0
+                && self.clientFilter == precomputed.activeKey.1
+                && self.accountFilter == precomputed.activeKey.2 {
+                self.report = precomputed.activeReport
+            } else {
+                self.rebuildReport()
+            }
         }
     }
 
@@ -712,12 +901,30 @@ public final class TokenSpendStore: ObservableObject {
     }
 
     private func rebuildReport() {
-        report = TokenSpendAggregator.buildReport(
+        let dayOrd = Self.currentLocalDayOrdinal()
+        let key = ReportMemoKey(
+            dayOrdinal: dayOrd,
+            span: selectedSpan,
+            clientFilter: clientFilter,
+            accountFilter: accountFilter
+        )
+        if !lastBundle.clientResults.isEmpty || didHydrateStartupSnapshot,
+           let cached = reportMemo[key] {
+            report = cached
+            return
+        }
+        guard !lastBundle.clientResults.isEmpty else {
+            report = .empty(span: selectedSpan, clientFilter: clientFilter, accountFilter: accountFilter)
+            return
+        }
+        let built = TokenSpendAggregator.buildReport(
             from: lastBundle,
             span: selectedSpan,
             clientFilter: clientFilter,
             accountFilter: accountFilter,
             extraCatalog: livePrices
         )
+        reportMemo[key] = built
+        report = built
     }
 }

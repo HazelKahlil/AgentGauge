@@ -115,7 +115,7 @@ public enum TokenSpendReaders {
         }
 
         let files = enumerateFiles(in: roots, extensions: ["jsonl"])
-        let livePaths = Set(files.map { $0.standardizedFileURL.path })
+        let livePaths = Set(files.map(\.path))
         let archived = cache?.archivedClaudeEntries(excluding: livePaths) ?? []
         guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .claudeCode) }
 
@@ -145,7 +145,7 @@ public enum TokenSpendReaders {
 
         DispatchQueue.concurrentPerform(iterations: files.count) { idx in
             let file = files[idx]
-            let path = file.standardizedFileURL.path
+            let path = file.path
             let accountKey = cache?.resolveOrPinAccount(for: "claude_code:\(path)", fallback: activeAcc) ?? activeAcc
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
             if let fp, let cached = cache?.claudeEntry(for: path, fingerprint: fp) {
@@ -360,7 +360,7 @@ public enum TokenSpendReaders {
             }
         }
 
-        let livePaths = Set(bestByRollout.values.map { $0.url.standardizedFileURL.path })
+        let livePaths = Set(bestByRollout.values.map(\.url.path))
         let archivedRollouts = cache?.archivedCodexEntries(excluding: livePaths) ?? []
         let dbThreads = loadCodexStateDBThreads(codexHome: codexHome, cache: cache, accounts: accounts)
         let isRealHome = home.standardizedFileURL.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
@@ -381,7 +381,8 @@ public enum TokenSpendReaders {
             let isFork: Bool
             let earliestDate: Date
             let events: [TokenSpendEvent]
-            let runningTotalHashes: [UInt64]
+            /// Kept in packed binary form so warm scans with zero forks skip unpacking 75K+ UInt64 arrays!
+            let runningTotalHashesData: Data
             let rawTokenCountLines: Int
             let zeroDeltaDuplicates: Int
             let forkReplaysDropped: Int
@@ -415,7 +416,7 @@ public enum TokenSpendReaders {
         var liveStems: Set<String> = []
         for (stem, info) in sortedRollouts {
             liveStems.insert(stem)
-            let path = info.url.standardizedFileURL.path
+            let path = info.url.path
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: info.url) : nil
             if let fp, let hit = cache?.codexEntry(for: path, fingerprint: fp) {
                 let tid = hit.threadID ?? extractCodexThreadID(fromRolloutStem: stem)
@@ -429,7 +430,7 @@ public enum TokenSpendReaders {
                         isFork: hit.isFork,
                         earliestDate: hit.earliestDate,
                         events: hit.events,
-                        runningTotalHashes: hit.runningTotalHashes,
+                        runningTotalHashesData: hit.runningTotalHashesData,
                         rawTokenCountLines: hit.rawTokenCountLines,
                         zeroDeltaDuplicates: hit.zeroDeltaDuplicates,
                         forkReplaysDropped: hit.forkReplaysDropped
@@ -458,7 +459,7 @@ public enum TokenSpendReaders {
                     isFork: hit.isFork,
                     earliestDate: hit.earliestDate,
                     events: hit.events,
-                    runningTotalHashes: hit.runningTotalHashes,
+                    runningTotalHashesData: hit.runningTotalHashesData,
                     rawTokenCountLines: hit.rawTokenCountLines,
                     zeroDeltaDuplicates: hit.zeroDeltaDuplicates,
                     forkReplaysDropped: hit.forkReplaysDropped
@@ -507,7 +508,7 @@ public enum TokenSpendReaders {
                     let stem = canonicalCodexRolloutName(miss.url)
                     let tid = parsed.threadID ?? extractCodexThreadID(fromRolloutStem: stem)
                     let compactEvents = parsed.isFork ? parsed.events : TokenSpendFileCache.rollUp15Min(parsed.events)
-                    let hashes = parsed.runningTotalSignatures.map(TokenSpendFileCache.fnv1a64)
+                    let hashesData = TokenSpendFileCache.packUInt64s(parsed.runningTotalSignatures.map(TokenSpendFileCache.fnv1a64))
                     if let fp = miss.fp,
                        TokenSpendFileCache.fingerprint(for: miss.url) == fp {
                         cache?.storeCodex(
@@ -519,7 +520,7 @@ public enum TokenSpendReaders {
                                 wasCompressed: didDecodeZst,
                                 earliestDate: parsed.earliestDate,
                                 events: compactEvents,
-                                runningTotalHashesData: TokenSpendFileCache.packUInt64s(hashes),
+                                runningTotalHashesData: hashesData,
                                 rawTokenCountLines: parsed.rawTokenCountLines,
                                 zeroDeltaDuplicates: parsed.zeroDeltaDuplicates,
                                 forkReplaysDropped: parsed.forkReplaysDropped
@@ -537,7 +538,7 @@ public enum TokenSpendReaders {
                             isFork: parsed.isFork,
                             earliestDate: parsed.earliestDate,
                             events: compactEvents,
-                            runningTotalHashes: hashes,
+                            runningTotalHashesData: hashesData,
                             rawTokenCountLines: parsed.rawTokenCountLines,
                             zeroDeltaDuplicates: parsed.zeroDeltaDuplicates,
                             forkReplaysDropped: parsed.forkReplaysDropped
@@ -622,7 +623,7 @@ public enum TokenSpendReaders {
 
             if !r.isFork {
                 if hasAnyFork {
-                    parentRunningTotals.formUnion(r.runningTotalHashes)
+                    parentRunningTotals.formUnion(TokenSpendFileCache.unpackUInt64s(r.runningTotalHashesData))
                 }
                 if let resolvedAcc {
                     events.append(contentsOf: r.events.map { $0.accountID == nil ? $0.withAccountID(resolvedAcc) : $0 })
@@ -630,7 +631,8 @@ public enum TokenSpendReaders {
                     events.append(contentsOf: r.events)
                 }
             } else {
-                for (ev, sig) in zip(r.events, r.runningTotalHashes) {
+                let unpackedHashes = TokenSpendFileCache.unpackUInt64s(r.runningTotalHashesData)
+                for (ev, sig) in zip(r.events, unpackedHashes) {
                     if parentRunningTotals.contains(sig) {
                         forkCrossFileDups += 1
                         continue
@@ -931,6 +933,7 @@ public enum TokenSpendReaders {
             dbURLs.append(contentsOf: stateBackups)
         }
         var rawCollected: [TokenSpendFileCache.RawCodexDBThread] = []
+        let hasLedger = cache?.hasHistoricalCodexThreads ?? false
         let aliases = accounts?.aliases ?? [:]
 
         func resolveCodexAccount(accountID: String?, userID: String?) -> String? {
@@ -949,7 +952,9 @@ public enum TokenSpendReaders {
             let dbPath = dbURL.standardizedFileURL.path
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) : nil
             if let fp, let cachedDB = cache?.codexStateDBEntry(for: dbPath, fingerprint: fp) {
-                rawCollected.append(contentsOf: cachedDB.threads)
+                if cache == nil || !hasLedger {
+                    rawCollected.append(contentsOf: cachedDB.threads)
+                }
                 continue
             }
 
@@ -1409,7 +1414,7 @@ public enum TokenSpendReaders {
             convDirs.append(home.appendingPathComponent(".antigravity-ide/conversations", isDirectory: true))
         }
         let dbFiles = enumerateFiles(in: convDirs, extensions: ["db"])
-        let liveKeys = Set(dbFiles.map { "\(client.rawValue):\($0.standardizedFileURL.path)" })
+        let liveKeys = Set(dbFiles.map { "\(client.rawValue):\($0.path)" })
         let archived = cache?.archivedSimpleEntries(prefix: "\(client.rawValue):", excluding: liveKeys) ?? []
         guard !dbFiles.isEmpty || !archived.isEmpty else { return ClientScanResult(client: client) }
 
@@ -1432,7 +1437,7 @@ public enum TokenSpendReaders {
         // Parallel scan across all Antigravity conversation DBs (20-50x faster than serial scanning!)
         DispatchQueue.concurrentPerform(iterations: dbFiles.count) { idx in
             let db = dbFiles[idx]
-            let cacheKey = "\(client.rawValue):\(db.standardizedFileURL.path)"
+            let cacheKey = "\(client.rawValue):\(db.path)"
             let accountKey = cache?.resolveOrPinAccount(for: cacheKey, fallback: activeAcc) ?? activeAcc
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: db, includeSQLiteWAL: true) : nil
             if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
@@ -2194,7 +2199,9 @@ public enum TokenSpendReaders {
         var rawCount = 0
 
         for dbURL in dbs {
-            let cacheKey = "hermes:v2:\(dbURL.standardizedFileURL.path)"
+            let stdPath = dbURL.standardizedFileURL.path
+            cache?.removeSimpleEntry(for: "hermes:\(stdPath)")
+            let cacheKey = "hermes:v2:\(stdPath)"
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) : nil
             if let fp, let hit = cache?.simpleEntry(for: cacheKey, fingerprint: fp) {
                 events.append(contentsOf: hit.events)
@@ -2502,8 +2509,8 @@ public enum TokenSpendReaders {
             home.appendingPathComponent(".grok/sessions", isDirectory: true),
             home.appendingPathComponent(".grokbot/sessions", isDirectory: true),
         ]
-        let files = enumerateFiles(in: roots, names: ["updates.jsonl"])
-        let liveKeys = Set(files.map { "grok:\($0.standardizedFileURL.path)" })
+        let files = enumerateFiles(in: roots, names: ["updates.jsonl"], maxDepth: 3)
+        let liveKeys = Set(files.map { "grok:\($0.path)" })
         let archived = cache?.archivedSimpleEntries(prefix: "grok:", excluding: liveKeys) ?? []
         guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .grok) }
 
@@ -2525,7 +2532,7 @@ public enum TokenSpendReaders {
 
         DispatchQueue.concurrentPerform(iterations: files.count) { idx in
             let file = files[idx]
-            let cacheKey = "grok:\(file.standardizedFileURL.path)"
+            let cacheKey = "grok:\(file.path)"
             let accountKey = cache?.resolveOrPinAccount(for: cacheKey, fallback: activeAcc) ?? activeAcc
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
             if let fp,
@@ -2664,7 +2671,7 @@ public enum TokenSpendReaders {
             home.appendingPathComponent(".workbuddy-ai/projects", isDirectory: true),
         ]
         let files = enumerateFiles(in: roots, extensions: ["jsonl"])
-        let liveKeys = Set(files.map { "workbuddy:\($0.standardizedFileURL.path)" })
+        let liveKeys = Set(files.map { "workbuddy:\($0.path)" })
         let archived = cache?.archivedSimpleEntries(prefix: "workbuddy:", excluding: liveKeys) ?? []
         guard !files.isEmpty || !archived.isEmpty else { return ClientScanResult(client: .workBuddy) }
 
@@ -2686,7 +2693,7 @@ public enum TokenSpendReaders {
 
         DispatchQueue.concurrentPerform(iterations: files.count) { idx in
             let file = files[idx]
-            let cacheKey = "workbuddy:\(file.standardizedFileURL.path)"
+            let cacheKey = "workbuddy:\(file.path)"
             let accountKey = cache?.resolveOrPinAccount(for: cacheKey, fallback: activeAcc) ?? activeAcc
             let fp = cache != nil ? TokenSpendFileCache.fingerprint(for: file) : nil
             if let fp,
@@ -3147,31 +3154,107 @@ public enum TokenSpendReaders {
         return TokenBreakdown(input: inp, cacheRead: cr, output: out)
     }
 
-    private static func enumerateFiles(in roots: [URL], extensions: Set<String>? = nil, names: Set<String>? = nil) -> [URL] {
-        let fm = FileManager()
+    /// Ultra-fast POSIX `opendir`/`readdir` walker that filters filenames/extensions BEFORE allocating `String` or `URL`,
+    /// uses `dirent.d_type` (`DT_REG`/`DT_DIR`) to avoid redundant `stat()` syscalls on non-matching files,
+    /// follows symlinks safely (`DT_LNK`/`DT_UNKNOWN` `stat` fallback with visited-inode cycle protection),
+    /// and skips macOS package bundles / `.git` / `node_modules` subtrees.
+    private static func enumerateFiles(
+        in roots: [URL],
+        extensions: Set<String>? = nil,
+        names: Set<String>? = nil,
+        maxDepth: Int = 16
+    ) -> [URL] {
+        struct InodeID: Hashable {
+            let dev: dev_t
+            let ino: ino_t
+        }
+
         var out: [URL] = []
         var seenPaths: Set<String> = []
-        for root in roots {
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: root.path, isDirectory: &isDir) else { continue }
-            if !isDir.boolValue {
-                if seenPaths.insert(root.standardizedFileURL.path).inserted { out.append(root) }
-                continue
+        let skipDirSuffixes = [".app", ".framework", ".bundle", ".plugin", ".xcodeproj", ".xcworkspace", ".playground"]
+        let skipDirExact: Set<String> = [".git", "node_modules", "__pycache__"]
+
+        func matchesFile(_ fileName: String) -> Bool {
+            if let names {
+                return names.contains(fileName)
             }
-            guard let en = fm.enumerator(
-                at: root,
-                includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsPackageDescendants]
-            ) else { continue }
-            for case let url as URL in en {
-                if let names {
-                    guard names.contains(url.lastPathComponent) else { continue }
-                } else if let extensions {
-                    guard extensions.contains(url.pathExtension.lowercased()) else { continue }
+            if let extensions {
+                guard let dot = fileName.lastIndex(of: "."), dot < fileName.index(before: fileName.endIndex) else {
+                    return false
                 }
-                if seenPaths.insert(url.standardizedFileURL.path).inserted {
-                    out.append(url)
+                let ext = fileName[fileName.index(after: dot)...].lowercased()
+                return extensions.contains(ext)
+            }
+            return true
+        }
+
+        func walkDirectory(_ dirPath: String, depth: Int, visitedDirs: inout Set<InodeID>) {
+            guard depth <= maxDepth, let dp = Darwin.opendir(dirPath) else { return }
+            defer { Darwin.closedir(dp) }
+
+            while let entryPtr = Darwin.readdir(dp) {
+                let dType = entryPtr.pointee.d_type
+                let namLen = Int(entryPtr.pointee.d_namlen)
+                guard namLen > 0 else { continue }
+
+                let name: String = withUnsafePointer(to: entryPtr.pointee.d_name) { tuplePtr in
+                    tuplePtr.withMemoryRebound(to: UInt8.self, capacity: namLen) { utf8Ptr in
+                        if namLen == 1 && utf8Ptr[0] == 0x2E { return "" } // "."
+                        if namLen == 2 && utf8Ptr[0] == 0x2E && utf8Ptr[1] == 0x2E { return "" } // ".."
+                        return String(decoding: UnsafeBufferPointer(start: utf8Ptr, count: namLen), as: UTF8.self)
+                    }
                 }
+                if name.isEmpty { continue }
+
+                if dType == UInt8(DT_REG) {
+                    guard matchesFile(name) else { continue }
+                    let full = dirPath + "/" + name
+                    if seenPaths.insert(full).inserted {
+                        out.append(URL(fileURLWithPath: full, isDirectory: false))
+                    }
+                } else if dType == UInt8(DT_DIR) {
+                    guard depth < maxDepth else { continue }
+                    if skipDirExact.contains(name) { continue }
+                    let lower = name.lowercased()
+                    if skipDirSuffixes.contains(where: { lower.hasSuffix($0) }) { continue }
+                    walkDirectory(dirPath + "/" + name, depth: depth + 1, visitedDirs: &visitedDirs)
+                } else if dType == UInt8(DT_LNK) || dType == UInt8(DT_UNKNOWN) {
+                    let full = dirPath + "/" + name
+                    var st = stat()
+                    guard stat(full, &st) == 0 else { continue }
+                    let mode = st.st_mode & S_IFMT
+                    if mode == S_IFREG {
+                        guard matchesFile(name) else { continue }
+                        if seenPaths.insert(full).inserted {
+                            out.append(URL(fileURLWithPath: full, isDirectory: false))
+                        }
+                    } else if mode == S_IFDIR && depth < maxDepth {
+                        if skipDirExact.contains(name) { continue }
+                        let lower = name.lowercased()
+                        if skipDirSuffixes.contains(where: { lower.hasSuffix($0) }) { continue }
+                        let inode = InodeID(dev: st.st_dev, ino: st.st_ino)
+                        if visitedDirs.insert(inode).inserted {
+                            walkDirectory(full, depth: depth + 1, visitedDirs: &visitedDirs)
+                        }
+                    }
+                }
+            }
+        }
+
+        for root in roots {
+            let stdPath = root.standardizedFileURL.path
+            var st = stat()
+            guard stat(stdPath, &st) == 0 else { continue }
+            let mode = st.st_mode & S_IFMT
+            if mode == S_IFREG {
+                let fileName = (stdPath as NSString).lastPathComponent
+                if matchesFile(fileName), seenPaths.insert(stdPath).inserted {
+                    out.append(URL(fileURLWithPath: stdPath, isDirectory: false))
+                }
+            } else if mode == S_IFDIR {
+                var visited: Set<InodeID> = [InodeID(dev: st.st_dev, ino: st.st_ino)]
+                let cleanRoot = stdPath.count > 1 && stdPath.hasSuffix("/") ? String(stdPath.dropLast()) : stdPath
+                walkDirectory(cleanRoot, depth: 1, visitedDirs: &visited)
             }
         }
         return out

@@ -21,6 +21,7 @@ public final class CodexDockIcons: ObservableObject {
     private var watched: Set<URL> = []
     private var scan: Task<Void, Never>?
     private var scanRequested = false
+    private var lastPassiveCheckAt: Date = .distantPast
     private let preference: @Sendable () -> String?
     private let fallbackIcon: @MainActor (URL) -> NSImage
 
@@ -35,12 +36,24 @@ public final class CodexDockIcons: ObservableObject {
 
     public func image(for app: URL) -> NSImage? {
         if watched.insert(app).inserted {
+            lastPassiveCheckAt = .distantPast
             requestRefresh()
         }
         return entries[app]?.image
     }
 
     func refresh() async {
+        lastPassiveCheckAt = Date()
+        await requestRefresh().value
+    }
+
+    func refreshIfDue(minInterval: TimeInterval = 10.0) async {
+        guard !watched.isEmpty else { return }
+        let now = Date()
+        if scan == nil && now.timeIntervalSince(lastPassiveCheckAt) < minInterval {
+            return
+        }
+        lastPassiveCheckAt = now
         await requestRefresh().value
     }
 

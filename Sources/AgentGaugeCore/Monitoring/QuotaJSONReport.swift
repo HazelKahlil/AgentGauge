@@ -130,7 +130,9 @@ public struct QuotaJSONReport: Codable, Sendable, Equatable {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let tmp = dir.appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
             try data.write(to: tmp, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tmp.path)
             _ = try fm.replaceItemAt(url, withItemAt: tmp)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         } catch {
             // Best-effort snapshot persistence.
         }

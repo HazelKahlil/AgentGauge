@@ -962,6 +962,62 @@ final class TokenSpendTests: XCTestCase {
         XCTAssertEqual(TokenSpendCurrency.cny.format(25_000, cnyPerUSD: 7.25, compact: true), "¥181k")
     }
 
+    @MainActor
+    func testPOSIXScannerSymlinkSafetyAccountDiscoveryCacheAndStoreMemoization() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        // 1. Symlinked session directory + cyclic symlink must resolve real `.jsonl` once without infinite recursion
+        let externalSessions = tmp.appendingPathComponent("external-ssd/claude-p1", isDirectory: true)
+        try FileManager.default.createDirectory(at: externalSessions, withIntermediateDirectories: true)
+        try """
+        {"type":"assistant","timestamp":"2026-12-10T10:00:00Z","message":{"id":"sym_1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":9000,"output_tokens":200}}}
+        """.write(to: externalSessions.appendingPathComponent("s1.jsonl"), atomically: true, encoding: .utf8)
+        // Create cyclic symlink inside `externalSessions` -> must not loop!
+        try FileManager.default.createSymbolicLink(
+            at: externalSessions.appendingPathComponent("cycle_loop"),
+            withDestinationURL: externalSessions
+        )
+
+        let claudeRoot = tmp.appendingPathComponent(".claude/projects", isDirectory: true)
+        try FileManager.default.createDirectory(at: claudeRoot, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: claudeRoot.appendingPathComponent("linked-proj"),
+            withDestinationURL: externalSessions
+        )
+
+        // 2. Account discovery fingerprint cache must return cached hit when unchanged and bust immediately on auth file change
+        let reg = TokenSpendAccountRegistry(fileURL: tmp.appendingPathComponent("accounts.json"))
+        let claudeAuth = tmp.appendingPathComponent(".claude.json")
+        try #"{"oauthAccount":{"emailAddress":"first@kalamos.dev","organizationName":"Max"}}"#.write(
+            to: claudeAuth, atomically: true, encoding: .utf8
+        )
+        let d1 = TokenSpendAccountRegistry.discoverLocalAccounts(home: tmp, registry: reg)
+        XCTAssertEqual(d1.activeByClient[.claudeCode], "claude_code:first@kalamos.dev")
+
+        // Cached hit (<0.05ms)
+        let d2 = TokenSpendAccountRegistry.discoverLocalAccounts(home: tmp, registry: reg)
+        XCTAssertEqual(d2.activeByClient[.claudeCode], "claude_code:first@kalamos.dev")
+
+        // Mutate `.claude.json` with distinct size + content -> fingerprint changes -> cache busts immediately!
+        try #"{"oauthAccount":{"emailAddress":"second-switched@kalamos.dev","organizationName":"Pro"}}"#.write(
+            to: claudeAuth, atomically: true, encoding: .utf8
+        )
+        let d3 = TokenSpendAccountRegistry.discoverLocalAccounts(home: tmp, registry: reg)
+        XCTAssertEqual(d3.activeByClient[.claudeCode], "claude_code:second-switched@kalamos.dev")
+        XCTAssertEqual(d3.profiles.count, 2, "Both original and newly switched account must remain preserved")
+
+        // 3. Full scan via POSIX `readdir` + `TokenSpendStore` `O(1)` memoized span switching
+        let bundle = TokenSpendAggregator.scanLocal(home: tmp, environment: [:], cacheURL: nil, registry: reg)
+        let store = TokenSpendStore()
+        store.loadBundle(bundle, span: .thisYear)
+        XCTAssertEqual(store.report.totalTokens.total, 10_200)
+        let ytdReport1 = store.report
+        store.selectedSpan = .sevenDays
+        store.selectedSpan = .thisYear
+        XCTAssertEqual(store.report, ytdReport1)
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {

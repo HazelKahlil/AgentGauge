@@ -62,6 +62,13 @@ public final class CodexProfileActivityStore: @unchecked Sendable {
     private let lock = NSLock()
     private let fileURL: URL?
     private var payload: DiskPayload
+    private var revisionCounter: UInt64 = 1
+
+    public var revision: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return revisionCounter
+    }
     private static let refreshTTL: TimeInterval = 15 * 60
 
     public static func defaultFileURL() -> URL {
@@ -111,12 +118,14 @@ public final class CodexProfileActivityStore: @unchecked Sendable {
             existing.dailyTokensByDate = mergedDays
             existing.fetchedAt = max(existing.fetchedAt, incoming.fetchedAt)
             payload.accounts[incoming.accountKey] = existing
+            revisionCounter &+= 1
             snapshot = payload
         } else {
             var clean = incoming
             let sumDays = clean.dailyTokensByDate.values.reduce(0, +)
             clean.lifetimeTokens = max(clean.lifetimeTokens, sumDays)
             payload.accounts[incoming.accountKey] = clean
+            revisionCounter &+= 1
             snapshot = payload
         }
         lock.unlock()

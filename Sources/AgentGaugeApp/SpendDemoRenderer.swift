@@ -14,18 +14,25 @@ enum SpendDemoRenderer {
             sem.signal()
         }
         let codexProfiles = CodexProfileActivityStore.shared.refreshIfStaleSync()
-        let bundle = TokenSpendAggregator.scanLocal(codexProfiles: codexProfiles)
+        let residentCache = LockedTokenSpendFileCache(TokenSpendFileCache.load(from: TokenSpendFileCache.defaultCacheURL()))
+        let bundle = TokenSpendAggregator.scanLocal(existingCache: residentCache, codexProfiles: codexProfiles)
+        let tWarm0 = CFAbsoluteTimeGetCurrent()
+        let warmBundle = TokenSpendAggregator.scanLocal(existingCache: residentCache, codexProfiles: codexProfiles)
+        let warmMs = (CFAbsoluteTimeGetCurrent() - tWarm0) * 1000.0
         _ = sem.wait(timeout: .now() + 15)
         let prices = box.prices
 
-        let rToday = TokenSpendAggregator.buildReport(from: bundle, span: .today, extraCatalog: prices)
-        let r7 = TokenSpendAggregator.buildReport(from: bundle, span: .sevenDays, extraCatalog: prices)
-        let r30 = TokenSpendAggregator.buildReport(from: bundle, span: .thirtyDays, extraCatalog: prices)
-        let rYTD = TokenSpendAggregator.buildReport(from: bundle, span: .thisYear, extraCatalog: prices)
-        let rAll = TokenSpendAggregator.buildReport(from: bundle, span: .allTime, extraCatalog: prices)
+        let tRep0 = CFAbsoluteTimeGetCurrent()
+        let rToday = TokenSpendAggregator.buildReport(from: warmBundle, span: .today, extraCatalog: prices)
+        let r7 = TokenSpendAggregator.buildReport(from: warmBundle, span: .sevenDays, extraCatalog: prices)
+        let r30 = TokenSpendAggregator.buildReport(from: warmBundle, span: .thirtyDays, extraCatalog: prices)
+        let rYTD = TokenSpendAggregator.buildReport(from: warmBundle, span: .thisYear, extraCatalog: prices)
+        let rAll = TokenSpendAggregator.buildReport(from: warmBundle, span: .allTime, extraCatalog: prices)
+        let repBuildMs = (CFAbsoluteTimeGetCurrent() - tRep0) * 1000.0 / 5.0
 
         print("=== AgentGauge Local Token Spend Audit ===")
-        print("Scan time: \(bundle.scanDurationMs) ms | Live models.dev catalog: \(prices.count) models | Accounts tracked: \(rAll.accounts.count)")
+        print(String(format: "Scan time: %d ms (resident warm: %.2f ms, report build: %.2f ms) | Live models.dev catalog: %d models | Accounts tracked: %d",
+                     bundle.scanDurationMs, warmMs, repBuildMs, prices.count, rAll.accounts.count))
         print(String(format: "Today:    $%.2f  (%@ tokens, %d events, cache saved $%.2f)",
                      rToday.totalCost.total, TokenSpendReport.formatCompactTokens(rToday.totalTokens.total), rToday.eventsCount, rToday.totalCost.cacheSavings))
         print(String(format: "Last 7d:  $%.2f  (%@ tokens, %d events, cache saved $%.2f)",

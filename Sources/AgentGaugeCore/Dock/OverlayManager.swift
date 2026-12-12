@@ -140,15 +140,24 @@ public final class OverlayManager {
         // Pre-fetch Dock icon rects immediately so first hover is 0ms instant!
         refreshCachedDockTilesAsync()
 
-        // Event-driven wakeup: 0.0% CPU when mouse is away from Dock, instant 60Hz wakeup when entering Dock zone!
+        // Event-driven wakeup: 0.0% CPU & zero heap Task allocations on global mouse movement when away from Dock!
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp]) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.session.accepts(generation) else { return }
-                self.wakeIfCursorNearDock()
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    guard let self, self.renderTimer == nil, self.session.accepts(generation) else { return }
+                    self.wakeIfCursorNearDock()
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    guard let self, self.renderTimer == nil, self.session.accepts(generation) else { return }
+                    self.wakeIfCursorNearDock()
+                }
             }
         }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
-            self?.wakeIfCursorNearDock()
+            if self?.renderTimer == nil {
+                self?.wakeIfCursorNearDock()
+            }
             return event
         }
         wakeIfCursorNearDock()
@@ -181,12 +190,21 @@ public final class OverlayManager {
             onWakeNearDock?()
             lastFrameDate = Date()
             let generation = session.generation
-            renderTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.session.accepts(generation) else { return }
-                    self.tick()
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        guard let self, self.session.accepts(generation) else { return }
+                        self.tick()
+                    }
+                } else {
+                    Task { @MainActor [weak self] in
+                        guard let self, self.session.accepts(generation) else { return }
+                        self.tick()
+                    }
                 }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            renderTimer = timer
             tick()
         }
     }

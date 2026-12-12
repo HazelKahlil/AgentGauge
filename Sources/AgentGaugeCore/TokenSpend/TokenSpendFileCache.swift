@@ -148,6 +148,7 @@ public struct TokenSpendFileCache: Codable, Sendable {
         let fm = FileManager.default
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     // MARK: - Ultra-Fast POSIX stat Fingerprinting
@@ -330,6 +331,14 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         lock.unlock()
     }
 
+    public func removeSimpleEntry(for key: String) {
+        lock.lock()
+        if cache.simpleFiles.removeValue(forKey: key) != nil {
+            isDirty = true
+        }
+        lock.unlock()
+    }
+
     public func codexStateDBEntry(for path: String, fingerprint: TokenSpendFileCache.FileFingerprint) -> TokenSpendFileCache.CachedCodexStateDB? {
         lock.lock()
         defer { lock.unlock() }
@@ -349,24 +358,45 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         lock.unlock()
     }
 
+    public var hasHistoricalCodexThreads: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !(cache.historicalCodexThreads?.isEmpty ?? true)
+    }
+
     /// Monotonically merges observed Codex SQLite threads into the persistent ledger by `thread.id`
-    /// (`max(tokensUsed)`, non-nil creator attribution retained) and returns the union across current + historical threads.
-    /// Guarantees switching accounts or pruning/replacing `state_5.sqlite` never drops past token spend.
+    /// (`max(tokensUsed)`, newest-timestamp model/stem wins, non-nil creator attribution retained)
+    /// and returns the union across current + historical threads.
+    /// Commutative & idempotent: older backup DB snapshots never overwrite a newer thread's model or flip `isDirty`!
     public func mergeAndLoadHistoricalCodexThreads(
         _ incoming: [TokenSpendFileCache.RawCodexDBThread]
     ) -> [TokenSpendFileCache.RawCodexDBThread] {
         lock.lock()
         defer { lock.unlock() }
+        if incoming.isEmpty, let existingLedger = cache.historicalCodexThreads {
+            return Array(existingLedger.values)
+        }
         var ledger = cache.historicalCodexThreads ?? [:]
         var mutated = (cache.historicalCodexThreads == nil && !incoming.isEmpty)
         for row in incoming {
             if let existing = ledger[row.id] {
+                let rowIsNewer = (row.timestamp > existing.timestamp)
+                    || (row.timestamp == existing.timestamp && row.tokensUsed > existing.tokensUsed)
                 let mergedTokens = max(existing.tokensUsed, row.tokensUsed)
-                let mergedStem = row.rolloutStem ?? existing.rolloutStem
                 let mergedTS = max(existing.timestamp, row.timestamp)
-                let mergedModel = (row.model != "codex (archived)" && !row.model.isEmpty) ? row.model : existing.model
-                let mergedAccID = row.creatorAccountID ?? existing.creatorAccountID
-                let mergedUserID = row.creatorUserID ?? existing.creatorUserID
+                let mergedStem = rowIsNewer
+                    ? (row.rolloutStem ?? existing.rolloutStem)
+                    : (existing.rolloutStem ?? row.rolloutStem)
+                let existingHasRealModel = !existing.model.isEmpty && existing.model != "codex (archived)"
+                let rowHasRealModel = !row.model.isEmpty && row.model != "codex (archived)"
+                let mergedModel: String = {
+                    if rowIsNewer && rowHasRealModel { return row.model }
+                    if existingHasRealModel { return existing.model }
+                    if rowHasRealModel { return row.model }
+                    return existing.model
+                }()
+                let mergedAccID = existing.creatorAccountID ?? row.creatorAccountID
+                let mergedUserID = existing.creatorUserID ?? row.creatorUserID
                 if mergedTokens != existing.tokensUsed
                     || mergedStem != existing.rolloutStem
                     || mergedTS != existing.timestamp

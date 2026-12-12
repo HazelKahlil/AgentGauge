@@ -606,7 +606,7 @@ public struct TokenSpendModelSummary: Codable, Sendable, Equatable, Identifiable
 }
 
 /// Complete, UI-ready snapshot of local Token Spend for a chosen span and optional client/account filter.
-public struct TokenSpendReport: Sendable, Equatable {
+public struct TokenSpendReport: Codable, Sendable, Equatable {
     public let span: TokenSpendSpan
     public let clientFilter: TokenSpendClient?
     public let accountFilter: String?

@@ -26,6 +26,9 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
     private let lock = NSLock()
     private let fileURL: URL?
     private var payload: DiskPayload
+    private var batchDepth: Int = 0
+    private var batchDirty: Bool = false
+    private var cachedDiscovery: (homePath: String, authFP: UInt64, profileRev: UInt64, value: DiscoveredAccounts)? = nil
 
     public static func defaultFileURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -193,13 +196,41 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             }
         }
 
-        let snapshot = shouldSave ? payload : nil
+        var snapshot: DiskPayload? = nil
+        if shouldSave {
+            cachedDiscovery = nil
+            if batchDepth > 0 {
+                batchDirty = true
+            } else {
+                snapshot = payload
+            }
+        }
         lock.unlock()
 
         if let snapshot {
             persist(snapshot)
         }
         return key
+    }
+
+    private func beginBatch() {
+        lock.lock()
+        batchDepth += 1
+        lock.unlock()
+    }
+
+    private func endBatchAndPersistIfNeeded() {
+        var snapshot: DiskPayload? = nil
+        lock.lock()
+        batchDepth = max(0, batchDepth - 1)
+        if batchDepth == 0 && batchDirty {
+            batchDirty = false
+            snapshot = payload
+        }
+        lock.unlock()
+        if let snapshot {
+            persist(snapshot)
+        }
     }
 
     /// Forces exact active-account set for `client` when an authoritative local auth file was read.
@@ -216,7 +247,14 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                 changed = true
             }
         }
-        if changed { snapshot = payload }
+        if changed {
+            cachedDiscovery = nil
+            if batchDepth > 0 {
+                batchDirty = true
+            } else {
+                snapshot = payload
+            }
+        }
         lock.unlock()
         if let snapshot { persist(snapshot) }
     }
@@ -339,7 +377,10 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         var out: [AgentID: UInt64] = [:]
         out[.codex] = hashFiles([
             (codexHome.appendingPathComponent("auth.json"), false),
+            (codexHome.appendingPathComponent("auth.json.bak"), false),
             (codexHome.appendingPathComponent(".cockpit_codex_auth.json"), false),
+            (codexHome.appendingPathComponent(".cockpit_codex_auth.json.bak"), false),
+            (home.appendingPathComponent("Library/Application Support/CodexBar/codex-account-snapshots.json"), false),
             (cockpit.appendingPathComponent("codex_accounts.sqlite"), true),
             (accountStore, true),
         ])
@@ -411,6 +452,28 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         environment: [String: String] = [:],
         registry: TokenSpendAccountRegistry? = TokenSpendAccountRegistry.shared
     ) -> DiscoveredAccounts {
+        let stdHomePath = home.standardizedFileURL.path
+        let isRealHome = stdHomePath == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let currentAuthFP = combinedAuthFingerprint(home: home, environment: environment)
+        let currentProfRev = isRealHome ? CodexProfileActivityStore.shared.revision : 0
+
+        if let registry {
+            registry.lock.lock()
+            if let hit = registry.cachedDiscovery,
+               hit.homePath == stdHomePath,
+               hit.authFP == currentAuthFP,
+               hit.profileRev == currentProfRev {
+                let val = hit.value
+                registry.lock.unlock()
+                return val
+            }
+            registry.lock.unlock()
+            registry.beginBatch()
+        }
+        defer {
+            registry?.endBatchAndPersistIfNeeded()
+        }
+
         var result = DiscoveredAccounts()
         if let registry {
             result.profiles = registry.allProfiles()
@@ -702,6 +765,7 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         if let snapData = try? Data(contentsOf: codexBarSnapsURL),
            let snapRoot = (try? JSONSerialization.jsonObject(with: snapData)) as? [String: Any],
            let records = snapRoot["records"] as? [[String: Any]] {
+            let snapMtime = fileMtime(codexBarSnapsURL) ?? Date(timeIntervalSince1970: 1_767_225_600)
             for rec in records {
                 let identObj = rec["accountIdentity"] as? [String: Any]
                 let snapObj = rec["snapshot"] as? [String: Any]
@@ -717,7 +781,8 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                         label: email ?? shortCodexLabel(ident),
                         planTier: loginMethod,
                         aliasRawIDs: aliases,
-                        isActive: false
+                        isActive: false,
+                        lastSeenAt: snapMtime
                     )
                 }
             }
@@ -770,14 +835,16 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         }
 
         // 4. Authoritative live Claude Code (`~/.claude.json` -> `oauthAccount.emailAddress`)
-        if let claudeData = try? Data(contentsOf: home.appendingPathComponent(".claude.json")),
+        let claudeConfigURL = home.appendingPathComponent(".claude.json")
+        if let claudeData = try? Data(contentsOf: claudeConfigURL),
            let obj = (try? JSONSerialization.jsonObject(with: claudeData)) as? [String: Any],
            let oauth = obj["oauthAccount"] as? [String: Any],
            let email = nonEmpty(oauth["emailAddress"] as? String) {
             let org = nonEmpty(oauth["organizationName"] as? String)
             var aliases: [String] = []
             if let uuid = nonEmpty(oauth["accountUuid"] as? String) { aliases.append(uuid) }
-            register(client: .claudeCode, identifier: email, label: email, planTier: org, aliasRawIDs: aliases, isActive: true, exclusiveActive: true)
+            let mtime = fileMtime(claudeConfigURL) ?? Date()
+            register(client: .claudeCode, identifier: email, label: email, planTier: org, aliasRawIDs: aliases, isActive: true, exclusiveActive: true, lastSeenAt: mtime)
         }
 
         // 5. Authoritative live Gemini CLI (`~/.gemini/google_accounts.json` -> `active` + `old` historical list!)
@@ -787,29 +854,33 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             }
             return home.appendingPathComponent(".gemini", isDirectory: true)
         }()
-        if let gaData = try? Data(contentsOf: geminiRoot.appendingPathComponent("google_accounts.json")),
+        let geminiAccountsURL = geminiRoot.appendingPathComponent("google_accounts.json")
+        if let gaData = try? Data(contentsOf: geminiAccountsURL),
            let obj = (try? JSONSerialization.jsonObject(with: gaData)) as? [String: Any] {
+            let mtime = fileMtime(geminiAccountsURL) ?? Date()
             if let oldList = obj["old"] as? [String] {
                 for oldEmail in oldList {
                     if let cleaned = nonEmpty(oldEmail) {
-                        register(client: .geminiCLI, identifier: cleaned, label: cleaned, isActive: false)
+                        register(client: .geminiCLI, identifier: cleaned, label: cleaned, isActive: false, lastSeenAt: mtime)
                     }
                 }
             }
             if let active = nonEmpty(obj["active"] as? String) {
-                register(client: .geminiCLI, identifier: active, label: active, isActive: true, exclusiveActive: true)
+                register(client: .geminiCLI, identifier: active, label: active, isActive: true, exclusiveActive: true, lastSeenAt: mtime)
             }
         }
 
         // 6. Authoritative live Grok CLI / Build (`~/.grok/auth.json` -> non-secret email / handle)
-        if let grokData = try? Data(contentsOf: home.appendingPathComponent(".grok/auth.json")),
+        let grokAuthURL = home.appendingPathComponent(".grok/auth.json")
+        if let grokData = try? Data(contentsOf: grokAuthURL),
            let obj = (try? JSONSerialization.jsonObject(with: grokData)) as? [String: Any] {
+            let mtime = fileMtime(grokAuthURL) ?? Date()
             var emails: Set<String> = []
             extractEmails(from: obj, into: &emails)
             if let email = emails.sorted().first {
-                register(client: .grok, identifier: email, label: email, isActive: true, exclusiveActive: true)
+                register(client: .grok, identifier: email, label: email, isActive: true, exclusiveActive: true, lastSeenAt: mtime)
             } else if let handle = nonEmpty(obj["handle"] as? String) ?? nonEmpty(obj["username"] as? String) {
-                register(client: .grok, identifier: handle, label: handle, isActive: true, exclusiveActive: true)
+                register(client: .grok, identifier: handle, label: handle, isActive: true, exclusiveActive: true, lastSeenAt: mtime)
             }
         }
 
@@ -831,7 +902,6 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         }
 
         // 8. Enrich Codex accounts with official `@username` handle from `CodexProfileActivityStore` when available
-        let isRealHome = home.standardizedFileURL.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
         if isRealHome {
             let activities = CodexProfileActivityStore.shared.allActivities()
             for (k, var prof) in result.profiles where prof.client == .codex {
@@ -852,6 +922,12 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             }
         }
 
+        if let registry {
+            registry.lock.lock()
+            registry.cachedDiscovery = (stdHomePath, currentAuthFP, currentProfRev, result)
+            registry.lock.unlock()
+        }
+
         return result
     }
 
@@ -863,6 +939,12 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
     }
 
     // MARK: - Helpers
+
+    private static func fileMtime(_ url: URL) -> Date? {
+        var st = stat()
+        guard stat(url.path, &st) == 0 else { return nil }
+        return Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000.0)
+    }
 
     private static func nonEmpty(_ raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {

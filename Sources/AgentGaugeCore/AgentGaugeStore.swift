@@ -674,28 +674,34 @@ public final class AgentGaugeStore: ObservableObject {
         registerSleepWakeObservers()
 
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 120.0, repeats: true) { [weak self] _ in
+        let rTimer = Timer.scheduledTimer(withTimeInterval: 120.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.isSystemSleeping, !self.overlayManager.isActivelyHovering else { return }
                 await self.refreshAll()
             }
         }
+        rTimer.tolerance = 12.0
+        refreshTimer = rTimer
 
         permissionCheckTimer?.invalidate()
         lastAuthFingerprintsByAgent = TokenSpendAccountRegistry.perAgentAuthFingerprints()
-        permissionCheckTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, !self.isSystemSleeping else { return }
-                let trusted = self.overlayManager.isAccessibilityTrusted
-                if trusted != self.accessibilityTrusted {
-                    self.accessibilityTrusted = trusted
-                    AppLogger.shared.log("AX", trusted ? "辅助功能权限已授予" : "辅助功能权限未授予")
-                    self.overlayManager.setAccessibilityTrusted(trusted)
+        let pTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    guard let self, !self.isSystemSleeping else { return }
+                    let trusted = self.overlayManager.isAccessibilityTrusted
+                    if trusted != self.accessibilityTrusted {
+                        self.accessibilityTrusted = trusted
+                        AppLogger.shared.log("AX", trusted ? "辅助功能权限已授予" : "辅助功能权限未授予")
+                        self.overlayManager.setAccessibilityTrusted(trusted)
+                    }
+                    self.checkAndSyncLocalAccountSwitches()
+                    Task { await CodexDockIcons.shared.refreshIfDue(minInterval: 10.0) }
                 }
-                self.checkAndSyncLocalAccountSwitches()
-                await CodexDockIcons.shared.refresh()
             }
         }
+        pTimer.tolerance = 0.35
+        permissionCheckTimer = pTimer
 
         Task {
             await refreshAll()
