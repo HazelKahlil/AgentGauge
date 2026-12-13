@@ -7,7 +7,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const I18N = window.AG_I18N;
-  const ASSET_V = "2.2.1-r1";
+  const ASSET_V = "2.2.1-r2";
   const ICON = (id) => `assets/icons/${id}.png?v=${ASSET_V}`;
   const DEFAULT_LIQUID_SVG = `<svg viewBox="0 0 18 18" fill="none"><defs><clipPath id="mbc_d"><rect x="2.95" y="2.95" width="12.1" height="12.1" rx="2.5"/></clipPath></defs><rect x="1.8" y="1.8" width="14.4" height="14.4" rx="3.6" stroke="currentColor" stroke-width="1.4"/><g clip-path="url(#mbc_d)"><path d="M2.2 8.2C6.2 6.2 11.2 10.2 15.8 8.4" stroke="currentColor" stroke-opacity=".5" stroke-width="1.05"/><path fill-rule="evenodd" fill="currentColor" d="M2 16V9.8c4.4 1.8 9.4-2.4 14-.4V16zM5.5 12.75a1.15 1.15 0 102.3 0 1.15 1.15 0 10-2.3 0z"/></g></svg>`;
   const renderMbGlyph = (id) => {
@@ -445,106 +445,296 @@
     `;
   }
 
-  /* ------------------------------------------------------------------ Synthetic Multi-Account Local Token Spend dataset (16 clients) */
+  /* ------------------------------------------------------------------ Synthetic Multi-Account Local Token Spend dataset (16 clients, 1:1 v2.2.1 schema) */
+  const CNY_RATE = 7.25;
+  const fmtMoney = (usd, cur, compact = false) => {
+    const v = cur === "cny" ? usd * CNY_RATE : usd;
+    const sym = cur === "cny" ? "¥" : "$";
+    if (v <= 0.0001) return `${sym}0.00`;
+    if (compact && v >= 1_000_000) return `${sym}${(v / 1_000_000).toFixed(2)}M`;
+    if (compact && v >= 100_000) return `${sym}${Math.round(v / 1000)}k`;
+    if (compact && v >= 1_000) return `${sym}${(v / 1_000).toFixed(1)}k`;
+    if (v < 0.01) return `${sym}${v.toFixed(3)}`;
+    if (v >= 1000) return `${sym}${Math.round(v).toLocaleString("en-US")}`;
+    if (v >= 100) return `${sym}${v.toFixed(1)}`;
+    return `${sym}${v.toFixed(2)}`;
+  };
+  const fmtCompactTok = (n) => {
+    if (n <= 0) return "0";
+    if (n >= 100_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
+    if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
+    if (n >= 100_000_000) return `${(n / 1_000_000).toFixed(0)}M`;
+    if (n >= 10_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+    if (n >= 10_000) return `${(n / 1_000).toFixed(1)}K`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(2)}K`;
+    return String(n);
+  };
+  const fmtYi = (n) => (n >= 100_000_000 ? `${(n / 100_000_000).toFixed(1)} 亿` : null);
+
+  // Client definitions mirroring TokenSpendClient accents
+  const SPEND_CLIENTS = {
+    codex: { short: "Codex", name: "Codex", hex: "#3E8C79" },
+    antigravity: { short: "Antigravity", name: "Antigravity", hex: "#5479B2" },
+    claude: { short: "Claude Code", name: "Claude Code", hex: "#AD6E54" },
+    kimicode: { short: "Kimi Code", name: "Kimi Code", hex: "#4B749F" },
+    cursor: { short: "Grok Build", name: "Grok Build", hex: "#7165AD" },
+    workbuddy: { short: "WorkBuddy", name: "WorkBuddy", hex: "#498596" },
+  };
+
+  // Multi-span realistic synthetic dataset (privacy-safe demo accounts, 0 unpriced)
   const SPEND_DATA = {
     today: {
-      usd: 18.40, tok: ["84.2M tok", "8,420 万"], saved: 31.60,
-      bars: [18, 24, 15, 38, 62, 74, 52, 88, 96, 68, 44, 79],
+      label: ["Today", "今日"],
+      usd: 18.42, promptUsd: 14.18, outputUsd: 4.24, saved: 34.60,
+      tokens: 84_200_000, events: 184, activeDays: 1, streak: 68, cacheHit: 95,
+      comp: [91, 5, 2, 2], // cacheRead, input, cacheWrite, output %
+      peakUnit: ["/h", "/h"],
+      axis: ["00:00", "06:00", "12:00", "18:00", "23:00"],
+      bars: [
+        [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0.22, 1.1e6],
+        [0.84, 4.2e6], [1.62, 7.6e6], [2.45, 11.4e6], [1.88, 8.9e6],
+        [0.92, 4.3e6], [1.74, 8.1e6], [2.68, 12.6e6], [2.12, 9.8e6],
+        [1.42, 6.4e6], [0.96, 4.1e6], [0.48, 2.2e6], [0.54, 2.3e6],
+        [0.36, 1.5e6], [0.19, 0.7e6], [0, 0], [0, 0],
+      ],
       tools: [
-        ["codex", "Codex", ["2 accounts", "2 个账号"], ["42.6M", "4,260 万"], 8.92],
-        ["antigravity", "Antigravity", ["AI Ultra", "AI Ultra"], ["24.1M", "2,410 万"], 5.18],
-        ["claude", "Claude Code", ["Max 20x", "Max 20x"], ["11.8M", "1,180 万"], 3.24],
-        ["cursor", "Grok Build", ["Ultra", "Ultra"], ["5.7M", "570 万"], 1.06],
+        { id: "codex", tokens: 42_600_000, usd: 8.94 },
+        { id: "antigravity", tokens: 24_100_000, usd: 5.18 },
+        { id: "claude", tokens: 11_800_000, usd: 3.24 },
+        { id: "kimicode", tokens: 5_700_000, usd: 1.06 },
       ],
       accounts: [
-        ["codex", "Codex · @dev", ["Active", "当前"], ["31.4M", "3,140 万"], 6.48],
-        ["antigravity", "Antigravity · studio@…", ["AI Ultra", "AI Ultra"], ["24.1M", "2,410 万"], 5.18],
-        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["11.8M", "1,180 万"], 3.24],
-        ["codex", "Codex · @work", ["Saved", "已归档"], ["11.2M", "1,120 万"], 2.44],
+        { key: "codex:dev", client: "codex", label: "@kalamos.dev", plan: "Pro Lite", active: true, tokens: 31_400_000, usd: 6.48 },
+        { key: "ag:studio", client: "antigravity", label: "studio@ag.dev", plan: "AI Ultra", active: true, tokens: 24_100_000, usd: 5.18 },
+        { key: "claude:team", client: "claude", label: "team@ag.dev", plan: "Max 20x", active: true, tokens: 11_800_000, usd: 3.24 },
+        { key: "codex:work", client: "codex", label: "@work.dev", plan: "Plus", active: false, tokens: 11_200_000, usd: 2.46 },
+        { key: "codex:lab", client: "codex", label: "@lab.dev", plan: "Plus", active: true, tokens: 0, usd: 0 },
+      ],
+      models: [
+        { name: "GPT-5.6 Codex", client: "codex", tokens: 42_600_000, usd: 8.94 },
+        { name: "Gemini 4 Pro", client: "antigravity", tokens: 24_100_000, usd: 5.18 },
+        { name: "Claude Opus 5.5", client: "claude", tokens: 11_800_000, usd: 3.24 },
+        { name: "Kimi K2.5", client: "kimicode", tokens: 5_700_000, usd: 1.06 },
       ],
     },
     "7d": {
-      usd: 142.80, tok: ["692M tok", "6.92 亿"], saved: 248.50,
-      bars: [42, 58, 76, 64, 92, 85, 100],
+      label: ["7d", "7天"],
+      usd: 142.80, promptUsd: 110.40, outputUsd: 32.40, saved: 268.50,
+      tokens: 692_000_000, events: 1_248, activeDays: 7, streak: 68, cacheHit: 96,
+      comp: [93, 4, 2, 1],
+      peakUnit: ["/d", "/日"],
+      axis: ["12/06", "12/09", "今天"],
+      bars: [
+        ["12/06", 14.2, 71e6], ["12/07", 18.6, 94e6], ["12/08", 22.8, 112e6],
+        ["12/09", 17.4, 86e6], ["12/10", 26.4, 128e6], ["12/11", 25.0, 117e6], ["12/12", 18.4, 84e6],
+      ],
       tools: [
-        ["codex", "Codex", ["2 accounts", "2 个账号"], ["348M", "3.48 亿"], 68.40],
-        ["antigravity", "Antigravity", ["2 accounts", "2 个账号"], ["196M", "1.96 亿"], 41.20],
-        ["claude", "Claude Code", ["Max 20x", "Max 20x"], ["94M", "9,400 万"], 24.10],
-        ["workbuddy", "WorkBuddy", ["Pro", "专业版"], ["54M", "5,400 万"], 9.10],
+        { id: "codex", tokens: 348_000_000, usd: 68.40 },
+        { id: "antigravity", tokens: 196_000_000, usd: 41.20 },
+        { id: "claude", tokens: 94_000_000, usd: 24.10 },
+        { id: "workbuddy", tokens: 54_000_000, usd: 9.10 },
       ],
       accounts: [
-        ["codex", "Codex · @dev", ["Active", "当前"], ["246M", "2.46 亿"], 48.90],
-        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["152M", "1.52 亿"], 32.10],
-        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["94M", "9,400 万"], 24.10],
-        ["codex", "Codex · @work", ["Saved", "已归档"], ["102M", "1.02 亿"], 19.50],
+        { key: "codex:dev", client: "codex", label: "@kalamos.dev", plan: "Pro Lite", active: true, tokens: 246_000_000, usd: 48.90 },
+        { key: "ag:studio", client: "antigravity", label: "studio@ag.dev", plan: "AI Ultra", active: true, tokens: 152_000_000, usd: 32.10 },
+        { key: "claude:team", client: "claude", label: "team@ag.dev", plan: "Max 20x", active: true, tokens: 94_000_000, usd: 24.10 },
+        { key: "codex:work", client: "codex", label: "@work.dev", plan: "Plus", active: false, tokens: 102_000_000, usd: 19.50 },
+        { key: "codex:lab", client: "codex", label: "@lab.dev", plan: "Plus", active: true, tokens: 0, usd: 0 },
+      ],
+      models: [
+        { name: "GPT-5.6 Codex", client: "codex", tokens: 348_000_000, usd: 68.40 },
+        { name: "Gemini 4 Pro", client: "antigravity", tokens: 196_000_000, usd: 41.20 },
+        { name: "Claude Opus 5.5", client: "claude", tokens: 94_000_000, usd: 24.10 },
+        { name: "Kimi K2.5", client: "workbuddy", tokens: 54_000_000, usd: 9.10 },
       ],
     },
     "30d": {
-      usd: 586.20, tok: ["3.14B tok", "31.4 亿"], saved: 1094.00,
-      bars: [34, 48, 52, 71, 66, 84, 59, 77, 92, 88, 63, 95, 81, 100],
+      label: ["30d", "30天"],
+      usd: 586.20, promptUsd: 454.80, outputUsd: 131.40, saved: 1124.00,
+      tokens: 3_140_000_000, events: 5_410, activeDays: 29, streak: 68, cacheHit: 97,
+      comp: [94, 3, 2, 1],
+      peakUnit: ["/d", "/日"],
+      axis: ["11/13", "11/28", "今天"],
+      bars: [
+        ["11/13", 12.4, 64e6], ["11/15", 16.8, 88e6], ["11/17", 15.2, 81e6], ["11/19", 24.1, 128e6],
+        ["11/21", 21.6, 114e6], ["11/23", 28.4, 152e6], ["11/25", 18.9, 98e6], ["11/27", 26.2, 141e6],
+        ["11/29", 31.8, 169e6], ["12/01", 29.4, 158e6], ["12/03", 20.5, 110e6], ["12/05", 33.4, 182e6],
+        ["12/07", 24.8, 134e6], ["12/09", 36.2, 196e6], ["12/11", 29.6, 161e6], ["12/12", 26.8, 145e6],
+      ],
       tools: [
-        ["codex", "Codex", ["SQLite + Live", "历史库+实时"], ["1.62B", "16.2 亿"], 284.50],
-        ["antigravity", "Antigravity", ["WAL + CLI", "WAL+CLI"], ["860M", "8.6 亿"], 168.90],
-        ["claude", "Claude Code", ["Max 20x", "Max 20x"], ["430M", "4.3 亿"], 96.40],
-        ["cursor", "Grok Build", ["v3.33+", "v3.33+"], ["230M", "2.3 亿"], 36.40],
+        { id: "codex", tokens: 1_620_000_000, usd: 284.50 },
+        { id: "antigravity", tokens: 860_000_000, usd: 168.90 },
+        { id: "claude", tokens: 430_000_000, usd: 96.40 },
+        { id: "cursor", tokens: 230_000_000, usd: 36.40 },
       ],
       accounts: [
-        ["codex", "Codex · @dev", ["Active", "当前"], ["1.18B", "11.8 亿"], 206.80],
-        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["640M", "6.4 亿"], 126.40],
-        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["430M", "4.3 亿"], 96.40],
-        ["codex", "Codex · @work", ["Saved", "已归档"], ["440M", "4.4 亿"], 77.70],
+        { key: "codex:dev", client: "codex", label: "@kalamos.dev", plan: "Pro Lite", active: true, tokens: 1_180_000_000, usd: 206.80 },
+        { key: "ag:studio", client: "antigravity", label: "studio@ag.dev", plan: "AI Ultra", active: true, tokens: 640_000_000, usd: 126.40 },
+        { key: "claude:team", client: "claude", label: "team@ag.dev", plan: "Max 20x", active: true, tokens: 430_000_000, usd: 96.40 },
+        { key: "codex:work", client: "codex", label: "@work.dev", plan: "Plus", active: false, tokens: 440_000_000, usd: 77.70 },
+        { key: "codex:lab", client: "codex", label: "@lab.dev", plan: "Plus", active: true, tokens: 0, usd: 0 },
+      ],
+      models: [
+        { name: "GPT-5.6 Codex", client: "codex", tokens: 1_620_000_000, usd: 284.50 },
+        { name: "Gemini 4 Pro", client: "antigravity", tokens: 860_000_000, usd: 168.90 },
+        { name: "Claude Opus 5.5", client: "claude", tokens: 430_000_000, usd: 96.40 },
+        { name: "Grok 4.2 Fast", client: "cursor", tokens: 230_000_000, usd: 36.40 },
       ],
     },
     ytd: {
-      usd: 4280.50, tok: ["68.8B tok", "688.2 亿"], saved: 8940.00,
-      bars: [22, 28, 35, 44, 51, 62, 58, 74, 83, 89, 94, 100],
+      label: ["This Year", "今年"],
+      usd: 4280.50, promptUsd: 3408.20, outputUsd: 872.30, saved: 8940.00,
+      tokens: 68_820_000_000, events: 42_810, activeDays: 229, streak: 68, cacheHit: 97,
+      comp: [95, 3, 1, 1],
+      peakUnit: ["/d", "/日"],
+      axis: ["01/04", "06/28", "今天"],
+      bars: [
+        ["01/04", 11.2, 180e6], ["01/22", 14.8, 240e6], ["02/09", 18.5, 290e6], ["02/27", 21.4, 340e6],
+        ["03/17", 17.6, 280e6], ["04/04", 26.8, 420e6], ["04/22", 31.2, 490e6], ["05/10", 29.4, 460e6],
+        ["05/28", 38.6, 610e6], ["06/15", 42.1, 670e6], ["07/03", 36.4, 580e6], ["07/21", 49.5, 790e6],
+        ["08/08", 54.2, 860e6], ["08/26", 46.8, 740e6], ["09/13", 61.4, 980e6], ["10/01", 67.8, 1080e6],
+        ["10/19", 58.2, 930e6], ["11/06", 74.6, 1190e6], ["11/24", 89.4, 1420e6], ["12/12", 79.8, 1280e6],
+      ],
       tools: [
-        ["codex", "Codex", ["3 accounts", "3 个账号"], ["41.2B", "412.0 亿"], 2390.00],
-        ["antigravity", "Antigravity", ["2 accounts", "2 个账号"], ["16.8B", "168.0 亿"], 1084.50],
-        ["claude", "Claude Code", ["2 accounts", "2 个账号"], ["7.4B", "74.2 亿"], 592.00],
-        ["kimicode", "Kimi Code + Others", ["13 clients", "其余13端"], ["3.4B", "34.0 亿"], 214.00],
+        { id: "codex", tokens: 41_200_000_000, usd: 2390.00 },
+        { id: "antigravity", tokens: 16_800_000_000, usd: 1084.50 },
+        { id: "claude", tokens: 7_420_000_000, usd: 592.00 },
+        { id: "kimicode", tokens: 3_400_000_000, usd: 214.00 },
       ],
       accounts: [
-        ["codex", "Codex · @dev", ["Active", "当前"], ["29.6B", "296.0 亿"], 1710.00],
-        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["12.4B", "124.0 亿"], 802.50],
-        ["codex", "Codex · @work", ["Saved", "已归档"], ["11.6B", "116.0 亿"], 680.00],
-        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["7.4B", "74.2 亿"], 592.00],
+        { key: "codex:dev", client: "codex", label: "@kalamos.dev", plan: "Pro Lite", active: true, tokens: 29_600_000_000, usd: 1710.00 },
+        { key: "ag:studio", client: "antigravity", label: "studio@ag.dev", plan: "AI Ultra", active: true, tokens: 12_400_000_000, usd: 802.50 },
+        { key: "codex:work", client: "codex", label: "@work.dev", plan: "Plus", active: false, tokens: 11_600_000_000, usd: 680.00 },
+        { key: "claude:team", client: "claude", label: "team@ag.dev", plan: "Max 20x", active: true, tokens: 7_420_000_000, usd: 592.00 },
+        { key: "codex:lab", client: "codex", label: "@lab.dev", plan: "Plus", active: true, tokens: 0, usd: 0 },
+      ],
+      models: [
+        { name: "GPT-5.6 Codex", client: "codex", tokens: 41_200_000_000, usd: 2390.00 },
+        { name: "Gemini 4 Pro", client: "antigravity", tokens: 16_800_000_000, usd: 1084.50 },
+        { name: "Claude Opus 5.5", client: "claude", tokens: 7_420_000_000, usd: 592.00 },
+        { name: "Kimi K2.5", client: "kimicode", tokens: 3_400_000_000, usd: 214.00 },
       ],
     },
     all: {
-      usd: 4862.90, tok: ["76.4B tok", "764.0 亿"], saved: 10120.00,
-      bars: [18, 25, 31, 42, 49, 60, 57, 72, 81, 88, 95, 100],
+      label: ["All", "All"],
+      usd: 4862.90, promptUsd: 3876.40, outputUsd: 986.50, saved: 10120.00,
+      tokens: 76_400_000_000, events: 49_260, activeDays: 274, streak: 68, cacheHit: 97,
+      comp: [95, 3, 1, 1],
+      peakUnit: ["/d", "/日"],
+      axis: ["10/18", "05/16", "今天"],
+      bars: [
+        ["10/18", 9.6, 150e6], ["11/12", 12.8, 200e6], ["12/08", 16.4, 260e6], ["01/04", 18.2, 290e6],
+        ["01/30", 22.6, 360e6], ["02/25", 20.4, 320e6], ["03/22", 28.9, 460e6], ["04/18", 34.2, 540e6],
+        ["05/14", 39.8, 630e6], ["06/09", 45.6, 730e6], ["07/05", 41.2, 660e6], ["07/31", 52.4, 830e6],
+        ["08/26", 58.6, 930e6], ["09/21", 64.2, 1020e6], ["10/17", 69.8, 1110e6], ["11/12", 78.4, 1250e6],
+        ["11/28", 89.4, 1420e6], ["12/12", 82.1, 1310e6],
+      ],
       tools: [
-        ["codex", "Codex", ["state_5 + Live", "全量去重"], ["45.8B", "458.0 亿"], 2680.40],
-        ["antigravity", "Antigravity", ["1,040 WAL DBs", "1,040 库"], ["18.6B", "186.0 亿"], 1240.20],
-        ["claude", "Claude Code", ["2 accounts", "2 个账号"], ["8.2B", "82.0 亿"], 688.30],
-        ["workbuddy", "WorkBuddy + 12 CLI", ["16 families", "共16类端"], ["3.8B", "38.0 亿"], 254.00],
+        { id: "codex", tokens: 45_800_000_000, usd: 2680.40 },
+        { id: "antigravity", tokens: 18_600_000_000, usd: 1240.20 },
+        { id: "claude", tokens: 8_200_000_000, usd: 688.30 },
+        { id: "workbuddy", tokens: 3_800_000_000, usd: 254.00 },
       ],
       accounts: [
-        ["codex", "Codex · @dev", ["Active", "当前"], ["32.9B", "329.0 亿"], 1924.00],
-        ["antigravity", "Antigravity · studio@…", ["Active", "当前"], ["13.8B", "138.0 亿"], 918.20],
-        ["codex", "Codex · @work", ["Saved", "已归档"], ["12.9B", "129.0 亿"], 756.40],
-        ["claude", "Claude · team@…", ["Max 20x", "Max 20x"], ["8.2B", "82.0 亿"], 688.30],
+        { key: "codex:dev", client: "codex", label: "@kalamos.dev", plan: "Pro Lite", active: true, tokens: 32_900_000_000, usd: 1924.00 },
+        { key: "ag:studio", client: "antigravity", label: "studio@ag.dev", plan: "AI Ultra", active: true, tokens: 13_800_000_000, usd: 918.20 },
+        { key: "codex:work", client: "codex", label: "@work.dev", plan: "Plus", active: false, tokens: 12_900_000_000, usd: 756.40 },
+        { key: "claude:team", client: "claude", label: "team@ag.dev", plan: "Max 20x", active: true, tokens: 8_200_000_000, usd: 688.30 },
+        { key: "codex:lab", client: "codex", label: "@lab.dev", plan: "Plus", active: true, tokens: 0, usd: 0 },
+      ],
+      models: [
+        { name: "GPT-5.6 Codex", client: "codex", tokens: 45_800_000_000, usd: 2680.40 },
+        { name: "Gemini 4 Pro", client: "antigravity", tokens: 18_600_000_000, usd: 1240.20 },
+        { name: "Claude Opus 5.5", client: "claude", tokens: 8_200_000_000, usd: 688.30 },
+        { name: "Kimi K2.5 + 12 CLI", client: "workbuddy", tokens: 3_800_000_000, usd: 254.00 },
       ],
     },
   };
-  const fmtMoney = (usd, cur) => {
-    const v = cur === "cny" ? usd * 7.24 : usd;
-    const sym = cur === "cny" ? "¥" : "$";
-    return v >= 1000 ? `${sym}${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : `${sym}${v.toFixed(2)}`;
-  };
 
-  /* ------------------------------------------------------------------ reusable MenuBarPopoverView component (Quota | Spend) */
+  const SPEND_AUDIT_ROWS = [
+    { client: "codex", files: 1248, events: 24180, dropped: 11420, tokens: 45_800_000_000, usd: 2680.40, note: ["state_5 + Live", "历史库+实时"] },
+    { client: "antigravity", files: 1042, events: 13640, dropped: 4890, tokens: 18_600_000_000, usd: 1240.20, note: ["WAL immutable=1", "WAL 只读回补"] },
+    { client: "claude", files: 618, events: 7820, dropped: 1710, tokens: 8_200_000_000, usd: 688.30, note: ["1h cache tiers", "完整核验"] },
+    { client: "kimicode", files: 312, events: 3620, dropped: 400, tokens: 3_800_000_000, usd: 254.00, note: ["+12 CLI families", "含其余12端"] },
+  ];
+
+  // Derive filtered view consistently for both MenuBarTokenSpendView & TokenSpendDetailSheet
+  function computeSpendView(spanKey, clientFilter, accountFilter) {
+    const base = SPEND_DATA[spanKey] || SPEND_DATA.ytd;
+    const accObj = accountFilter ? base.accounts.find((a) => a.key === accountFilter) : null;
+    const activeClient = clientFilter || (accObj ? accObj.client : null);
+    let usd = base.usd, tokens = base.tokens, saved = base.saved, ratio = 1;
+    let promptUsd = base.promptUsd, outputUsd = base.outputUsd, events = base.events;
+
+    if (accObj) {
+      usd = accObj.usd;
+      tokens = accObj.tokens;
+      ratio = base.tokens > 0 ? accObj.tokens / base.tokens : 0;
+      saved = base.saved * ratio;
+      promptUsd = base.promptUsd * ratio;
+      outputUsd = base.outputUsd * ratio;
+      events = accObj.tokens > 0 ? Math.max(1, Math.round(base.events * ratio)) : 0;
+    } else if (clientFilter) {
+      const toolObj = base.tools.find((x) => x.id === clientFilter);
+      if (toolObj) {
+        usd = toolObj.usd;
+        tokens = toolObj.tokens;
+        ratio = base.tokens > 0 ? toolObj.tokens / base.tokens : 0;
+        saved = base.saved * ratio;
+        promptUsd = base.promptUsd * ratio;
+        outputUsd = base.outputUsd * ratio;
+        events = Math.max(1, Math.round(base.events * ratio));
+      }
+    }
+
+    const models = accObj
+      ? (accObj.tokens > 0 ? base.models.filter((m) => m.client === accObj.client).map((m) => ({
+          ...m,
+          usd: accObj.usd,
+          tokens: accObj.tokens,
+        })) : [])
+      : (clientFilter ? base.models.filter((m) => m.client === clientFilter) : base.models);
+
+    const bars = base.bars.map((b) => {
+      if (spanKey === "today") return [b[0] * ratio, Math.round(b[1] * ratio)];
+      return [b[0], b[1] * ratio, Math.round(b[2] * ratio)];
+    });
+
+    return {
+      base,
+      accObj,
+      activeClient,
+      usd,
+      promptUsd,
+      outputUsd,
+      saved,
+      tokens,
+      events,
+      ratio,
+      models,
+      bars,
+      unfilteredUsd: base.usd,
+      unfilteredTokens: base.tokens,
+      hasFilter: Boolean(clientFilter || accountFilter),
+    };
+  }
+
+  /* ------------------------------------------------------------------ reusable MenuBarPopoverView component (1:1 v2.2.1 Quota | Spend) */
   const ICON_REFRESH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M13.2 8a5.2 5.2 0 11-1.5-3.7M13.2 2.8v2.9h-2.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const ICON_SLIDERS = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="#212228"/><circle cx="10.5" cy="8" r="1.4" fill="#212228"/><circle cx="6.8" cy="11.5" r="1.4" fill="#212228"/></svg>`;
   const ICON_POWER = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><path d="M8 2.4v5.2M4.6 4.3a5.2 5.2 0 106.8 0"/></svg>`;
+  const ICON_SHIELD = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l5 2.1v3.7c0 3.2-2.1 5.6-5 6.6-2.9-1-5-3.4-5-6.6V3.9l5-2.1z"/><path d="M5.7 8.1l1.6 1.6 3.1-3.2"/></svg>`;
 
   function mountPopover(mountEl, opts = {}) {
     const state = {
       tab: opts.initialTab || "quota",
       span: "ytd",
-      group: "accounts",
+      group: opts.initialGroup || "clients",
       cur: "usd",
+      clientFilter: null,
+      accountFilter: null,
+      hoveredBar: null,
       selected: opts.initial || "antigravity",
       running: true,
       paused: new Set(POPOVER_ORDER.filter((id) => SNAPSHOTS[id].defaultPaused)),
@@ -552,12 +742,6 @@
 
     mountEl.innerHTML = `
       <div class="mbp${opts.staticSurface ? " mbp-static" : ""}">
-        <div class="mbp-modebar">
-          <div class="mbp-mseg" role="tablist">
-            <button type="button" data-mbp-tab="quota"></button>
-            <button type="button" data-mbp-tab="spend"></button>
-          </div>
-        </div>
         <div class="mbp-top" data-mbp-pane="quota">
           <div class="mbp-left">
             <div class="mbp-list">
@@ -588,6 +772,10 @@
         <div class="mbp-foot">
           <button type="button" class="mbp-cbtn" data-mbp-toggle><span class="mbp-sdot"></span><span data-mbp-runlbl></span></button>
           <button type="button" class="mbp-cbtn" data-mbp-refresh-all>${ICON_REFRESH}<span data-mbp-reflbl></span></button>
+          <div class="mbp-mseg" role="tablist">
+            <button type="button" data-mbp-tab="quota"></button>
+            <button type="button" data-mbp-tab="spend"></button>
+          </div>
           <span class="mbp-spacer"></span>
           <button type="button" class="mbp-cbtn" data-mbp-settings>${ICON_SLIDERS}<span data-mbp-setlbl></span></button>
           <button type="button" class="mbp-ibtn" data-mbp-power aria-label="Close">${ICON_POWER}</button>
@@ -612,53 +800,244 @@
       spendPane.hidden = state.tab !== "spend";
     }
 
+    function buildChartCaption(v) {
+      const zh = lang === "zh";
+      if (state.span === "today") {
+        if (state.hoveredBar !== null && v.bars[state.hoveredBar]) {
+          const hr = String(state.hoveredBar).padStart(2, "0");
+          const [cost, tok] = v.bars[state.hoveredBar];
+          return `${hr}:00–${hr}:59 · ${fmtMoney(cost, state.cur)} · ${fmtCompactTok(tok)}`;
+        }
+        return zh ? `今日 24 小时节奏 · ${v.events} 次请求` : `Today 24h pace · ${v.events} requests`;
+      }
+      if (state.hoveredBar !== null && v.bars[state.hoveredBar]) {
+        const [dt, cost, tok] = v.bars[state.hoveredBar];
+        return `${dt} · ${fmtMoney(cost, state.cur)} · ${fmtCompactTok(tok)}`;
+      }
+      const avg = v.usd / Math.max(1, v.base.activeDays);
+      return zh
+        ? `活跃日均 ${fmtMoney(avg, state.cur)} · 连续 ${v.base.streak} 天`
+        : `Active avg ${fmtMoney(avg, state.cur)}/d · ${v.base.streak}d streak`;
+    }
+
     function syncSpend() {
       if (state.tab !== "spend") return;
-      const d = SPEND_DATA[state.span];
+      const zh = lang === "zh";
+      const v = computeSpendView(state.span, state.clientFilter, state.accountFilter);
       const spanDefs = [
         ["today", ["Today", "今日"]],
         ["7d", ["7d", "7天"]],
         ["30d", ["30d", "30天"]],
-        ["ytd", ["This Year", "今年"]],
+        ["ytd", ["Year", "今年"]],
         ["all", ["All", "All"]],
       ];
-      const list = state.group === "accounts" ? d.accounts : d.tools;
-      const savLbl = lang === "zh"
-        ? `缓存省 ${fmtMoney(d.saved, state.cur)}`
-        : `Cache saved ${fmtMoney(d.saved, state.cur)}`;
+      const yi = zh ? fmtYi(v.tokens) : null;
+      const tokMain = `${fmtCompactTok(v.tokens)}${yi ? ` (${yi})` : ""}${v.hasFilter ? "" : " tokens"}`;
+      const savTxt = v.saved >= 0.01
+        ? (zh ? `缓存省 ${fmtMoney(v.saved, state.cur, true)}` : `Saved ${fmtMoney(v.saved, state.cur, true)}`)
+        : "";
+
+      const peakVal = state.span === "today"
+        ? Math.max(...v.bars.map((b) => b[0]), 0)
+        : Math.max(...v.bars.map((b) => b[1]), 0);
+      const peakTxt = peakVal > 0
+        ? `${zh ? "峰值" : "Peak"} ${fmtMoney(peakVal, state.cur, true)}${bi(v.base.peakUnit)}`
+        : "";
+      const barHex = v.activeClient
+        ? SPEND_CLIENTS[v.activeClient].hex
+        : (state.span === "today" ? "#478577" : "#587BA3");
+      const maxBar = Math.max(peakVal, 0.0001);
+      const maxTool = Math.max(...v.base.tools.map((x) => x.usd), 0.001);
+      const maxAccTok = Math.max(...v.base.accounts.map((x) => x.tokens), 1);
+      const [cCR, cIn, cCW, cOut] = v.base.comp;
+      const axisTicks = state.span === "today"
+        ? v.base.axis
+        : v.base.axis.map((x) => (x === "今天" && !zh ? "Today" : x));
+
       spendPane.innerHTML = `
-        <div class="mbp-sp-bar">
-          <div class="mbp-spans">${spanDefs.map(([k, l]) => `<button type="button" data-sp-span="${k}" class="${k === state.span ? "on" : ""}">${bi(l)}</button>`).join("")}</div>
-          <div class="mbp-gseg">
-            <button type="button" data-sp-grp="tools" class="${state.group === "tools" ? "on" : ""}">${lang === "zh" ? "按工具" : "Tools"}</button>
-            <button type="button" data-sp-grp="accounts" class="${state.group === "accounts" ? "on" : ""}">${lang === "zh" ? "按账号" : "Accounts"}</button>
+        <div class="mbp-sp-head">
+          <div class="mbp-sp-row1">
+            <div class="mbp-sp-money">
+              <b>${fmtMoney(v.usd, state.cur)}</b>
+              <button type="button" class="mbp-cur" data-sp-cur title="${zh ? "切换 USD / CNY（1 USD = 7.25 CNY）" : "Toggle USD / CNY (1 USD = 7.25 CNY)"}">${state.cur.toUpperCase()}</button>
+              ${savTxt ? `<span class="mbp-sp-sav">${savTxt}</span>` : ""}
+            </div>
+            <div class="mbp-spans">
+              ${spanDefs.map(([k, l]) => `<button type="button" data-sp-span="${k}" class="${k === state.span ? "on" : ""}">${bi(l)}</button>`).join("")}
+            </div>
           </div>
-          <button type="button" class="mbp-cur" data-sp-cur>${state.cur === "usd" ? "USD $" : "CNY ¥"}</button>
+          <div class="mbp-sp-row2">
+            <span class="mbp-sp-tokline">${tokMain}</span>
+            ${!v.hasFilter ? `<span class="mbp-sp-sep">·</span><span class="mbp-sp-hit">${zh ? `命中 ${v.base.cacheHit}%` : `${v.base.cacheHit}% cache`}</span>` : ""}
+            ${state.clientFilter ? `<button type="button" class="mbp-sp-chip" data-sp-clear="client"><i style="background:${SPEND_CLIENTS[state.clientFilter].hex}"></i><span>${SPEND_CLIENTS[state.clientFilter].short}</span><em>×</em></button>` : ""}
+            ${v.accObj ? `<button type="button" class="mbp-sp-chip" data-sp-clear="account"><span>${v.accObj.label}</span><em>×</em></button>` : ""}
+            ${v.hasFilter && v.unfilteredTokens > v.tokens ? `<span class="mbp-sp-ledger">· ${zh ? "总账" : "Total"} ${fmtMoney(v.unfilteredUsd, state.cur, true)}</span>` : ""}
+          </div>
         </div>
-        <div class="mbp-sp-hero">
-          <div class="mbp-sp-tot"><b>${fmtMoney(d.usd, state.cur)}</b><span>${bi(d.tok)}</span></div>
-          <span class="mbp-sp-sav">✦ ${savLbl}</span>
+
+        <div class="mbp-sp-chart">
+          <div class="mbp-sp-cap">
+            <span class="mbp-sp-capl${state.hoveredBar !== null ? " hi" : ""}" data-sp-capl>${buildChartCaption(v)}</span>
+            <span class="mbp-sp-capr">${peakTxt}</span>
+          </div>
+          <div class="mbp-sp-bars${state.span === "today" ? " hourly" : ""}" style="--sp-bar:${barHex}">
+            ${v.bars.map((b, idx) => {
+              const val = state.span === "today" ? b[0] : b[1];
+              const hPct = val > 0 ? Math.max(12, Math.round((val / maxBar) * 100)) : 5;
+              const isLast = idx === v.bars.length - 1 && state.span !== "today";
+              return `<span class="mbp-sp-barcol${val <= 0 ? " zero" : ""}${isLast ? " last" : ""}${state.hoveredBar === idx ? " on" : ""}" data-sp-bar="${idx}"><i style="height:${hPct}%"></i></span>`;
+            }).join("")}
+          </div>
+          <div class="mbp-sp-axis">${axisTicks.map((x) => `<span>${x}</span>`).join("")}</div>
         </div>
-        <div class="mbp-sp-bars">${d.bars.map((h) => `<i style="height:${Math.max(14, h)}%"></i>`).join("")}</div>
-        <div class="mbp-sp-list">
-          ${list.map(([ico, name, tag, tok, usd]) => `
-            <div class="mbp-sp-row">
-              <img src="${ICON(ico)}" alt="" draggable="false" />
-              <span class="mbp-sp-rname">${name}</span>
-              <span class="mbp-sp-rtag">${bi(tag)}</span>
-              <span class="mbp-sp-rtok">${bi(tok)}</span>
-              <span class="mbp-sp-rcost">${fmtMoney(usd, state.cur)}</span>
-            </div>`).join("")}
+
+        <div class="mbp-sp-split">
+          <div class="mbp-sp-col-l">
+            <div class="mbp-sp-colh">
+              <div class="mbp-gseg">
+                <button type="button" data-sp-grp="clients" class="${state.group === "clients" ? "on" : ""}">${zh ? "按工具" : "Tools"}</button>
+                <button type="button" data-sp-grp="accounts" class="${state.group === "accounts" ? "on" : ""}">${zh ? "按账号" : "Accounts"}</button>
+              </div>
+              <span class="mbp-sp-cnt">${state.group === "clients" ? (zh ? "16 项" : "16") : (zh ? `${v.base.accounts.length} 号` : `${v.base.accounts.length}`)}</span>
+            </div>
+            <div class="mbp-sp-scroll">
+              ${state.group === "clients"
+                ? v.base.tools.map((item) => {
+                    const meta = SPEND_CLIENTS[item.id];
+                    const sel = state.clientFilter === item.id;
+                    const w = Math.max(4, Math.round((item.usd / maxTool) * 100));
+                    return `
+                      <button type="button" class="mbp-sp-item${sel ? " on" : ""}" data-sp-tool="${item.id}">
+                        <span class="mbp-sp-itop">
+                          <i class="mbp-sp-dot" style="background:${meta.hex}"></i>
+                          <span class="mbp-sp-iname">${meta.short}</span>
+                          <span class="mbp-sp-ival">${fmtMoney(item.usd, state.cur)}</span>
+                        </span>
+                        <span class="mbp-sp-ibar"><em style="width:${w}%;background:${meta.hex}"></em></span>
+                      </button>`;
+                  }).join("")
+                : v.base.accounts.map((acc) => {
+                    const meta = SPEND_CLIENTS[acc.client];
+                    const sel = state.accountFilter === acc.key;
+                    const w = acc.tokens > 0 ? Math.max(4, Math.round((acc.tokens / maxAccTok) * 100)) : 0;
+                    const rightVal = acc.tokens > 0
+                      ? `<span class="mbp-sp-atoks">${fmtCompactTok(acc.tokens)}</span><span class="mbp-sp-ival">${fmtMoney(acc.usd, state.cur, true)}</span>`
+                      : `<span class="mbp-sp-zero${acc.active ? " act" : ""}">${acc.active ? (zh ? "当前 · 0" : "Active · 0") : (zh ? "已录 · 0" : "Saved · 0")}</span>`;
+                    return `
+                      <button type="button" class="mbp-sp-item${sel ? " on" : ""}" data-sp-acc="${acc.key}">
+                        <span class="mbp-sp-itop">
+                          <i class="mbp-sp-dot" style="background:${meta.hex}"></i>
+                          <span class="mbp-sp-iname${acc.active ? " act" : ""}">${acc.label}</span>
+                          ${acc.active && acc.tokens > 0 ? `<i class="mbp-sp-actdot"></i>` : ""}
+                          <span class="mbp-sp-rpair">${rightVal}</span>
+                        </span>
+                        <span class="mbp-sp-ibar"><em style="width:${w}%;background:${acc.active && acc.tokens === 0 ? "#478577" : meta.hex}"></em></span>
+                      </button>`;
+                  }).join("")}
+            </div>
+          </div>
+
+          <div class="mbp-sp-col-r">
+            <div class="mbp-sp-colh">
+              <span class="mbp-sp-rh">${zh ? "主力模型" : "Top Models"}</span>
+              <span class="mbp-sp-rsub">${zh ? "牌价折算" : "API Equiv."}</span>
+            </div>
+            ${v.models.length === 0
+              ? `<div class="mbp-sp-empty"><b>${zh ? "该账号在此时间段暂无本地消耗" : "No local spend yet in this span"}</b><span>${zh ? "账号已识别并纳入本机账本，产生新对话后自动独立累计。" : "Account tracked in local ledger; future sessions accrue automatically."}</span></div>`
+              : `<div class="mbp-sp-models">
+                  ${v.models.slice(0, 4).map((m) => `
+                    <div class="mbp-sp-mrow">
+                      <span>${m.name}</span>
+                      <b>${fmtMoney(m.usd, state.cur)}</b>
+                    </div>`).join("")}
+                </div>
+                <div class="mbp-sp-comp">
+                  <div class="mbp-sp-cbar">
+                    <i style="width:${cCR}%;background:#478577"></i>
+                    <i style="width:${cCW}%;background:#C67A52"></i>
+                    <i style="width:${cIn}%;background:#587BA3"></i>
+                    <i style="width:${cOut}%;background:#857599"></i>
+                  </div>
+                  <div class="mbp-sp-cleg">
+                    <span><i style="background:#478577"></i>${zh ? "缓读" : "CR"} ${cCR}%</span>
+                    <span><i style="background:#587BA3"></i>${zh ? "输入" : "In"} ${cIn}%</span>
+                    <span><i style="background:#C67A52"></i>${zh ? "缓写" : "CW"} ${cCW}%</span>
+                    <span><i style="background:#857599"></i>${zh ? "输出" : "Out"} ${cOut}%</span>
+                  </div>
+                </div>`}
+          </div>
+        </div>
+
+        <div class="mbp-sp-foot">
+          <span class="mbp-sp-honest">${ICON_SHIELD}<span>${zh ? "API 牌价折算 · 全库日志已去重 18,420 条" : "API list-price equiv · 18,420 dupes removed"}</span></span>
+          <button type="button" class="mbp-sp-detail" data-sp-detail>${zh ? "详表与校验 ↗" : "Audit Sheet ↗"}</button>
         </div>`;
     }
 
+    spendPane.addEventListener("pointermove", (e) => {
+      const col = e.target.closest("[data-sp-bar]");
+      const next = col ? Number(col.dataset.spBar) : null;
+      if (next !== state.hoveredBar) {
+        state.hoveredBar = next;
+        const cap = $("[data-sp-capl]", spendPane);
+        if (cap) {
+          const v = computeSpendView(state.span, state.clientFilter, state.accountFilter);
+          cap.textContent = buildChartCaption(v);
+          cap.classList.toggle("hi", next !== null);
+        }
+        $$(".mbp-sp-barcol", spendPane).forEach((el, i) => el.classList.toggle("on", i === next));
+      }
+    });
+    spendPane.addEventListener("pointerleave", () => {
+      if (state.hoveredBar !== null) {
+        state.hoveredBar = null;
+        const cap = $("[data-sp-capl]", spendPane);
+        if (cap) {
+          const v = computeSpendView(state.span, state.clientFilter, state.accountFilter);
+          cap.textContent = buildChartCaption(v);
+          cap.classList.remove("hi");
+        }
+        $$(".mbp-sp-barcol.on", spendPane).forEach((el) => el.classList.remove("on"));
+      }
+    });
+
     spendPane.addEventListener("click", (e) => {
       const sb = e.target.closest("[data-sp-span]");
-      if (sb) { if (opts.onInteract) opts.onInteract(); state.span = sb.dataset.spSpan; syncSpend(); return; }
+      if (sb) { if (opts.onInteract) opts.onInteract(); state.span = sb.dataset.spSpan; state.hoveredBar = null; syncSpend(); return; }
       const gb = e.target.closest("[data-sp-grp]");
       if (gb) { if (opts.onInteract) opts.onInteract(); state.group = gb.dataset.spGrp; syncSpend(); return; }
       const cb = e.target.closest("[data-sp-cur]");
-      if (cb) { if (opts.onInteract) opts.onInteract(); state.cur = state.cur === "usd" ? "cny" : "usd"; syncSpend(); }
+      if (cb) { if (opts.onInteract) opts.onInteract(); state.cur = state.cur === "usd" ? "cny" : "usd"; syncSpend(); return; }
+      const tb = e.target.closest("[data-sp-tool]");
+      if (tb) {
+        if (opts.onInteract) opts.onInteract();
+        const tid = tb.dataset.spTool;
+        state.clientFilter = state.clientFilter === tid ? null : tid;
+        state.accountFilter = null;
+        syncSpend();
+        return;
+      }
+      const ab = e.target.closest("[data-sp-acc]");
+      if (ab) {
+        if (opts.onInteract) opts.onInteract();
+        const key = ab.dataset.spAcc;
+        state.accountFilter = state.accountFilter === key ? null : key;
+        syncSpend();
+        return;
+      }
+      const clr = e.target.closest("[data-sp-clear]");
+      if (clr) {
+        if (opts.onInteract) opts.onInteract();
+        if (clr.dataset.spClear === "client") state.clientFilter = null;
+        if (clr.dataset.spClear === "account") state.accountFilter = null;
+        syncSpend();
+        return;
+      }
+      if (e.target.closest("[data-sp-detail]")) {
+        if (opts.onInteract) opts.onInteract();
+        const lc = $("#ledgerCard");
+        if (lc) lc.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     });
 
     tabBtns.forEach((b) => b.addEventListener("click", () => {
@@ -738,6 +1117,11 @@
         });
       } else {
         const wins = s.windows || [];
+        const multiAcctMap = { codex: 3, antigravity: 2 };
+        const multiCnt = multiAcctMap[id];
+        const multiBtn = multiCnt
+          ? `<button type="button" class="mbp-macct" data-mbp-open-acct="${id}"><span>${lang === "zh" ? `已识别 ${multiCnt} 个账号 · 旧号保留累加 · 花费明细 ↗` : `${multiCnt} accounts tracked · history preserved · Spend ↗`}</span></button>`
+          : "";
         bodyEl.innerHTML = wins.map(([lbl, pct, cd, pri, customVal]) => `
           <div class="mbp-mrow${pri ? " pri" : ""}">
             <div class="mbp-mline">
@@ -746,7 +1130,19 @@
               <span class="mbp-mcd">${bi(cd)}</span>
             </div>
             <div class="mbp-bar" style="${barStyle(pct, hex)}"><i style="width:${animateBars ? 6 : clamp(pct, 4, 100)}%" data-target-w="${clamp(pct, 4, 100)}"></i></div>
-          </div>`).join("") + (s.note ? `<div class="mbp-sub" style="--sub-accent:${hex}"><i>✦</i><span>${bi(s.note)}</span></div>` : "");
+          </div>`).join("") + (s.note ? `<div class="mbp-sub" style="--sub-accent:${hex}"><i>✦</i><span>${bi(s.note)}</span></div>` : "") + multiBtn;
+
+        const maBtn = $("[data-mbp-open-acct]", bodyEl);
+        if (maBtn) {
+          maBtn.addEventListener("click", () => {
+            if (opts.onInteract) opts.onInteract();
+            state.tab = "spend";
+            state.group = "accounts";
+            state.clientFilter = maBtn.dataset.mbpOpenAcct;
+            state.accountFilter = null;
+            render(false);
+          });
+        }
 
         if (animateBars) {
           requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1126,14 +1522,16 @@
     if (ctxMenu && ctxMenu.classList.contains("open")) renderCtxMenu();
   }
 
+  let ctxRunning = true;
+
   function renderCtxMenu() {
     if (!ctxMenu) return;
     const sLbls = lang === "zh" ? { 16: "小", 18: "标准", 20: "大" } : { 16: "S", 18: "Std", 20: "L" };
     ctxMenu.innerHTML = `
       <div class="ctx-panel">
         <div class="ctx-head">
-          <span class="ctx-brand"><i></i>AgentGauge</span>
-          <span class="ctx-ver">v2.2.1 ↻</span>
+          <span class="ctx-brand"><b>AgentGauge</b><em>v2.2.1</em></span>
+          <button type="button" class="ctx-status${ctxRunning ? " on" : ""}" data-ctx-run><i></i>${ctxRunning ? (lang === "zh" ? "运行中" : "Running") : (lang === "zh" ? "已暂停" : "Paused")}</button>
         </div>
         <div class="ctx-sec-lbl"><span>${lang === "zh" ? "快捷图标" : "Quick Icons"}</span><span>6×2</span></div>
         <div class="ctx-qgrid">
@@ -1164,6 +1562,7 @@
     ctxMenu.addEventListener("click", (e) => {
       e.stopPropagation();
       userTouched();
+      if (e.target.closest("[data-ctx-run]")) { ctxRunning = !ctxRunning; renderCtxMenu(); return; }
       const ico = e.target.closest("[data-ctx-ico]");
       if (ico) { applyMenuBarIcon(ico.dataset.ctxIco, null); return; }
       const sz = e.target.closest("[data-ctx-sz]");
@@ -1395,7 +1794,7 @@
   setBentoHover("antigravity");
 
   // Card 2: Full interactive MenuBarPopoverView inside Bento (defaults to Multi-Account Spend tab!)
-  mountPopover($("#bentoPopMount"), { staticSurface: true, initial: "cursor", initialTab: "spend" });
+  mountPopover($("#bentoPopMount"), { staticSurface: true, initial: "codex", initialTab: "spend", initialGroup: "accounts" });
   const bentoPopArt = $("#bentoPopArt");
   const bentoPopScale = $("#bentoPopScale");
   function fitBentoPop() {
@@ -1406,62 +1805,232 @@
   }
   new ResizeObserver(fitBentoPop).observe(bentoPopArt);
 
-  // Card 2B: Multi-Account Persistent Spend Ledger & 90-Day Frosted Audit Window
+  // Card 2B: Interactive 1:1 TokenSpendDetailSheet (4 KPI tiles + 16-week Braun Quantile Heatmap + Multi-Account Grid + Audit)
   const ledgerMount = $("#bentoLedgerMount");
-  const HEAT_PATTERN = [
-    0,1,0,2,1,0,1,2,3,1,0,2,2,3,1,2,4,3,2,1,2,3,
-    1,2,1,3,2,1,2,3,4,2,1,3,3,4,2,3,4,4,3,2,3,4,
-    0,1,2,2,3,2,3,2,3,4,3,2,4,3,4,4,3,4,4,3,4,4,
-    1,2,3,1,2,3,4,3,2,3,4,4,3,4,3,4,4,3,4,4,4,4,
+  const ledgerState = { span: "ytd", cur: "usd", accountFilter: null, hoveredCell: null };
+
+  // 16 weeks × 7 days = 112 days (column-major: week 0..15, day 0..6) matching BraunHeatmapSection
+  const HEAT_16W = [
+    [0,1,1,0,2,1,0], [1,1,2,1,2,0,1], [0,2,1,2,3,1,1], [1,2,2,1,3,2,0],
+    [1,2,3,2,2,1,1], [2,1,2,3,4,2,1], [1,3,2,2,3,2,2], [2,3,3,2,4,3,1],
+    [1,2,3,4,3,2,2], [2,3,4,3,4,2,2], [2,2,3,4,3,3,2], [3,4,3,2,4,3,2],
+    [2,3,4,4,3,3,2], [3,4,3,4,4,2,3], [3,4,4,3,4,3,3], [4,3,4,4,4,3,4],
   ];
+  const heatDayMeta = (w, d) => {
+    const daysAgo = (15 - w) * 7 + (6 - d);
+    const dt = new Date(2026, 11, 12 - daysAgo);
+    const ymd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    const lv = HEAT_16W[w][d];
+    const cost = lv === 0 ? 0 : [0, 8.4, 21.6, 44.8, 76.2][lv] + ((w * 7 + d) % 5) * 1.3;
+    const tok = Math.round(cost * 16_100_000);
+    return { ymd, lv, cost, tok };
+  };
+
   function renderBentoLedger() {
     if (!ledgerMount) return;
     const zh = lang === "zh";
+    const v = computeSpendView(ledgerState.span, null, ledgerState.accountFilter);
+    const spanDefs = [
+      ["today", ["Today", "今日"]],
+      ["7d", ["7d", "7天"]],
+      ["30d", ["30d", "30天"]],
+      ["ytd", ["Year", "今年"]],
+      ["all", ["All", "All"]],
+    ];
+    const spanLbl = bi(v.base.label);
+    const yi = zh ? fmtYi(v.tokens) : null;
+    const tokSub = zh
+      ? `${yi ? `${yi} · ` : ""}${v.events.toLocaleString("en-US")} 次去重请求`
+      : `${v.events.toLocaleString("en-US")} deduped turns`;
+    const maxAccTok = Math.max(...v.base.accounts.map((a) => a.tokens), 1);
+
+    let heatRightHTML = "";
+    if (ledgerState.hoveredCell) {
+      const m = heatDayMeta(ledgerState.hoveredCell[0], ledgerState.hoveredCell[1]);
+      heatRightHTML = `<span class="ldg-hread">${m.ymd} · ${fmtMoney(m.cost * v.ratio, ledgerState.cur)} · ${fmtCompactTok(Math.round(m.tok * v.ratio))}</span>`;
+    } else {
+      heatRightHTML = `
+        <span class="ldg-hleg">
+          <em>${zh ? "低" : "Low"}</em>
+          <i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i>
+          <em>${zh ? "高" : "High"}</em>
+        </span>`;
+    }
+
     ledgerMount.innerHTML = `
       <div class="ldg-win">
         <div class="ldg-head">
-          <div class="ldg-title">
+          <div class="ldg-title-wrap">
             <span class="ldg-dots"><i></i><i></i><i></i></span>
-            <span>${zh ? "本地 Token 花费与去重校验" : "Local Token Spend & Dedup Audit"}</span>
+            <div class="ldg-title-text">
+              <b>${zh ? "本地 Token 花费与统计校验" : "Local Token Spend & Dedup Audit"}</b>
+              <span>${zh ? "本机直读日志 · 按公开 API 牌价折算（非实付账单）" : "100% local logs · public API list-price equivalent"}</span>
+            </div>
           </div>
-          <div class="ldg-badges">
-            <span class="ldg-pill">${zh ? "16 类客户端" : "16 Clients"}</span>
-            <span class="ldg-pill">${zh ? "6 个历史账号" : "6 Accounts"}</span>
-            <span class="ldg-pill ok">${zh ? "0 重复计费 · 325 ms" : "0 Double-Count · 325 ms"}</span>
+          <div class="ldg-ctrls">
+            <div class="ldg-spans">
+              ${spanDefs.map(([k, l]) => `<button type="button" data-ldg-span="${k}" class="${k === ledgerState.span ? "on" : ""}">${bi(l)}</button>`).join("")}
+            </div>
+            <button type="button" class="ldg-cur" data-ldg-cur>${ledgerState.cur.toUpperCase()}</button>
           </div>
         </div>
+
+        ${v.accObj ? `
+          <div class="ldg-fbanner">
+            <span class="ldg-fbl">${zh ? "已筛选视图：" : "Filtered:"}</span>
+            <button type="button" class="ldg-fchip" data-ldg-clear>
+              <i style="background:${SPEND_CLIENTS[v.accObj.client].hex}"></i>
+              <span>${v.accObj.label}</span><em>×</em>
+            </button>
+            <span class="ldg-fbtot">${zh ? `全部账号${spanLbl}总账：${fmtMoney(v.unfilteredUsd, ledgerState.cur)}（${fmtCompactTok(v.unfilteredTokens)}）` : `All-account ${spanLbl} total: ${fmtMoney(v.unfilteredUsd, ledgerState.cur)} (${fmtCompactTok(v.unfilteredTokens)})`}</span>
+            <button type="button" class="ldg-fball" data-ldg-clear>${zh ? "查看全部" : "Show all"}</button>
+          </div>` : ""}
+
         <div class="ldg-kpis">
-          <div class="ldg-kpi"><span>${zh ? "今年累计 (YTD)" : "This Year (YTD)"}</span><b>$4,280.50</b></div>
-          <div class="ldg-kpi"><span>${zh ? "累计 Token" : "Total Tokens"}</span><b>${zh ? "688.2 亿" : "68.8B"}</b></div>
-          <div class="ldg-kpi"><span>${zh ? "缓存读写节省" : "Cache Savings"}</span><b style="color:#4ce072">$8,940</b></div>
-          <div class="ldg-kpi"><span>${zh ? "回补历史会话" : "SQLite + WAL"}</span><b>1,040+ DBs</b></div>
+          <div class="ldg-kpi">
+            <span>${zh ? `折算花费（${spanLbl}）` : `Equiv. Spend (${spanLbl})`}</span>
+            <b style="color:#7da6d6">${fmtMoney(v.usd, ledgerState.cur)}</b>
+            <em>${zh ? `提示词 ${fmtMoney(v.promptUsd, ledgerState.cur, true)} · 输出 ${fmtMoney(v.outputUsd, ledgerState.cur, true)}` : `Prompt ${fmtMoney(v.promptUsd, ledgerState.cur, true)} · Out ${fmtMoney(v.outputUsd, ledgerState.cur, true)}`}</em>
+          </div>
+          <div class="ldg-kpi">
+            <span>${zh ? "有效 Token" : "Effective Tokens"}</span>
+            <b>${fmtCompactTok(v.tokens)}</b>
+            <em>${tokSub}</em>
+          </div>
+          <div class="ldg-kpi">
+            <span>${zh ? "Prompt 缓存" : "Prompt Cache"}</span>
+            <b style="color:#5eb39f">${v.tokens > 0 ? `${v.base.cacheHit}%` : "—"}</b>
+            <em>${v.saved >= 0.01 ? (zh ? `已省 ${fmtMoney(v.saved, ledgerState.cur, true)}` : `Saved ${fmtMoney(v.saved, ledgerState.cur, true)}`) : (zh ? "暂无消耗" : "No usage")}</em>
+          </div>
+          <div class="ldg-kpi">
+            <span>${zh ? "活跃节奏" : "Active Cadence"}</span>
+            <b style="color:#df926b">${v.base.activeDays} ${zh ? "天" : "d"}</b>
+            <em>${zh ? `当前连续 ${v.base.streak} 天` : `${v.base.streak}d current streak`}</em>
+          </div>
         </div>
-        <div class="ldg-heat" aria-hidden="true">
-          ${HEAT_PATTERN.map((lv) => `<i class="${lv ? `l${lv}` : ""}"></i>`).join("")}
+
+        <div class="ldg-card">
+          <div class="ldg-ch">
+            <b>${zh ? "近 16 周消耗密度（Braun 分位点阵）" : "16-Week Spend Density (Braun Quantile Matrix)"}</b>
+            <div data-ldg-hright>${heatRightHTML}</div>
+          </div>
+          <div class="ldg-heat16">
+            ${HEAT_16W.map((week, w) => `
+              <div class="ldg-hcol">
+                ${week.map((lv, d) => `<i class="l${v.tokens > 0 ? lv : 0}" data-ldg-cell="${w},${d}"></i>`).join("")}
+              </div>`).join("")}
+          </div>
+          <div class="ldg-haxis">
+            <span>${zh ? "16 周前" : "16w ago"}</span>
+            <span>${zh ? "8 周前" : "8w ago"}</span>
+            <span>${zh ? "今天" : "Today"}</span>
+          </div>
         </div>
-        <div class="ldg-accts">
-          <div class="ldg-acct">
-            <img src="${ICON("codex")}" alt="" />
-            <div class="ldg-acct-meta"><b>Codex · @dev</b><span>${zh ? "活跃主号 · state_5 + jsonl" : "Active · state_5 + jsonl"}</span></div>
-            <div class="ldg-acct-val"><b>$1,710</b><span>${zh ? "296.0 亿" : "29.6B"}</span></div>
+
+        <div class="ldg-card">
+          <div class="ldg-ch">
+            <div class="ldg-ch-l">
+              <b>${zh ? "多账号分类统计" : "Multi-Account Ledger"}</b>
+              <span>${zh ? "同号去重 · 跨号累计 · 切换不丢" : "Per-account dedup · Preserved on switch"}</span>
+            </div>
+            <span class="ldg-ch-r">${zh ? `${v.base.accounts.length} 个账号` : `${v.base.accounts.length} accounts`}</span>
           </div>
-          <div class="ldg-acct">
-            <img src="${ICON("antigravity")}" alt="" />
-            <div class="ldg-acct-meta"><b>Antigravity · AI Ultra</b><span>${zh ? "多号自动归类 · WAL 只读回补" : "Multi-account · WAL immutable"}</span></div>
-            <div class="ldg-acct-val"><b>$802.50</b><span>${zh ? "124.0 亿" : "12.4B"}</span></div>
+          <div class="ldg-accts">
+            ${v.base.accounts.slice(0, 4).map((acc) => {
+              const meta = SPEND_CLIENTS[acc.client];
+              const sel = ledgerState.accountFilter === acc.key;
+              const shareW = acc.tokens > 0 ? Math.max(4, Math.round((acc.tokens / maxAccTok) * 100)) : 0;
+              const yiTxt = zh ? fmtYi(acc.tokens) : null;
+              return `
+                <button type="button" class="ldg-acct${sel ? " on" : ""}" style="--acc-c:${meta.hex}" data-ldg-acc="${acc.key}">
+                  <div class="ldg-acct-top">
+                    <i class="ldg-adot" style="background:${meta.hex}"></i>
+                    <span class="ldg-aclient">${meta.short}</span>
+                    <span class="ldg-albl">${acc.label}</span>
+                    ${acc.active ? `<span class="ldg-aact">${zh ? "当前" : "Active"}</span>` : ""}
+                  </div>
+                  <div class="ldg-acct-mid">
+                    <div class="ldg-atok-wrap">
+                      <b>${fmtCompactTok(acc.tokens)}</b>
+                      ${yiTxt ? `<span>${yiTxt}</span>` : ""}
+                      <em>${acc.plan}</em>
+                    </div>
+                    <span class="ldg-acost">${fmtMoney(acc.usd, ledgerState.cur)}</span>
+                  </div>
+                  <div class="ldg-abar"><i style="width:${shareW}%;background:${meta.hex}"></i></div>
+                </button>`;
+            }).join("")}
           </div>
-          <div class="ldg-acct">
-            <img src="${ICON("codex")}" alt="" />
-            <div class="ldg-acct-meta"><b>Codex · @work</b><span>${zh ? "切换后永久保留 · 零重算" : "Preserved on switch · 0 dup"}</span></div>
-            <div class="ldg-acct-val"><b>$680.00</b><span>${zh ? "116.0 亿" : "11.6B"}</span></div>
+        </div>
+
+        <div class="ldg-card ldg-audit">
+          <div class="ldg-ch">
+            <div class="ldg-ch-l">
+              <span class="ldg-seal">${ICON_SHIELD}</span>
+              <b>${zh ? "统计校验与去重审计（全量历史扫描）" : "Accuracy & Deduplication Audit (All-Time Scan)"}</b>
+            </div>
+            <span class="ldg-ch-r">${zh ? "耗时 35ms · 0 未定价" : "35 ms warm · 0 unpriced"}</span>
           </div>
-          <div class="ldg-acct">
-            <img src="${ICON("claude")}" alt="" />
-            <div class="ldg-acct-meta"><b>Claude Code · Max 20x</b><span>${zh ? "Opus 5.5 + 1h 缓存阶梯价" : "Opus 5.5 + tiered cache"}</span></div>
-            <div class="ldg-acct-val"><b>$592.00</b><span>${zh ? "74.2 亿" : "7.4B"}</span></div>
+          <div class="ldg-atbl">
+            <div class="ldg-arow ldg-ah">
+              <span>${zh ? "数据源" : "Source"}</span>
+              <span>${zh ? "文件" : "Files"}</span>
+              <span>${zh ? "有效轮次" : "Turns"}</span>
+              <span>${zh ? "已去重" : "Dedup"}</span>
+              <span>Token</span>
+              <span>${zh ? "全期折算" : "All-Time"}</span>
+              <span>${zh ? "说明" : "Note"}</span>
+            </div>
+            ${SPEND_AUDIT_ROWS.map((r) => {
+              const meta = SPEND_CLIENTS[r.client];
+              return `
+                <div class="ldg-arow">
+                  <span class="ldg-asrc"><i style="background:${meta.hex}"></i>${meta.short}</span>
+                  <span>${r.files}</span>
+                  <span>${r.events.toLocaleString("en-US")}</span>
+                  <span class="ldg-adrop">-${r.dropped.toLocaleString("en-US")}</span>
+                  <span>${fmtCompactTok(r.tokens)}</span>
+                  <span class="ldg-ac">${fmtMoney(r.usd, ledgerState.cur)}</span>
+                  <span class="ldg-anote">${bi(r.note)}</span>
+                </div>`;
+            }).join("")}
           </div>
         </div>
       </div>`;
+  }
+  if (ledgerMount) {
+    ledgerMount.addEventListener("click", (e) => {
+      const sb = e.target.closest("[data-ldg-span]");
+      if (sb) { ledgerState.span = sb.dataset.ldgSpan; renderBentoLedger(); return; }
+      if (e.target.closest("[data-ldg-cur]")) { ledgerState.cur = ledgerState.cur === "usd" ? "cny" : "usd"; renderBentoLedger(); return; }
+      const ab = e.target.closest("[data-ldg-acc]");
+      if (ab) {
+        const key = ab.dataset.ldgAcc;
+        ledgerState.accountFilter = ledgerState.accountFilter === key ? null : key;
+        renderBentoLedger();
+        return;
+      }
+      if (e.target.closest("[data-ldg-clear]")) { ledgerState.accountFilter = null; renderBentoLedger(); }
+    });
+    ledgerMount.addEventListener("pointermove", (e) => {
+      const cell = e.target.closest("[data-ldg-cell]");
+      if (!cell) return;
+      const [w, d] = cell.dataset.ldgCell.split(",").map(Number);
+      if (ledgerState.hoveredCell && ledgerState.hoveredCell[0] === w && ledgerState.hoveredCell[1] === d) return;
+      ledgerState.hoveredCell = [w, d];
+      const hr = $("[data-ldg-hright]", ledgerMount);
+      if (hr) {
+        const v = computeSpendView(ledgerState.span, null, ledgerState.accountFilter);
+        const m = heatDayMeta(w, d);
+        hr.innerHTML = `<span class="ldg-hread">${m.ymd} · ${fmtMoney(m.cost * v.ratio, ledgerState.cur)} · ${fmtCompactTok(Math.round(m.tok * v.ratio))}</span>`;
+      }
+    });
+    ledgerMount.addEventListener("pointerleave", () => {
+      if (ledgerState.hoveredCell) {
+        ledgerState.hoveredCell = null;
+        renderBentoLedger();
+      }
+    });
   }
   langListeners.push(renderBentoLedger);
 
@@ -1479,10 +2048,26 @@
       <div class="ops-feeds">
         ${feeds.map(([n, w]) => `<span class="ops-feed"><i class="${w ? "warn" : ""}"></i>${n}</span>`).join("")}
       </div>
+      <div class="ops-alert">
+        <div class="ops-alert-row">
+          <img src="${ICON("claude")}" alt="" />
+          <div>
+            <b>${zh ? "耗尽速率预测 · Claude Opus 5.5" : "Burn-Rate Forecast · Claude Opus 5.5"}</b>
+            <span>${zh ? "当前速率约 28%/h · 预计 1h 45m 触顶（2h 18m 后重置）" : "~28%/h burn · projected limit in 1h 45m (resets in 2h 18m)"}</span>
+          </div>
+        </div>
+        <div class="ops-alert-row ok">
+          <img src="${ICON("codex")}" alt="" />
+          <div>
+            <b>${zh ? "额度已满血恢复 · Codex (Pro Lite · 5x)" : "Quota Restored · Codex (Pro Lite · 5x)"}</b>
+            <span>${zh ? "5 小时主窗口已重置至 100% · 本地静默提醒" : "5h primary window reset to 100% · opt-in local alert"}</span>
+          </div>
+        </div>
+      </div>
       <div class="ops-cli">
-        <div class="ops-cli-top"><span>$ AgentGauge --json</span><span>0 ms · offline</span></div>
+        <div class="ops-cli-top"><span>$ AgentGauge --json</span><span>0.4 ms · offline</span></div>
         <code>{ <span class="k">"claude"</span>: { <span class="k">"pct"</span>: <span class="n">83</span>, <span class="k">"tier"</span>: <span class="s">"Max 20x"</span>,
-    <span class="k">"eta"</span>: <span class="s">"14h"</span>, <span class="k">"status"</span>: <span class="s">"ok"</span> },
+    <span class="k">"eta"</span>: <span class="s">"1h 45m"</span>, <span class="k">"status"</span>: <span class="s">"ok"</span> },
   <span class="k">"codex"</span>:  { <span class="k">"pct"</span>: <span class="n">82</span>, <span class="k">"reset"</span>: <span class="s">"3h 12m"</span> } }</code>
       </div>`;
   }
