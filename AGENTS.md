@@ -22,6 +22,8 @@ Every change—especially across quota providers, Dock rendering/hover physics, 
    - `NativeIconRenderer` MUST ALWAYS honor the user's chosen water color (or app brand theme color) regardless of quota level. NEVER reintroduce hardcoded `<= 30%` amber or `<= 15%` red water-tint overrides inside the Dock icon renderer; low-quota warning colors belong exclusively to hover cards, menu bar rows, and Settings progress bars.
 6. **Single-Authority Dock Hover Coordinate Frame**:
    - Never blend live magnified `AXFrame` coordinates with unmagnified `cachedDockTiles` coordinates when deciding hover transitions. All Dock hover switches must flow through `DockAXHitOutcome` and `OverlayManager.shouldCommitNeighborSwitch(...)` Schmitt-trigger hysteresis.
+7. **Multi-Account Persistent Token Spend Ledger & 100% Pricing Coverage**:
+   - Local Token Spend (`TokenSpendAggregator`, 16 client families) MUST permanently retain every observed account across account switches and log rotation (including newly switched 0-usage accounts and monotonic per-day reconciliation against Codex `state_5.sqlite`/backups and read-only `immutable=1` Antigravity WAL DBs), strictly deduplicate per session/message ID, maintain `0` unpriced tokens across active models, and write all local ledgers/caches with `0600` permissions.
 
 ---
 
@@ -52,6 +54,8 @@ Every change—especially across quota providers, Dock rendering/hover physics, 
    - `WebUsageFetcher` MUST transfer evaluation-slot ownership atomically without clearing `isEvaluating` before waking the next FIFO waiter, and MUST guard every async callback with a monotonic request ID.
 2. **Activity-Aware CLI Caching, Keychain Timeouts & Deterministic Reaping**:
    - Expensive CLI probes (`agy`, `codex app-server`) and `/usr/bin/security` Keychain reads MUST use bounded timeouts, activity-aware caching, and deterministic `SIGTERM -> SIGKILL -> waitUntilExit` reaping.
+   - Local Token Spend directory scans MUST use the symlink-safe POSIX `opendir/readdir` walker + binary `(dev, ino, size, mtime)` cache (`~35 ms` warm scan), startup off-main-thread snapshot pre-hydration (`0 ms` first open), and background memoized `O(1)` span switching.
+   - `MenuBarIconStore` observers MUST fire post-mutation (`didChange` + synchronous `CATransaction.flush()`, never `@Published` `willSet`), and `StatusBarContextMenuViews` MUST use `@2x` pre-rasterized `CGImage` blits + 2-tile dirty-rect hover invalidation (`< 0.1 ms`) with unified side-expanding submenus/popovers.
 3. **Fail-Closed Cryptographic OTA & Atomic Rollback**:
    - Every update source (primary CDN, GitHub Releases fallback, `Website/install.sh`) MUST verify Ed25519 release signatures + SHA-256 + inner bundle version/build/codesign (zero unsigned fallbacks).
    - Upgrades MUST stage on the target volume, swap atomically (`renamex_np`), verify launch liveness, and roll back automatically on launch failure.
@@ -65,8 +69,11 @@ Every change—especially across quota providers, Dock rendering/hover physics, 
    - `VERSION` at repo root (`VERSION=X.Y.Z`, `BUILD=BBB`) is the sole canonical version source.
    - To bump a release version, run `./Scripts/sync_version.sh <X.Y.Z> <BBB>` instead of hand-editing HTML, JS, READMEs, and build scripts.
    - Read runtime app version from `Bundle.main.infoDictionary?["CFBundleShortVersionString"]` rather than hardcoding literals in Swift providers or logs.
-2. **Secret Hygiene**:
-   - Never commit `~/.config/agentgauge/release_ed25519.key`, `.dmg`, `.zip`, or personal account email addresses/tokens into git or tests.
+2. **Secret & Copy Hygiene**:
+   - Never commit `~/.config/agentgauge/release_ed25519.key`, `.dmg`, `.zip`, or personal account email addresses/tokens into git, tests, or website demo data.
+   - User-facing update prompts, release notes, and version pills display semantic versions only (`vX.Y.Z`, never internal build numbers like `Build 221`), and update checks must connect only to the configured release endpoints without exposing internal network diagnostics.
+3. **1:1 Website & App Visual Parity (`Website/`)**:
+   - Interactive website components (`MenuBarPopoverView` with bottom-centered `额度 | 花费` capsule & 5-band `花费` tab, pure-AppKit right-click icon switcher, and `TokenSpendDetailSheet` with 16-week `16×7` Braun quantile heatmap + multi-account grid + audit table) MUST match the live SwiftUI/AppKit layout and copy 1:1.
 
 ---
 
