@@ -9,6 +9,7 @@ struct ProviderCredentialEditorView: View {
     @ObservedObject var store: AgentGaugeStore
     var compact: Bool = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedSiteID: String = ""
     @State private var apiKeyDraft: String = ""
     @State private var gatewayDraft: String = ""
@@ -56,7 +57,6 @@ struct ProviderCredentialEditorView: View {
                                         .background(active ? Color.primary.opacity(0.12) : Color.clear, in: Capsule())
                                 }
                                 .buttonStyle(.plain)
-                                .focusEffectDisabled()
                             }
                         }
                         .padding(2)
@@ -116,7 +116,6 @@ struct ProviderCredentialEditorView: View {
                                 .font(.system(size: 10, weight: .medium))
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.accentColor)
-                                .focusEffectDisabled()
                             }
                         }
 
@@ -142,7 +141,6 @@ struct ProviderCredentialEditorView: View {
                                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             }
                             .buttonStyle(.plain)
-                            .focusEffectDisabled()
                             .help(revealSecret ? "隐藏凭据" : "显示凭据以核对")
                         }
                     }
@@ -152,7 +150,7 @@ struct ProviderCredentialEditorView: View {
                 if authKind.acceptsManualCookie && !compact {
                     VStack(alignment: .leading, spacing: 4) {
                         Button {
-                            withAnimation(.snappy(duration: 0.18)) { showManualCookie.toggle() }
+                            withAnimation(GaugeMotion.selection(reduceMotion)) { showManualCookie.toggle() }
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: showManualCookie ? "chevron.down" : "chevron.right")
@@ -167,9 +165,9 @@ struct ProviderCredentialEditorView: View {
                                 }
                             }
                             .foregroundStyle(.secondary)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .focusEffectDisabled()
 
                         if showManualCookie {
                             HStack(spacing: 4) {
@@ -218,9 +216,9 @@ struct ProviderCredentialEditorView: View {
                                 in: Capsule()
                             )
                             .foregroundStyle(statusFeedback?.ok == true ? Color.green : Color.accentColor)
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .focusEffectDisabled()
                         .disabled(isConnecting)
 
                         if ProviderCredentialStore.shared.hasAnyCredential(for: agentID)
@@ -235,7 +233,6 @@ struct ProviderCredentialEditorView: View {
                             .font(.system(size: 10.5, weight: .medium))
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
-                            .focusEffectDisabled()
                             .disabled(isConnecting)
                         }
 
@@ -283,9 +280,9 @@ struct ProviderCredentialEditorView: View {
             .frame(height: 17)
             .background((justPasted ? Color.green : Color.primary).opacity(justPasted ? 0.14 : 0.07), in: Capsule())
             .foregroundStyle(justPasted ? Color.green : Color.primary)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .focusEffectDisabled()
         .help("从剪贴板一键粘贴（也可直接使用 ⌘V）")
     }
 
@@ -358,23 +355,22 @@ struct ServiceStatusBadgeRow: View {
                 .fill(dotColor)
                 .frame(width: 6.5, height: 6.5)
             Text(report.summaryText)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(report.state.isIncident ? dotColor : .secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            Button("状态页") {
+            Button("状态页 ↗") {
                 NSWorkspace.shared.open(report.statusPageURL)
             }
-            .font(.system(size: 9.5, weight: .medium))
+            .font(.system(size: 10.5, weight: .medium))
             .buttonStyle(.plain)
             .foregroundStyle(Color.accentColor)
-            .focusEffectDisabled()
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
         .background(
             (report.state.isIncident ? dotColor.opacity(0.11) : Color.primary.opacity(0.045)),
-            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
         )
     }
 }
@@ -383,6 +379,7 @@ struct ServiceStatusBadgeRow: View {
 
 struct ConnectionDiagnosticsDisclosure: View {
     let summary: QuotaResponseLog.Summary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
     @State private var copied = false
 
@@ -391,7 +388,7 @@ struct ConnectionDiagnosticsDisclosure: View {
             Divider().opacity(0.42)
             HStack(spacing: 5) {
                 Button {
-                    withAnimation(.snappy(duration: 0.18)) { isExpanded.toggle() }
+                    withAnimation(GaugeMotion.selection(reduceMotion)) { isExpanded.toggle() }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
@@ -400,9 +397,9 @@ struct ConnectionDiagnosticsDisclosure: View {
                             .font(.system(size: 10, weight: .medium))
                     }
                     .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .focusEffectDisabled()
 
                 Spacer()
 
@@ -419,9 +416,9 @@ struct ConnectionDiagnosticsDisclosure: View {
                             .font(.system(size: 9.5, weight: .medium))
                     }
                     .foregroundStyle(Color.accentColor)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .focusEffectDisabled()
             }
 
             if isExpanded {
@@ -453,138 +450,103 @@ struct ConnectionDiagnosticsDisclosure: View {
     }
 }
 
-// MARK: - Monitoring, Alerts & Scriptable CLI Preferences Sheet
+// MARK: - Monitoring, Alerts & Scriptable CLI Preferences Page
 
-struct MonitoringPreferencesSheet: View {
+struct MonitoringPreferencesView: View {
     @ObservedObject var store: AgentGaugeStore
-    @Binding var isPresented: Bool
     @State private var copiedCLI = false
+    @State private var isCheckingStatus = false
 
-    private let thresholds = [25, 20, 10, 5]
+    private var alertsActive: Bool {
+        MonitoringPreferencesGate.canEditConditions(notificationsEnabled: store.alertSettings.enabled)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("监控预警与自动化")
-                        .font(.system(size: 13.5, weight: .semibold))
-                    Text("消耗速率预测、可选本地通知与 CLI `--json` 导出")
-                        .font(.system(size: 10.5))
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsPageHeader("监控预警", subtitle: "消耗速率预测、阈值提醒与本机脚本接口")
+
+            VStack(spacing: 0) {
+                SettingsToggleRule(
+                    "消耗速率预测",
+                    hint: "预计在当前周期重置前提前耗尽时提示",
+                    isOn: $store.burnRateForecastEnabled
+                )
+                Divider().opacity(0.45).padding(.leading, 17)
+                SettingsToggleRule(
+                    "本地通知",
+                    hint: "同一个重置周期内同一条件仅提醒一次",
+                    isOn: $store.alertSettings.enabled
+                )
+            }
+            .settingsPlate()
+
+            SettingsSectionHeader("通知条件") {
+                if !alertsActive {
+                    Text("开启本地通知后生效")
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button("完成") { isPresented = false }
-                    .controlSize(.regular)
-                    .focusEffectDisabled()
             }
 
             VStack(spacing: 0) {
-                // Burn-rate forecast toggle
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("消耗速率预测 (Burn-Rate)")
-                            .font(.system(size: 12, weight: .medium))
-                        Text("仅在窗口时长明确且预计重置前耗尽时提示")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: $store.burnRateForecastEnabled)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .labelsHidden()
-                        .focusEffectDisabled()
+                SettingsRule("低余量阈值") {
+                    SmoothCapsuleSegment(
+                        options: [5, 10, 20, 25].map { .init(title: "\($0)%", value: $0) },
+                        selection: $store.alertSettings.lowRemainingThresholdPercent,
+                        width: 222,
+                        height: 28,
+                        accessibilityTitle: "低余量阈值"
+                    )
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-
-                Divider().padding(.leading, 12).opacity(0.45)
-
-                // Master opt-in notifications toggle
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("本地系统通知（默认关闭）")
-                            .font(.system(size: 12, weight: .medium))
-                        Text("按重置周期自动去重，不会重复刷屏")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: $store.alertSettings.enabled)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .labelsHidden()
-                        .focusEffectDisabled()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-
-                if store.alertSettings.enabled {
-                    Divider().padding(.leading, 12).opacity(0.45)
-
-                    HStack {
-                        Text("低余量预警阈值")
-                            .font(.system(size: 11.5))
-                        Spacer()
-                        HStack(spacing: 3) {
-                            ForEach(thresholds, id: \.self) { val in
-                                let active = store.alertSettings.lowRemainingThresholdPercent == val
-                                Button("\(val)%") {
-                                    store.alertSettings.lowRemainingThresholdPercent = val
-                                }
-                                .font(.system(size: 10.5, weight: active ? .semibold : .medium, design: .rounded))
-                                .padding(.horizontal, 8)
-                                .frame(height: 21)
-                                .background(active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.055), in: Capsule())
-                                .foregroundStyle(active ? Color.accentColor : .secondary)
-                                .buttonStyle(.plain)
-                                .focusEffectDisabled()
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-
-                    Divider().padding(.leading, 12).opacity(0.35)
-
-                    VStack(spacing: 6) {
-                        alertToggleRow("低余量阈值提醒", binding: $store.alertSettings.notifyLowQuota)
-                        alertToggleRow("额度耗尽（0%）提醒", binding: $store.alertSettings.notifyExhausted)
-                        alertToggleRow("新一轮重置恢复提醒", binding: $store.alertSettings.notifyResetRecovery)
-                        alertToggleRow("连续 3 次刷新失败提醒", binding: $store.alertSettings.notifyConsecutiveFailures)
-                        alertToggleRow("官方服务故障 / 性能下降提醒（44 款服务）", binding: $store.alertSettings.notifyServiceOutage)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-
-                    Divider().padding(.leading, 12).opacity(0.35)
-
-                    HStack {
-                        Button("发送测试通知") {
-                            QuotaNotificationDispatcher.sendTestNotification()
-                        }
-                        .font(.system(size: 11, weight: .medium))
-                        .controlSize(.small)
-                        .focusEffectDisabled()
-                        Spacer()
-                        Button("立即检查官方状态") {
-                            Task { await store.refreshServiceStatuses(force: true) }
-                        }
-                        .font(.system(size: 11, weight: .medium))
-                        .controlSize(.small)
-                        .focusEffectDisabled()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                }
+                alertRow("低于阈值", $store.alertSettings.notifyLowQuota)
+                alertRow("额度耗尽", $store.alertSettings.notifyExhausted)
+                alertRow("额度重置恢复", $store.alertSettings.notifyResetRecovery)
+                alertRow("连续 3 次刷新失败", $store.alertSettings.notifyConsecutiveFailures)
+                alertRow("官方服务异常", $store.alertSettings.notifyServiceOutage)
             }
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .settingsPlate()
+            .disabled(!alertsActive)
+            .allowsHitTesting(alertsActive)
+            .opacity(alertsActive ? 1.0 : 0.48)
+
+            HStack(spacing: 10) {
+                Button("发送测试通知") {
+                    guard alertsActive else { return }
+                    QuotaNotificationDispatcher.sendTestNotification()
+                }
+                .buttonStyle(SettingsCapsuleButtonStyle())
+                .disabled(!alertsActive)
+
+                Spacer()
+
+                Button {
+                    guard !isCheckingStatus else { return }
+                    isCheckingStatus = true
+                    Task {
+                        await store.refreshServiceStatuses(force: true)
+                        isCheckingStatus = false
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isCheckingStatus {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "waveform.path.ecg")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        Text(isCheckingStatus ? "检查中…" : "检查官方服务状态")
+                    }
+                }
+                .buttonStyle(SettingsCapsuleButtonStyle())
+                .disabled(isCheckingStatus)
+            }
+            .padding(.vertical, 14)
 
             // Scriptable `--json` CLI card
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("脚本 / 状态栏 `--json` 接口")
-                        .font(.system(size: 11.5, weight: .semibold))
+                    Label("脚本 / 状态栏 `--json` 接口", systemImage: "terminal")
+                        .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
                     Button(copiedCLI ? "已复制命令" : "复制命令") {
                         NSPasteboard.general.clearContents()
@@ -592,37 +554,25 @@ struct MonitoringPreferencesSheet: View {
                         copiedCLI = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedCLI = false }
                     }
-                    .font(.system(size: 10.5, weight: .medium))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                    .focusEffectDisabled()
+                    .buttonStyle(SettingsCapsuleButtonStyle(compact: true))
                 }
                 Text("/Applications/AgentGauge.app/Contents/MacOS/AgentGauge --json [--agent codex]")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 Text("直接读取本机脱敏缓存，零网络耗时，适用于 Raycast / SketchyBar / tmux。")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary.opacity(0.85))
             }
-            .padding(10)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .settingsPlate()
         }
-        .padding(16)
-        .frame(width: 400)
     }
 
-    private func alertToggleRow(_ title: String, binding: Binding<Bool>) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: 11))
-                .foregroundStyle(.primary)
-            Spacer()
-            Toggle("", isOn: binding)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .focusEffectDisabled()
-        }
+    @ViewBuilder
+    private func alertRow(_ title: String, _ binding: Binding<Bool>) -> some View {
+        Divider().opacity(0.45).padding(.leading, 17)
+        SettingsToggleRule(title, isOn: binding)
     }
 }

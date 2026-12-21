@@ -989,6 +989,13 @@ public extension AgentID {
 public typealias AntigravityUltraMultiplier = PlanMultiplierChoice
 
 public enum DockBadgeStyle: String, CaseIterable, Codable, Sendable, Identifiable {
+    // 0 · High-Clarity 42pt Instrument Readout Styles (5)
+    case solidBottomPill = "solidBottomPill"
+    case slimBarCorner = "slimBarCorner"
+    case sideRuleGauge = "sideRuleGauge"
+    case compactRingTag = "compactRingTag"
+    case dualLineReset = "dualLineReset"
+
     // I · Liquid Water Styles (4: #01 Screenshot Replica, 2 Kept Pure-Text Styles, #19 Concentric Auto-Dodge)
     case refTopTimerScrim = "refTopTimerScrim"
     case pureSplitText = "pureSplitText"
@@ -1014,6 +1021,11 @@ public enum DockBadgeStyle: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var title: String {
         switch self {
+        case .solidBottomPill:     return "高对比实底 · 下部居中大读数"
+        case .slimBarCorner:       return "极细底栏余量条 + 角落读数"
+        case .sideRuleGauge:       return "精密窄竖侧尺 + 底部读数"
+        case .compactRingTag:      return "下部圆环进度 + 数字紧凑短签"
+        case .dualLineReset:       return "下部余量与重置倒计时双行标"
         case .refTopTimerScrim:    return "截图原版 · 顶栏时间 + 微阴白字"
         case .pureSplitText:       return "纯数字 · 随水波动态反相"
         case .haloText:            return "纯数字 · 微晶护边描边字"
@@ -1030,6 +1042,11 @@ public enum DockBadgeStyle: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var shortTitle: String {
         switch self {
+        case .solidBottomPill:     return "实底大读数"
+        case .slimBarCorner:       return "底栏细条读数"
+        case .sideRuleGauge:       return "窄竖侧尺读数"
+        case .compactRingTag:      return "圆环紧凑短签"
+        case .dualLineReset:       return "余量重置双行"
         case .refTopTimerScrim:    return "截图顶栏时间"
         case .pureSplitText:       return "动态反相字"
         case .haloText:            return "微晶描边字"
@@ -1046,6 +1063,11 @@ public enum DockBadgeStyle: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var symbolName: String {
         switch self {
+        case .solidBottomPill:     return "inset.filled.bottomthird.square"
+        case .slimBarCorner:       return "capsule.lefthalf.filled"
+        case .sideRuleGauge:       return "ruler"
+        case .compactRingTag:      return "circle.circle"
+        case .dualLineReset:       return "timer"
         case .refTopTimerScrim:    return "inset.filled.topthird.square"
         case .pureSplitText:       return "circle.lefthalf.striped.horizontal.inverse"
         case .haloText:            return "textformat.123"

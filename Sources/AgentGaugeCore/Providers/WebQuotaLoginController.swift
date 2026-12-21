@@ -48,7 +48,7 @@ final class WebQuotaLoginController: NSWindowController, NSWindowDelegate, WKNav
                                         styleMask: [.titled, .closable, .resizable, .miniaturizable],
                                         backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "\(agentID.shortName) · AgentGauge 网页同步"
+        window.title = "\(agentID.shortName) · \(AppIdentity.name) 网页同步"
         window.minSize = NSSize(width: 530, height: 320)
         window.isReleasedWhenClosed = false
         window.delegate = self

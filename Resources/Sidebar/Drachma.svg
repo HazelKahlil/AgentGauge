@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd">
+  <title>Token 花费 · 银币</title>
+  <style>
+    :root {color:#191919}
+    @media (prefers-color-scheme:dark) {:root {color:#f5f5f5}}
+    :root:hover {color:#007aff}
+    @media (prefers-reduced-motion:no-preference) {
+      :root:hover #coin {transform-origin: 9.23px 10.45px;animation: turn 440ms 48ms ease-in-out}
+      :root:hover #edge {animation: shift 430ms 103ms ease-in-out}
+      @keyframes turn {34% {transform: translate(-.84px,-1.9px) rotate(38deg)} 68% {transform: translate(.2px,.46px) rotate(-9deg)}}
+      @keyframes shift {34% {transform: translate(.8px,.25px)} 68% {transform: translate(-.14px,-.04px)}}
+    }
+  </style>
+  <path id="coin" d="M 2.19 10.45 C 2.19 6.56 5.34 3.41 9.23 3.41 C 13.12 3.41 16.27 6.56 16.27 10.45 C 16.27 14.34 13.12 17.49 9.23 17.49 C 5.34 17.49 2.19 14.34 2.19 10.45 Z
+    M 9.23 5.34 C 10.11 8.76 10.92 9.57 14.34 10.45 C 10.92 11.33 10.11 12.14 9.23 15.56 C 8.35 12.14 7.54 11.33 4.12 10.45 C 7.54 9.57 8.35 8.76 9.23 5.34 Z"/>
+  <path id="edge" d="M 17.37 7.22 C 25.59 10.93 21.96 23.41 13.08 21.39 Q 10.73 20.82 9.34 19.08 C 15.26 18.98 19.54 12.96 17.37 7.22 Z"/>
+</svg>

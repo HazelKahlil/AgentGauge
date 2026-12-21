@@ -986,7 +986,373 @@ public final class NativeIconRenderer {
             )
         }
 
+        let hasPercent = (snapshot.remainingPercent != nil)
+        let clampedPct: CGFloat = hasPercent ? CGFloat(max(0.0, min(1.0, remaining / 100.0))) : 0.0
+        let scaleClamp = max(0.82, min(1.16, relScale))
+        let primaryInk = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: max(0.70, min(1.0, 0.99 * relOpacity)))
+        let instrumentAccentRGB: (CGFloat, CGFloat, CGFloat) = s < 0.05
+            ? (0.86, 0.90, 0.96)
+            : (
+                min(1.0, accentRGB.0 * 0.78 + 0.22),
+                min(1.0, accentRGB.1 * 0.78 + 0.22),
+                min(1.0, accentRGB.2 * 0.78 + 0.22)
+            )
+
+        func drawInstrumentPlate(
+            _ rect: CGRect,
+            radius: CGFloat,
+            baseAlpha: CGFloat = 0.90,
+            accentRim: Bool = false
+        ) {
+            let effA = max(0.46, min(0.98, baseAlpha * relOpacity))
+            let r = max(0, min(radius, rect.width * 0.5, rect.height * 0.5))
+            let path = CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil)
+            let deepTop: (CGFloat, CGFloat, CGFloat) = (
+                min(1.0, bandRGB.0 * 0.62 + 0.03),
+                min(1.0, bandRGB.1 * 0.62 + 0.04),
+                min(1.0, bandRGB.2 * 0.64 + 0.06)
+            )
+            let deepBot: (CGFloat, CGFloat, CGFloat) = (
+                bandRGB.0 * 0.32 + 0.03,
+                bandRGB.1 * 0.32 + 0.04,
+                bandRGB.2 * 0.35 + 0.06
+            )
+
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: -max(1.0, S * 0.012)),
+                blur: max(1.5, S * 0.036),
+                color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.34 * min(1.0, relOpacity))
+            )
+            ctx.addPath(path)
+            ctx.setFillColor(cgColor(deepBot, effA))
+            ctx.fillPath()
+            ctx.restoreGState()
+
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.clip()
+            if let grad = CGGradient(
+                colorsSpace: colorSpace,
+                colors: [cgColor(deepTop, effA), cgColor(deepBot, min(0.98, effA + 0.05))] as CFArray,
+                locations: [0.0, 1.0]
+            ) {
+                ctx.drawLinearGradient(
+                    grad,
+                    start: CGPoint(x: rect.midX, y: rect.minY),
+                    end: CGPoint(x: rect.midX, y: rect.maxY),
+                    options: []
+                )
+            }
+            ctx.restoreGState()
+
+            ctx.saveGState()
+            ctx.addPath(path)
+            let rimColor = accentRim
+                ? cgColor(instrumentAccentRGB, 0.38 * min(1.0, relOpacity))
+                : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.25 * min(1.0, relOpacity))
+            ctx.setStrokeColor(rimColor)
+            ctx.setLineWidth(max(1.0, S * 0.0085))
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
         switch params.badgeStyle {
+        case .solidBottomPill:
+            let botM = S * 0.064
+            let sideM = S * 0.066
+            let ph = min(bh * 0.38, S * 0.304 * scaleClamp)
+            let font = sfRoundedFont(size: max(11.0, round(S * 0.222 * scaleClamp)), weight: .heavy)
+            let textW = NSAttributedString(string: labelText, attributes: [.font: font]).size().width
+            let maxPW = bw - sideM * 2.0
+            let minPW = min(maxPW, S * 0.62 * scaleClamp)
+            let pw = min(maxPW, max(minPW, textW + S * 0.18))
+            let plateRect = CGRect(x: cx - pw * 0.5, y: by + bh - ph - botM, width: pw, height: ph)
+
+            drawInstrumentPlate(plateRect, radius: min(ph * 0.46, S * 0.132), baseAlpha: 0.94, accentRim: true)
+            drawCrispText(
+                labelText,
+                font: font,
+                color: primaryInk,
+                x: plateRect.midX,
+                midY: plateRect.midY,
+                align: .center,
+                maxWidth: pw * 0.86,
+                shadowAlpha: 0.24
+            )
+
+        case .slimBarCorner:
+            let padX = S * 0.116
+            let availW = bw - padX * 2.0
+            let font = sfRoundedFont(size: max(10.5, round(S * 0.206 * scaleClamp)), weight: .heavy)
+            let measuredW = min(availW, NSAttributedString(string: labelText, attributes: [.font: font]).size().width)
+
+            let textMidY: CGFloat
+            if hasPercent {
+                let barH = max(2.4, S * 0.052 * scaleClamp)
+                let barY = by + bh - S * 0.074 - barH
+                let barRect = CGRect(x: bx + padX, y: barY, width: availW, height: barH)
+                let sleevePad = max(1.2, S * 0.015)
+                let sleeveRect = barRect.insetBy(dx: -sleevePad, dy: -sleevePad)
+
+                ctx.saveGState()
+                ctx.beginPath()
+                addPill(sleeveRect, radius: sleeveRect.height * 0.5)
+                ctx.setFillColor(
+                    cgColor(
+                        (bandRGB.0 * 0.45 + 0.03, bandRGB.1 * 0.45 + 0.04, bandRGB.2 * 0.48 + 0.06),
+                        max(0.50, min(0.95, 0.84 * relOpacity))
+                    )
+                )
+                ctx.fillPath()
+
+                ctx.beginPath()
+                addPill(barRect, radius: barH * 0.5)
+                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.20 * min(1.0, relOpacity)))
+                ctx.fillPath()
+
+                if clampedPct > 0.001 {
+                    ctx.saveGState()
+                    ctx.beginPath()
+                    addPill(barRect, radius: barH * 0.5)
+                    ctx.clip()
+                    let fillW = max(barH * 0.65, barRect.width * clampedPct)
+                    ctx.setFillColor(cgColor(instrumentAccentRGB, max(0.68, min(1.0, 0.98 * relOpacity))))
+                    ctx.fill(CGRect(x: barRect.minX, y: barRect.minY, width: fillW, height: barH))
+                    ctx.restoreGState()
+                }
+                ctx.restoreGState()
+
+                textMidY = barRect.minY - S * 0.122 * scaleClamp
+            } else {
+                textMidY = by + bh - S * 0.168 * scaleClamp
+            }
+
+            let scrimH = S * 0.215 * scaleClamp
+            let scrimW = min(availW + S * 0.06, measuredW + S * 0.11)
+            let scrimRect = CGRect(x: bx + padX - S * 0.038, y: textMidY - scrimH * 0.5, width: scrimW, height: scrimH)
+            ctx.saveGState()
+            ctx.beginPath()
+            addPill(scrimRect, radius: scrimH * 0.46)
+            ctx.setFillColor(
+                cgColor(
+                    (bandRGB.0 * 0.42 + 0.02, bandRGB.1 * 0.42 + 0.03, bandRGB.2 * 0.45 + 0.05),
+                    max(0.38, min(0.86, 0.64 * relOpacity))
+                )
+            )
+            ctx.fillPath()
+            ctx.restoreGState()
+
+            drawCrispText(
+                labelText,
+                font: font,
+                color: primaryInk,
+                x: bx + padX,
+                midY: textMidY,
+                align: .left,
+                maxWidth: availW,
+                shadowAlpha: 0.46,
+                shadowBlur: 0.028
+            )
+
+        case .sideRuleGauge:
+            let leftM = S * 0.076
+            let botM = S * 0.072
+            let ph = min(bh * 0.33, S * 0.260 * scaleClamp)
+            let font = sfRoundedFont(size: max(10.5, round(S * 0.194 * scaleClamp)), weight: .heavy)
+            let textW = NSAttributedString(string: labelText, attributes: [.font: font]).size().width
+
+            let maxTagW: CGFloat
+            if hasPercent {
+                let rightM = S * 0.076
+                let trackW = max(2.6, S * 0.052 * scaleClamp)
+                let sleevePad = max(1.3, S * 0.017)
+                let sleeveW = trackW + sleevePad * 2.0
+                let topY = by + S * 0.175
+                let botY = by + bh - S * 0.084
+                let sleeveRect = CGRect(x: bx + bw - rightM - sleeveW, y: topY, width: sleeveW, height: max(S * 0.32, botY - topY))
+                let trackRect = sleeveRect.insetBy(dx: sleevePad, dy: sleevePad)
+
+                drawInstrumentPlate(sleeveRect, radius: sleeveW * 0.5, baseAlpha: 0.88)
+
+                ctx.saveGState()
+                ctx.beginPath()
+                addPill(trackRect, radius: trackW * 0.5)
+                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18 * min(1.0, relOpacity)))
+                ctx.fillPath()
+
+                if clampedPct > 0.001 {
+                    ctx.saveGState()
+                    ctx.beginPath()
+                    addPill(trackRect, radius: trackW * 0.5)
+                    ctx.clip()
+                    let fillH = max(trackW * 0.65, trackRect.height * clampedPct)
+                    ctx.setFillColor(cgColor(instrumentAccentRGB, max(0.70, min(1.0, 0.98 * relOpacity))))
+                    ctx.fill(CGRect(x: trackRect.minX, y: trackRect.maxY - fillH, width: trackRect.width, height: fillH))
+                    ctx.restoreGState()
+                }
+
+                let tickH = max(1.0, S * 0.009)
+                for frac: CGFloat in [0.25, 0.50, 0.75] {
+                    let tickY = trackRect.maxY - trackRect.height * frac
+                    let tickW = (frac == 0.50) ? trackW * 0.72 : trackW * 0.48
+                    let sub = clampedPct >= frac
+                    let tickColor = sub
+                        ? cgColor((bandRGB.0 * 0.28, bandRGB.1 * 0.28, bandRGB.2 * 0.32), 0.72 * min(1.0, relOpacity))
+                        : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.46 * min(1.0, relOpacity))
+                    ctx.setFillColor(tickColor)
+                    ctx.fill(CGRect(x: trackRect.minX, y: tickY - tickH * 0.5, width: tickW, height: tickH))
+                }
+                ctx.restoreGState()
+
+                maxTagW = max(S * 0.40, sleeveRect.minX - (bx + leftM) - S * 0.042)
+            } else {
+                maxTagW = bw - leftM * 2.0
+            }
+
+            let minTagW = min(maxTagW, S * 0.48 * scaleClamp)
+            let pw = min(maxTagW, max(minTagW, textW + S * 0.14))
+            let tagRect = CGRect(x: bx + leftM, y: by + bh - ph - botM, width: pw, height: ph)
+            drawInstrumentPlate(tagRect, radius: min(ph * 0.44, S * 0.118), baseAlpha: 0.90)
+            drawCrispText(
+                labelText,
+                font: font,
+                color: primaryInk,
+                x: tagRect.midX,
+                midY: tagRect.midY,
+                align: .center,
+                maxWidth: pw * 0.85,
+                shadowAlpha: 0.24
+            )
+
+        case .compactRingTag:
+            let sideM = S * 0.068
+            let botM = S * 0.066
+            let maxPW = bw - sideM * 2.0
+            let ph = min(bh * 0.35, S * 0.276 * scaleClamp)
+            let font = sfRoundedFont(size: max(10.5, round(S * 0.188 * scaleClamp)), weight: .heavy)
+            let rawTextW = NSAttributedString(string: labelText, attributes: [.font: font]).size().width
+
+            if hasPercent {
+                let ringR = ph * 0.275
+                let ringD = ringR * 2.0
+                let ringW = max(1.8, S * 0.028 * scaleClamp)
+                let padL = ph * 0.24
+                let gap = S * 0.040
+                let padR = ph * 0.26
+                let desiredW = padL + ringD + gap + rawTextW + padR
+                let pw = min(maxPW, max(min(maxPW, S * 0.62 * scaleClamp), desiredW))
+                let pillRect = CGRect(x: cx - pw * 0.5, y: by + bh - ph - botM, width: pw, height: ph)
+
+                drawInstrumentPlate(pillRect, radius: ph * 0.5, baseAlpha: 0.90)
+
+                let ringCenter = CGPoint(x: pillRect.minX + padL + ringR, y: pillRect.midY)
+                ctx.saveGState()
+                ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22 * min(1.0, relOpacity)))
+                ctx.setLineWidth(ringW)
+                ctx.strokeEllipse(in: CGRect(x: ringCenter.x - ringR, y: ringCenter.y - ringR, width: ringD, height: ringD))
+
+                if clampedPct > 0.001 {
+                    let endA = -CGFloat.pi * 0.5 + CGFloat.pi * 2.0 * clampedPct
+                    ctx.setStrokeColor(cgColor(instrumentAccentRGB, max(0.72, min(1.0, 0.98 * relOpacity))))
+                    ctx.setLineCap(.round)
+                    ctx.beginPath()
+                    addClockwiseArc(center: ringCenter, radius: ringR, from: -CGFloat.pi * 0.5, to: endA)
+                    ctx.strokePath()
+                }
+                ctx.restoreGState()
+
+                let textLeft = ringCenter.x + ringR + gap
+                let textRight = pillRect.maxX - padR * 0.82
+                let slotW = max(12.0, textRight - textLeft)
+                drawCrispText(
+                    labelText,
+                    font: font,
+                    color: primaryInk,
+                    x: textLeft + slotW * 0.5,
+                    midY: pillRect.midY,
+                    align: .center,
+                    maxWidth: slotW,
+                    shadowAlpha: 0.22
+                )
+            } else {
+                let pw = min(maxPW, max(min(maxPW, S * 0.52 * scaleClamp), rawTextW + ph * 0.56))
+                let pillRect = CGRect(x: cx - pw * 0.5, y: by + bh - ph - botM, width: pw, height: ph)
+                drawInstrumentPlate(pillRect, radius: ph * 0.5, baseAlpha: 0.90)
+                drawCrispText(
+                    labelText,
+                    font: font,
+                    color: primaryInk,
+                    x: pillRect.midX,
+                    midY: pillRect.midY,
+                    align: .center,
+                    maxWidth: pw * 0.84,
+                    shadowAlpha: 0.22
+                )
+            }
+
+        case .dualLineReset:
+            let sideM = S * 0.068
+            let botM = S * 0.062
+            let maxPW = bw - sideM * 2.0
+
+            if let cd = countdownStr {
+                let ph = min(bh * 0.45, S * 0.390 * scaleClamp)
+                let mainFont = sfRoundedFont(size: max(10.5, round(S * 0.174 * scaleClamp)), weight: .heavy)
+                let subFont = sfRoundedFont(size: max(9.2, round(S * 0.122 * scaleClamp)), weight: .bold)
+                let mainW = NSAttributedString(string: labelText, attributes: [.font: mainFont]).size().width
+                let subW = NSAttributedString(string: cd, attributes: [.font: subFont]).size().width
+                let pw = min(maxPW, max(min(maxPW, S * 0.64 * scaleClamp), max(mainW, subW) + S * 0.16))
+                let cardRect = CGRect(x: cx - pw * 0.5, y: by + bh - ph - botM, width: pw, height: ph)
+
+                drawInstrumentPlate(cardRect, radius: min(ph * 0.36, S * 0.126), baseAlpha: 0.92)
+
+                let subInk = NSColor(
+                    srgbRed: min(1.0, instrumentAccentRGB.0 * 0.48 + 0.52),
+                    green: min(1.0, instrumentAccentRGB.1 * 0.48 + 0.52),
+                    blue: min(1.0, instrumentAccentRGB.2 * 0.48 + 0.52),
+                    alpha: max(0.68, min(0.98, 0.92 * relOpacity))
+                )
+                drawCrispText(
+                    labelText,
+                    font: mainFont,
+                    color: primaryInk,
+                    x: cardRect.midX,
+                    midY: cardRect.minY + ph * 0.33,
+                    align: .center,
+                    maxWidth: pw * 0.88,
+                    shadowAlpha: 0.22
+                )
+                drawCrispText(
+                    cd,
+                    font: subFont,
+                    color: subInk,
+                    x: cardRect.midX,
+                    midY: cardRect.minY + ph * 0.76,
+                    align: .center,
+                    maxWidth: pw * 0.88,
+                    shadowAlpha: 0.20
+                )
+            } else {
+                let ph = min(bh * 0.34, S * 0.270 * scaleClamp)
+                let mainFont = sfRoundedFont(size: max(10.5, round(S * 0.198 * scaleClamp)), weight: .heavy)
+                let mainW = NSAttributedString(string: labelText, attributes: [.font: mainFont]).size().width
+                let pw = min(maxPW, max(min(maxPW, S * 0.56 * scaleClamp), mainW + S * 0.16))
+                let cardRect = CGRect(x: cx - pw * 0.5, y: by + bh - ph - botM, width: pw, height: ph)
+
+                drawInstrumentPlate(cardRect, radius: min(ph * 0.44, S * 0.126), baseAlpha: 0.90)
+                drawCrispText(
+                    labelText,
+                    font: mainFont,
+                    color: primaryInk,
+                    x: cardRect.midX,
+                    midY: cardRect.midY,
+                    align: .center,
+                    maxWidth: pw * 0.86,
+                    shadowAlpha: 0.22
+                )
+            }
+
         case .refTopTimerScrim:
             // #01 Reference Screenshot 1:1 Replica (Top translucent countdown band + bottom-left subtle dark shadow white %)
             if let cd = countdownStr {

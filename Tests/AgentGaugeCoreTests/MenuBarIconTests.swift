@@ -133,19 +133,43 @@ final class MenuBarIconTests: XCTestCase {
         XCTAssertEqual(store3.selection, .defaultLiquid)
         XCTAssertEqual(store3.customIcons.count, 1)
 
-        // 5. Icon scale ratio persistence & 12-tile visual quick grid invariants
-        XCTAssertEqual(store3.iconScale, .standard)
-        store3.setScale(.large)
+        // 5. Fixed .large (20pt) icon scale across fresh defaults, legacy compact/standard prefs & restarts (preserving legacy key)
+        let legacyScaleKey = "AgentGauge.menuBarIconScale.v1"
+        XCTAssertNil(defaults.object(forKey: legacyScaleKey))
+        XCTAssertEqual(store3.iconScale, .large)
         XCTAssertEqual(store3.image().size.width, 20, accuracy: 0.01)
+        XCTAssertEqual(store3.image().size.height, 20, accuracy: 0.01)
+        XCTAssertEqual(MenuBarIconStore.makeDefaultLiquidTemplateIcon().size.width, 20, accuracy: 0.01)
+        let defaultPresetImg = try XCTUnwrap(store3.presetImage(for: "mascot-music-cat"))
+        XCTAssertEqual(defaultPresetImg.size.width, 20, accuracy: 0.01)
+        let defaultCustomImg = try XCTUnwrap(store3.customImage(for: importedSVG))
+        XCTAssertEqual(defaultCustomImg.size.width, 20, accuracy: 0.01)
+        XCTAssertNil(defaults.object(forKey: legacyScaleKey), "Fresh store must not write legacy scale key")
+
+        defaults.set(MenuBarIconScale.compact.rawValue, forKey: legacyScaleKey)
+        let compactLegacyStore = MenuBarIconStore(defaults: defaults, storageDirectory: storageDir, presetResourceRoots: [iconsDir])
+        XCTAssertEqual(compactLegacyStore.iconScale, .large)
+        XCTAssertEqual(compactLegacyStore.image().size.width, 20, accuracy: 0.01)
+        compactLegacyStore.select(.preset("mascot-music-cat"))
+        let restartedCompactStore = MenuBarIconStore(defaults: defaults, storageDirectory: storageDir, presetResourceRoots: [iconsDir])
+        XCTAssertEqual(restartedCompactStore.selection, .preset("mascot-music-cat"))
+        XCTAssertEqual(restartedCompactStore.iconScale, .large)
+        XCTAssertEqual(restartedCompactStore.image().size.width, 20, accuracy: 0.01)
+        XCTAssertEqual(defaults.string(forKey: legacyScaleKey), MenuBarIconScale.compact.rawValue, "Legacy compact scale key must remain untouched")
+
+        defaults.set(MenuBarIconScale.standard.rawValue, forKey: legacyScaleKey)
         let store4 = MenuBarIconStore(defaults: defaults, storageDirectory: storageDir, presetResourceRoots: [iconsDir])
         XCTAssertEqual(store4.iconScale, .large)
+        XCTAssertEqual(store4.image(for: .defaultLiquid).size.width, 20, accuracy: 0.01)
+        XCTAssertEqual(store4.image().size.width, 20, accuracy: 0.01)
+        XCTAssertEqual(defaults.string(forKey: legacyScaleKey), MenuBarIconScale.standard.rawValue, "Legacy standard scale key must remain untouched")
 
         let quickGrid = store4.quickGridSelections
         XCTAssertEqual(quickGrid.count, 12)
         XCTAssertEqual(Set(quickGrid).count, 12)
         XCTAssertEqual(quickGrid.first, .defaultLiquid)
 
-        // 6. Post-mutation `didChange` regression guard (MUST see the NEW selection & NEW scale synchronously, never stale willSet!)
+        // 6. Post-mutation `didChange` regression guard (MUST see the NEW selection synchronously, never stale willSet!)
         var observedSelections: [MenuBarIconSelection] = []
         var observedScales: [MenuBarIconScale] = []
         let cancellable = store4.didChange.sink {
@@ -155,9 +179,15 @@ final class MenuBarIconTests: XCTestCase {
         defer { cancellable.cancel() }
 
         store4.select(.preset("focus-carafe"))
-        XCTAssertEqual(observedSelections.last, .preset("focus-carafe"), "didChange must fire AFTER selection is mutated")
-        store4.setScale(.compact)
-        XCTAssertEqual(observedScales.last, .compact, "didChange must fire AFTER iconScale is mutated")
+        XCTAssertEqual(observedSelections, [.preset("focus-carafe")], "didChange must fire AFTER selection is mutated")
+        XCTAssertEqual(observedScales, [.large])
+        store4.select(.preset("focus-carafe"))
+        XCTAssertEqual(observedSelections.count, 1, "Redundant same-selection select must not emit didChange")
+        store4.select(.custom(importedSVG.id))
+        XCTAssertEqual(observedSelections.last, .custom(importedSVG.id), "didChange must fire AFTER custom selection is mutated")
+        store4.select(.defaultLiquid)
+        XCTAssertEqual(observedSelections.last, .defaultLiquid, "didChange must fire AFTER defaultLiquid selection is mutated")
+        XCTAssertEqual(defaults.string(forKey: legacyScaleKey), MenuBarIconScale.standard.rawValue, "Mutations must not overwrite or delete legacy scale key")
 
         // 7. Pre-baked 2x Retina CGImage display cache returns valid 40x40 CGImage for zero-lag blitting
         let cgImg = try XCTUnwrap(store4.cachedDisplayCGImage(for: .preset("focus-carafe"), pointSize: 20, tint: .controlAccentColor))

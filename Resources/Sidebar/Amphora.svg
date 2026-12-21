@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd">
+  <title>外观 · 双耳陶瓶</title>
+  <style>
+    :root {color:#191919}
+    @media (prefers-color-scheme:dark) {:root {color:#f5f5f5}}
+    :root:hover {color:#007aff}
+    @media (prefers-reduced-motion:no-preference) {
+      :root:hover path {transform-origin: 12px 16px;animation: tilt 440ms 48ms ease-in-out}
+      @keyframes tilt {34% {transform: rotate(-7.25deg)} 68% {transform: rotate(1.74deg)}}
+    }
+  </style>
+  <path id="handles" d="M 9.2 6.87 C 6.28 2.71 1.57 3.54 1.57 7.29 C 1.57 10.3 4.02 12.82 6.22 13.79 L 6.39 11.82 C 2.81 9.87 2.36 5.7 4.87 5.7 Q 6.4 5.7 8.14 8.05 Z
+    M 14.8 6.87 C 17.72 2.71 22.43 3.54 22.43 7.29 C 22.43 10.3 19.98 12.82 17.78 13.79 L 17.61 11.82 C 21.19 9.87 21.64 5.7 19.13 5.7 Q 17.6 5.7 15.86 8.05 Z"/>
+  <path id="vessel" d="M 7.48 1.72 L 16.52 1.72 Q 16.88 3.1 15.15 3.73 L 8.85 3.73 Q 7.12 3.1 7.48 1.72 Z
+    M 9.08 5.13 L 14.92 5.13 C 14.58 8.28 18.93 8.78 18.93 12.52 C 18.93 16.58 16.03 18.48 14.35 20.35 Q 16.19 20.61 16.19 22.23 L 7.81 22.23 Q 7.81 20.61 9.65 20.35 C 7.97 18.48 5.07 16.58 5.07 12.52 C 5.07 8.78 9.42 8.28 9.08 5.13 Z
+    M 5.8 11.92 C 9.12 8.33 13.55 15.4 18.17 10.81 L 18.74 12.43 C 14.37 16.84 9.61 10.08 5.46 13.69 Z"/>
+</svg>

@@ -3,125 +3,51 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Menu Bar Icon Picker Sheet (Matches AgentGauge Tahoe / Braun Aesthetic)
+// MARK: - Inline Menu Bar Icon Studio (No Sheet, No Nested Vertical ScrollView)
 
-struct MenuBarIconPickerSheet: View {
+struct InlineMenuBarIconSection: View {
     @ObservedObject var iconStore: MenuBarIconStore
-    let onDismiss: () -> Void
 
-    init(iconStore: MenuBarIconStore, isPresented: Binding<Bool>) {
-        self.iconStore = iconStore
-        self.onDismiss = { isPresented.wrappedValue = false }
-    }
-
-    init(iconStore: MenuBarIconStore, onDismiss: @escaping () -> Void) {
-        self.iconStore = iconStore
-        self.onDismiss = onDismiss
-    }
-
-    @State private var selectedCategory: MenuBarIconCategory = .all
-    @State private var showCustomOnly = false
     @State private var searchQuery = ""
     @State private var importAsTemplate = true
     @State private var importError: String?
     @Environment(\.colorScheme) private var colorScheme
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 8)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: 8)
 
     private var filteredPresets: [MenuBarIconPreset] {
-        guard !showCustomOnly else { return [] }
-        return MenuBarIconStore.presets.filter { preset in
-            let catOK = (selectedCategory == .all || preset.category == selectedCategory)
-            return catOK && preset.matches(query: searchQuery)
-        }
+        MenuBarIconStore.presets.filter { $0.matches(query: searchQuery) }
     }
 
     private var filteredCustomIcons: [CustomMenuBarIcon] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let showInCurrentCategory = showCustomOnly || selectedCategory == .all
-        guard showInCurrentCategory else { return [] }
         if q.isEmpty { return iconStore.customIcons }
         return iconStore.customIcons.filter { $0.name.lowercased().contains(q) }
     }
 
     private var showDefaultTile: Bool {
-        guard !showCustomOnly else { return false }
-        let catOK = (selectedCategory == .all || selectedCategory == .gauges)
-        guard catOK else { return false }
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if q.isEmpty { return true }
         return "默认 液位量规 default liquid gauge".contains(q)
     }
 
+    private var livePointSize: CGFloat {
+        iconStore.iconScale.pointSize
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            headerSection
-                .padding(.horizontal, 18)
-                .padding(.top, 16)
-                .padding(.bottom, 10)
+        VStack(alignment: .leading, spacing: 10) {
+            menuBarPreviewStage
 
-            categoryBar
-                .padding(.horizontal, 18)
-                .padding(.bottom, 12)
-
-            Divider().opacity(0.38)
-
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if !filteredCustomIcons.isEmpty {
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack(spacing: 6) {
-                                Text("已导入的自定义图标")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                Text("右键可切换模板反色或删除")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.tertiary)
-                                Spacer()
-                            }
-
-                            LazyVGrid(columns: columns, spacing: 8) {
-                                ForEach(filteredCustomIcons) { item in
-                                    customIconTile(item)
-                                }
-                            }
-                        }
-                    }
-
-                    if showDefaultTile || !filteredPresets.isEmpty {
-                        LazyVGrid(columns: columns, spacing: 8) {
-                            if showDefaultTile {
-                                defaultIconTile
-                            }
-                            ForEach(filteredPresets) { preset in
-                                presetIconTile(preset)
-                            }
-                        }
-                    } else if filteredCustomIcons.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(.tertiary)
-                            Text("未找到匹配的菜单栏图标")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 56)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            filterAndImportCard
 
             if let importError {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(.orange)
                     Text(importError)
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(.orange)
                         .lineLimit(2)
                     Spacer()
@@ -129,183 +55,219 @@ struct MenuBarIconPickerSheet: View {
                         self.importError = nil
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SettingsIconButtonStyle(diameter: 22, subtle: true))
+                    .accessibilityLabel("关闭错误提示")
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Color.orange.opacity(0.10))
+                .padding(.vertical, 9)
+                .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.7)
+                )
             }
 
-            Divider().opacity(0.38)
+            if !filteredCustomIcons.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("自定义图标")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.primary.opacity(0.88))
+                        Text("右键可切换单色模板或删除")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 2)
 
-            footerBar
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
+                    LazyVGrid(columns: columns, spacing: 7) {
+                        ForEach(filteredCustomIcons) { item in
+                            customIconTile(item)
+                        }
+                    }
+                    .padding(10)
+                    .settingsPlate()
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("精选矢量微标")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.primary.opacity(0.88))
+                    Text("也可直接右键顶部菜单栏图标快捷切换")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    let totalCount = (showDefaultTile ? 1 : 0) + filteredPresets.count
+                    Text("\(totalCount) 款")
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 2)
+
+                if showDefaultTile || !filteredPresets.isEmpty {
+                    LazyVGrid(columns: columns, spacing: 7) {
+                        if showDefaultTile {
+                            defaultIconTile
+                        }
+                        ForEach(filteredPresets) { preset in
+                            presetIconTile(preset)
+                        }
+                    }
+                    .padding(10)
+                    .settingsPlate()
+                } else if filteredCustomIcons.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                        Text("未找到匹配的菜单栏图标")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
+                    .settingsPlate()
+                }
+            }
         }
-        .frame(width: 468, height: 444)
-        .background(VisualEffectBackdrop(material: .popover, blendingMode: .withinWindow))
     }
 
-    // MARK: - Header & Search
+    // MARK: - Live Menu Bar Stage
 
-    private var headerSection: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2.5) {
-                HStack(spacing: 7) {
-                    Text("菜单栏图标")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    HStack(spacing: 4) {
-                        let previewImg = iconStore.image(pointSize: 13)
-                        Image(nsImage: previewImg)
-                            .renderingMode(previewImg.isTemplate ? .template : .original)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .foregroundStyle(Color.primary)
-                            .frame(width: 13, height: 13)
-                        Text(iconStore.currentSelectionTitle)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(Color.primary.opacity(0.065), in: Capsule())
+    private var menuBarPreviewStage: some View {
+        let previewImg = iconStore.image(pointSize: livePointSize)
+
+        return HStack(spacing: 12) {
+            // Faux macOS status bar strip showing 1:1 menu bar proportion & contrast
+            HStack(spacing: 13) {
+                HStack(spacing: 5) {
+                    Image(nsImage: previewImg)
+                        .renderingMode(previewImg.isTemplate ? .template : .original)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .foregroundStyle(Color.primary)
+                        .frame(width: livePointSize, height: livePointSize)
                 }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(
+                    Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.085),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
 
-                Text("选择适合 AgentGauge 调性的矢量微标 · 也可直接右键顶部菜单栏图标快捷切换")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Image(systemName: "wifi")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary.opacity(0.65))
+                Image(systemName: "switch.2")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary.opacity(0.65))
+                Text("09:41")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary.opacity(0.75))
             }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(
+                colorScheme == .dark
+                    ? Color.white.opacity(0.065)
+                    : Color(red: 0.92, green: 0.935, blue: 0.955).opacity(0.85),
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.65)
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("顶部菜单栏预览，当前图标 \(iconStore.currentSelectionTitle)")
+
+            Text(iconStore.currentSelectionTitle)
+                .font(.system(size: 13.5, weight: .semibold))
+                .lineLimit(1)
 
             Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .settingsPlate()
+    }
 
+    // MARK: - Search & Custom Import Controls
+
+    private var filterAndImportCard: some View {
+        HStack(spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
-                TextField("搜索图标…", text: $searchQuery)
+                TextField("搜索菜单栏图标…", text: $searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12.5))
                 if !searchQuery.isEmpty {
                     Button {
                         searchQuery = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("清空搜索")
                 }
             }
-            .padding(.horizontal, 9)
-            .frame(width: 132, height: 26)
+            .padding(.horizontal, 10)
+            .frame(width: 186, height: 28)
             .background(
-                colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                colorScheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.045),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.65)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.095), lineWidth: 0.65)
             )
-        }
-    }
 
-    // MARK: - Category Pills + Scale Ratio Control
+            Spacer(minLength: 4)
 
-    private var categoryBar: some View {
-        HStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(MenuBarIconCategory.allCases) { category in
-                        let isSelected = (!showCustomOnly && selectedCategory == category)
-                        categoryPill(title: category.compactTitle, isSelected: isSelected) {
-                            showCustomOnly = false
-                            selectedCategory = category
-                        }
-                    }
-                    if !iconStore.customIcons.isEmpty {
-                        categoryPill(title: "自定义", isSelected: showCustomOnly) {
-                            showCustomOnly = true
-                        }
-                    }
-                }
+            Toggle("导入按单色模板适配明暗", isOn: $importAsTemplate)
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .help("开启后导入的图标将按 macOS 菜单栏模板渲染，随深浅色和壁纸自动反色；彩色微标可取消勾选")
+
+            Button {
+                openCustomIconImporter()
+            } label: {
+                Label("导入图标…", systemImage: "plus")
             }
-
-            HStack(spacing: 2) {
-                ForEach(MenuBarIconScale.allCases) { scale in
-                    let isSelected = (iconStore.iconScale == scale)
-                    Button {
-                        iconStore.setScale(scale)
-                    } label: {
-                        Text(scale.title)
-                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                            .padding(.horizontal, 7)
-                            .frame(height: 20)
-                            .background(
-                                isSelected
-                                    ? (colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.95))
-                                    : Color.clear,
-                                in: Capsule()
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                }
-            }
-            .padding(2)
-            .background(Color.primary.opacity(0.055), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.6))
-            .help("调整顶部菜单栏图标显示比例（小 16pt · 标准 18pt · 大 20pt）")
+            .buttonStyle(SettingsCapsuleButtonStyle(compact: true))
+            .help("从本机导入 SVG / PNG / PDF / JPG / ICNS 图标作为菜单栏图标")
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .settingsPlate()
     }
 
-    private func categoryPill(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(
-                    isSelected
-                        ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.09))
-                        : Color.primary.opacity(0.04),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().strokeBorder(
-                        isSelected ? Color.primary.opacity(0.22) : Color.primary.opacity(0.07),
-                        lineWidth: 0.7
-                    )
-                )
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-    }
-
-    // MARK: - Icon Tiles (Per-Tile Isolated Hover State — Zero Full-Grid Re-Renders!)
+    // MARK: - Icon Tiles (Per-Tile Isolated Hover & Press — Zero Full-Grid Re-Renders)
 
     private var defaultIconTile: some View {
         let isSelected = (iconStore.selection == .defaultLiquid)
-        return IsolatedHoverTile(isSelected: isSelected) {
+        return IsolatedHoverTile(isSelected: isSelected, accessibilityLabel: "默认 · 液位量规") {
             iconStore.select(.defaultLiquid)
         } content: { _ in
             ZStack(alignment: .topTrailing) {
-                VStack(spacing: 2) {
-                    Image(nsImage: iconStore.image(for: .defaultLiquid, pointSize: 22))
-                        .renderingMode(.template)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 22, height: 22)
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
+                Image(nsImage: iconStore.image(for: .defaultLiquid, pointSize: 22))
+                    .renderingMode(.template)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 22, height: 22)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
 
                 Text("默认")
                     .font(.system(size: 8.5, weight: .semibold))
@@ -316,10 +278,10 @@ struct MenuBarIconPickerSheet: View {
                         isSelected ? Color.accentColor : Color.primary.opacity(0.09),
                         in: Capsule()
                     )
-                    .padding(4)
+                    .padding(3.5)
             }
         }
-        .help("默认 · 液位量规（AgentGauge 招牌液态容器）")
+        .help("默认 · 液位量规")
     }
 
     private func presetIconTile(_ preset: MenuBarIconPreset) -> some View {
@@ -327,7 +289,7 @@ struct MenuBarIconPickerSheet: View {
         let img = iconStore.presetImage(for: preset.id, pointSize: 22)
             ?? iconStore.image(for: .defaultLiquid, pointSize: 22)
 
-        return IsolatedHoverTile(isSelected: isSelected) {
+        return IsolatedHoverTile(isSelected: isSelected, accessibilityLabel: "\(preset.title) (\(preset.englishTitle))") {
             iconStore.select(.preset(preset.id))
         } content: { _ in
             Image(nsImage: img)
@@ -347,41 +309,26 @@ struct MenuBarIconPickerSheet: View {
         let img = iconStore.customImage(for: item, pointSize: 22)
             ?? iconStore.image(for: .defaultLiquid, pointSize: 22)
 
-        return IsolatedHoverTile(isSelected: isSelected) {
+        return IsolatedHoverTile(isSelected: isSelected, accessibilityLabel: "自定义图标 \(item.name)") {
             iconStore.select(.custom(item.id))
-        } content: { isHovered in
-            ZStack(alignment: .topTrailing) {
-                Group {
-                    if item.isTemplate {
-                        Image(nsImage: img)
-                            .renderingMode(.template)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-                    } else {
-                        Image(nsImage: img)
-                            .renderingMode(.original)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-
-                if isHovered {
-                    Button {
-                        iconStore.deleteCustomIcon(id: item.id)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(3)
-                    .help("删除此自定义图标")
+        } content: { _ in
+            Group {
+                if item.isTemplate {
+                    Image(nsImage: img)
+                        .renderingMode(.template)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                } else {
+                    Image(nsImage: img)
+                        .renderingMode(.original)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
                 }
             }
+            .frame(width: 22, height: 22)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
         }
         .contextMenu {
             Button(item.isTemplate ? "切换为保留原色" : "切换为自动适配深浅色（模板）") {
@@ -395,67 +342,6 @@ struct MenuBarIconPickerSheet: View {
         .help("\(item.name)（\(item.isTemplate ? "模板自适应深浅色" : "保留原色") · 右键可切换或删除）")
     }
 
-    // MARK: - Footer Bar
-
-    private var footerBar: some View {
-        HStack(spacing: 10) {
-            Button {
-                openCustomIconImporter()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("自定义图标…")
-                        .font(.system(size: 11.5, weight: .medium))
-                }
-                .padding(.horizontal, 11)
-                .frame(height: 26)
-                .background(Color.primary.opacity(0.065), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.65))
-            }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .help("从本机导入 SVG / PNG / PDF / JPG / ICNS 图标作为菜单栏图标")
-
-            Toggle("单色适配明暗", isOn: $importAsTemplate)
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .help("开启后导入的图标将按 macOS 菜单栏模板渲染，自动随深浅色和壁纸反色；导入彩色微标时可取消勾选")
-
-            Spacer()
-
-            if iconStore.selection != .defaultLiquid {
-                Button {
-                    iconStore.select(.defaultLiquid)
-                } label: {
-                    Text("恢复默认")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(Color.primary.opacity(0.05), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-            }
-
-            Button {
-                onDismiss()
-            } label: {
-                Text("完成")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(height: 26)
-                    .background(Color.accentColor, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-        }
-    }
-
     private func openCustomIconImporter() {
         importError = nil
         MenuBarIconImportPanel.present(renderAsTemplate: importAsTemplate, iconStore: iconStore) { err in
@@ -464,7 +350,7 @@ struct MenuBarIconPickerSheet: View {
     }
 }
 
-// MARK: - Shared Native File Import Helper (Usable from both Sheet & Top-Bar Right-Click Menu)
+// MARK: - Shared Native File Import Helper (Usable from Settings & Top-Bar Right-Click Menu)
 
 @MainActor
 enum MenuBarIconImportPanel {
@@ -504,50 +390,72 @@ enum MenuBarIconImportPanel {
     }
 }
 
-// MARK: - Isolated Per-Tile Hover Wrapper & Tile Chrome
+// MARK: - Isolated Per-Tile Hover & Press Wrapper
 
-private struct IsolatedHoverTile<Content: View>: View {
+struct IsolatedHoverTile<Content: View>: View {
     let isSelected: Bool
+    var accessibilityLabel: String = ""
     let action: () -> Void
     @ViewBuilder let content: (Bool) -> Content
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             content(isHovered)
-                .tileChrome(isSelected: isSelected, isHovered: isHovered, colorScheme: colorScheme)
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(
+            IsolatedTileChromeButtonStyle(
+                isSelected: isSelected,
+                isHovered: isHovered,
+                colorScheme: colorScheme,
+                reduceMotion: reduceMotion
+            )
+        )
         .onHover { isHovered = $0 }
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-private extension View {
-    func tileChrome(isSelected: Bool, isHovered: Bool, colorScheme: ColorScheme) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 9.5, style: .continuous)
-        return self
+private struct IsolatedTileChromeButtonStyle: ButtonStyle {
+    let isSelected: Bool
+    let isHovered: Bool
+    let colorScheme: ColorScheme
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let pressed = configuration.isPressed
+        let fill: Color = {
+            if isSelected {
+                return Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.13)
+            }
+            if pressed {
+                return Color.primary.opacity(colorScheme == .dark ? 0.15 : 0.095)
+            }
+            if isHovered {
+                return Color.primary.opacity(colorScheme == .dark ? 0.105 : 0.068)
+            }
+            return Color.primary.opacity(colorScheme == .dark ? 0.048 : 0.032)
+        }()
+
+        configuration.label
             .contentShape(shape)
-            .background(
-                isSelected
-                    ? Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.13)
-                    : (isHovered
-                        ? Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.075)
-                        : Color.primary.opacity(colorScheme == .dark ? 0.055 : 0.034)),
-                in: shape
-            )
+            .background(fill, in: shape)
             .overlay(
                 shape.strokeBorder(
                     isSelected
                         ? Color.accentColor.opacity(0.85)
-                        : (isHovered ? Color.primary.opacity(0.22) : Color.primary.opacity(0.085)),
-                    lineWidth: isSelected ? 1.4 : 0.7
+                        : (isHovered ? Color.primary.opacity(0.20) : Color.primary.opacity(0.08)),
+                    lineWidth: isSelected ? 1.35 : 0.65
                 )
             )
-            .scaleEffect(isHovered && !isSelected ? 1.03 : 1.0)
-            .animation(.snappy(duration: 0.15, extraBounce: 0), value: isHovered)
-            .animation(.snappy(duration: 0.15, extraBounce: 0), value: isSelected)
+            .opacity(pressed ? 0.80 : 1)
+            .animation(GaugeMotion.hover(reduceMotion), value: isHovered)
+            .animation(GaugeMotion.selection(reduceMotion), value: isSelected)
+            .animation(GaugeMotion.press(reduceMotion), value: pressed)
     }
 }

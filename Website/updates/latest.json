@@ -1,17 +1,19 @@
 {
-  "build" : 221,
+  "build" : 300,
   "dmgUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
   "fallbackZipUrl" : "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
   "notes" : [
-    "多账号切换实时识别与历史保留累加：跨 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 即刻识别新切入账号（含零消耗新号），旧账号累计花费与付费套餐永久保留，并支持 Codex 官方主页每日与累计 Token 精准对齐。",
-    "全量 16 类工具模型与历史消耗 100% 计费覆盖：补齐 Codex 历史按日模型拆解、Hermes 缓存读与输入计费、Grok 轮次折算、Kimi 默认模型映射及 Antigravity / WorkBuddy 全部新模型牌价，菜单栏「按账号」同步并列展示用量与金额。",
-    "极速零等待体验与底层稳定性升级：启动快照后台预热实现「花费」零转圈秒开，时间段与账号筛选升级为 O(1) 瞬时响应，纯 POSIX 目录扫描将 16 工具常驻热扫压至毫秒级，并消除后台重复写盘与全局鼠标监听分配开销。"
+    "AgentGauge 现在叫 Nous。新名字和竖琴图标会出现在 Mac 上，原来的监控应用、账号、用量、余额和偏好继续保留。",
+    "设置默认使用顶部导航。「通用 → 设置导航」可以切换到侧边栏。选过侧边栏的用户会保留原布局。",
+    "概览里的套餐名牌排成一列。菜单栏把应用名称和套餐分成两行，长邮箱也能看清 Pro、Ultra 和倍率。",
+    "在「通用」点开 Dock 图标，可以选择喜欢的款式，或让它随版本更新。已选的图标不会被替换。",
+    "菜单栏开合与额度、花费切换更连贯。以后有新版时，Nous 会在打开设置时轻声提醒，由你决定何时安装。"
   ],
-  "publishedAt" : "2026-12-12T14:38:00Z",
-  "sha256" : "7702ec1d3604de791da18deb265c07b22b7ffd1b78fa57a066fff0d7d434e729",
-  "signature" : "HdQmibFnc2UgCfx37zYGpm3j1SW+CLBWaWJd4QfDjq1mVwhpgbEQnhpGIf4udEngV24GsR7cnhJCCIVRNoENAw==",
-  "title" : "v2.2.1 · 多账号切换无损保留、全模型 100% 计费覆盖与极速流畅引擎",
+  "publishedAt" : "2026-12-21T12:48:06Z",
+  "sha256" : "ae5cb1f5518f747d6a06879e08c12ef95b88ded21f0e789baabbf120f6b0d215",
+  "signature" : "B7YKZEDP1Ko9zjlbBpgJ87qI1+4aBYVWfcLrbODs15/xcGGW2OiORX4Q5sKq9ghReuPkbO52OEovP3LNTNGSCQ==",
+  "title" : "v3.0.0 · 你好，Nous",
   "urgency" : "recommended",
-  "version" : "2.2.1",
+  "version" : "3.0.0",
   "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 }

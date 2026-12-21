@@ -186,7 +186,6 @@ public final class MenuBarIconStore: ObservableObject {
 
     private static let selectionDefaultsKey = "AgentGauge.menuBarIconSelection.v1"
     private static let recentsDefaultsKey = "AgentGauge.menuBarIconRecents.v1"
-    private static let scaleDefaultsKey = "AgentGauge.menuBarIconScale.v1"
 
     /// Complete 60 curated monochrome template SVG icons bundled in `Resources/MenuBarIcons/`.
     public static let presets: [MenuBarIconPreset] = [
@@ -277,11 +276,11 @@ public final class MenuBarIconStore: ObservableObject {
     ]
 
     @Published public private(set) var selection: MenuBarIconSelection
-    @Published public private(set) var iconScale: MenuBarIconScale
+    public let iconScale: MenuBarIconScale
     @Published public private(set) var customIcons: [CustomMenuBarIcon]
     @Published public private(set) var recentPresetIDs: [String]
 
-    /// Synchronous post-mutation signal fired strictly AFTER `selection`, `iconScale`, or `customIcons`
+    /// Synchronous post-mutation signal fired strictly AFTER `selection` or `customIcons`
     /// have already been written (avoids `@Published`'s `willSet` trap where synchronous listeners read stale values!).
     public let didChange = PassthroughSubject<Void, Never>()
 
@@ -340,12 +339,7 @@ public final class MenuBarIconStore: ObservableObject {
             self.selection = .defaultLiquid
         }
 
-        if let rawScale = defaults.string(forKey: Self.scaleDefaultsKey),
-           let parsedScale = MenuBarIconScale(rawValue: rawScale) {
-            self.iconScale = parsedScale
-        } else {
-            self.iconScale = .standard
-        }
+        self.iconScale = .large
 
         self.recentPresetIDs = (defaults.stringArray(forKey: Self.recentsDefaultsKey) ?? [])
             .filter { id in Self.presets.contains(where: { $0.id == id }) }
@@ -368,13 +362,6 @@ public final class MenuBarIconStore: ObservableObject {
         if changed {
             didChange.send()
         }
-    }
-
-    public func setScale(_ newScale: MenuBarIconScale) {
-        guard iconScale != newScale else { return }
-        iconScale = newScale
-        defaults.set(newScale.rawValue, forKey: Self.scaleDefaultsKey)
-        didChange.send()
     }
 
     public func title(for target: MenuBarIconSelection) -> String {
@@ -662,7 +649,7 @@ public final class MenuBarIconStore: ObservableObject {
 
     // MARK: - Image Loading & Rendering (Zero-Copy Pre-Rasterized Retina Cache)
 
-    public func presetImage(for id: String, pointSize: CGFloat = 18) -> NSImage? {
+    public func presetImage(for id: String, pointSize: CGFloat = MenuBarIconScale.large.pointSize) -> NSImage? {
         let bucket = Int(round(pointSize * 2))
         let sizedKey = "\(id)@\(bucket)"
         if let hit = sizedPresetImageCache[sizedKey] {
@@ -700,7 +687,7 @@ public final class MenuBarIconStore: ObservableObject {
         return sized
     }
 
-    public func customImage(for item: CustomMenuBarIcon, pointSize: CGFloat = 18) -> NSImage? {
+    public func customImage(for item: CustomMenuBarIcon, pointSize: CGFloat = MenuBarIconScale.large.pointSize) -> NSImage? {
         let bucket = Int(round(pointSize * 2))
         let key = "\(item.id)@\(bucket)_\(item.isTemplate ? 1 : 0)"
         if let cached = customImageCache[key] {
@@ -714,9 +701,9 @@ public final class MenuBarIconStore: ObservableObject {
         return img
     }
 
-    /// Renders an 18×18pt (or user-selected `iconScale` / custom size) image ready for `NSStatusBarButton` or `NSMenuItem`.
+    /// Renders a 20×20pt (or custom `pointSize`) image ready for `NSStatusBarButton` or `NSMenuItem`.
     public func image(for target: MenuBarIconSelection? = nil, pointSize: CGFloat? = nil) -> NSImage {
-        let resolvedSize = pointSize ?? iconScale.pointSize
+        let resolvedSize = pointSize ?? MenuBarIconScale.large.pointSize
         let resolved = target ?? selection
         switch resolved {
         case .defaultLiquid:
@@ -741,8 +728,8 @@ public final class MenuBarIconStore: ObservableObject {
         }
     }
 
-    /// Crisp 18×18 monochrome template icon matching AgentGauge's signature Liquid Wave Vessel.
-    public static func makeDefaultLiquidTemplateIcon(pointSize: CGFloat = 18) -> NSImage {
+    /// Crisp 20×20 monochrome template icon matching AgentGauge's signature Liquid Wave Vessel.
+    public static func makeDefaultLiquidTemplateIcon(pointSize: CGFloat = MenuBarIconScale.large.pointSize) -> NSImage {
         let size = NSSize(width: pointSize, height: pointSize)
         let s = pointSize / 18.0
         let img = NSImage(size: size, flipped: false) { _ in

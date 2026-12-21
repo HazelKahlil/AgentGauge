@@ -216,6 +216,13 @@ public final class OverlayManager {
         }
     }
 
+    /// The hover loop reads this on its next sample. No Dock tile changes
+    /// when switching between multi-model and primary-only tooltips.
+    func updateTooltipDetailMode(_ mode: TooltipDetailMode) {
+        tooltipDetailMode = mode
+        if mode == .off { tooltipPanel.hide(immediate: true) }
+    }
+
     public func updateSettings(
         isMasterEnabled: Bool,
         enabledAgents: Set<AgentID>,
@@ -233,16 +240,12 @@ public final class OverlayManager {
         self.enabledAgents = enabledAgents
         self.showDockBadge = showDockBadge
         self.showPercentageSign = showPercentageSign
-        self.tooltipDetailMode = tooltipDetailMode
+        updateTooltipDetailMode(tooltipDetailMode)
         self.numberColorMode = numberColorMode
         self.badgeStyle = badgeStyle
         self.badgeScale = badgeScale
         self.badgeOpacity = badgeOpacity
         self.customWaterColors = customWaterColors
-
-        if tooltipDetailMode == .off {
-            tooltipPanel.hide(immediate: true)
-        }
 
         if agentsChanged {
             refreshCachedDockTilesAsync()

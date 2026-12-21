@@ -1018,6 +1018,92 @@ final class TokenSpendTests: XCTestCase {
         XCTAssertEqual(store.report, ytdReport1)
     }
 
+    @MainActor
+    func testBackgroundFiltersKeepOnlyLatestAccountAndReuseCachedTotals() async throws {
+        let now = Date()
+        let store = TokenSpendStore(backgroundReports: true)
+        let events = [
+            TokenSpendEvent(timestamp: now, client: .codex, modelID: "gpt-5.4",
+                            tokens: TokenBreakdown(input: 100, output: 21), accountID: "codex:first"),
+            TokenSpendEvent(timestamp: now, client: .codex, modelID: "gpt-5.4",
+                            tokens: TokenBreakdown(input: 300, output: 23), accountID: "codex:second")
+        ]
+        let bundle = TokenSpendAggregator.ScanBundle(clientResults: [
+            .init(client: .codex, events: events, filesScanned: 1, rawEvents: events.count)
+        ])
+        store.loadBundle(bundle)
+        let all = store.report
+        XCTAssertEqual(all.totalTokens.total, 444)
+        store.accountFilter = "codex:first"
+        XCTAssertTrue(store.isPreparingReport)
+        store.accountFilter = "codex:second"
+        for _ in 0..<200 where store.isPreparingReport { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertFalse(store.isPreparingReport)
+        XCTAssertEqual(store.report.accountFilter, "codex:second")
+        XCTAssertEqual(store.report.totalTokens.total, 323)
+        store.accountFilter = nil
+        XCTAssertFalse(store.isPreparingReport)
+        XCTAssertEqual(store.report, all)
+
+        // Replacing the input while a filter is pending invalidates the old task.
+        store.accountFilter = "codex:first"
+        XCTAssertTrue(store.isPreparingReport)
+        store.loadBundle(.init(clientResults: [.init(client: .codex, events: [events[1]])]))
+        await Task.yield()
+        XCTAssertFalse(store.isPreparingReport)
+        XCTAssertEqual(store.report.totalTokens.total, 0)
+    }
+
+    @MainActor
+    func testRapidSpanChangesKeepTheLastCompletePeriodOnlyForTheSameScope() async throws {
+        let store = TokenSpendStore(backgroundReports: true)
+        let now = Date()
+        let older = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -10, to: now))
+        let events = [
+            TokenSpendEvent(timestamp: now, client: .codex, modelID: "gpt-5.4",
+                            tokens: TokenBreakdown(input: 17), accountID: "codex:first"),
+            TokenSpendEvent(timestamp: older, client: .codex, modelID: "gpt-5.4",
+                            tokens: TokenBreakdown(input: 53), accountID: "codex:second")
+        ]
+        store.loadBundle(.init(clientResults: [
+            .init(client: .codex, events: events, filesScanned: 1, rawEvents: events.count)
+        ]), span: .today)
+
+        store.selectedSpan = .allTime
+        XCTAssertTrue(store.isSwitchingSpan)
+        XCTAssertEqual(store.report.span, .today)
+        XCTAssertEqual(store.report.totalTokens.total, 17)
+        store.selectedSpan = .sevenDays
+        store.selectedSpan = .thirtyDays
+        store.accountFilter = "codex:second"
+        XCTAssertFalse(store.isSwitchingSpan)
+        XCTAssertTrue(store.isPreparingReport)
+        for _ in 0..<200 where store.isPreparingReport { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(store.report.span, .thirtyDays)
+        XCTAssertEqual(store.report.accountFilter, "codex:second")
+        XCTAssertEqual(store.report.totalTokens.total, 53)
+
+        // Wait for the worker to finish warming this scope, then switch
+        // repeatedly without a pending report or a cross-account total.
+        for _ in 0..<250 where !store.hasCachedAllSpans { try await Task.sleep(for: .milliseconds(4)) }
+        XCTAssertTrue(store.hasCachedAllSpans)
+        let heatmap = store.report.heatmapDays
+        for index in 0..<40 {
+            let span = TokenSpendSpan.allCases[index % TokenSpendSpan.allCases.count]
+            store.selectedSpan = span
+            XCTAssertFalse(store.isPreparingReport)
+            XCTAssertEqual(store.report.span, span)
+            XCTAssertEqual(store.report.heatmapDays, heatmap)
+            XCTAssertEqual(store.report.accountFilter, "codex:second")
+            if span == .today || span == .sevenDays { XCTAssertEqual(store.report.totalTokens.total, 0) }
+            if span == .thirtyDays || span == .allTime { XCTAssertEqual(store.report.totalTokens.total, 53) }
+        }
+        store.accountFilter = nil
+        store.selectedSpan = .today
+        XCTAssertEqual(store.report.totalTokens.total, 17)
+        XCTAssertNil(store.report.accountFilter)
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {

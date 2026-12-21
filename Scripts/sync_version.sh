@@ -61,7 +61,7 @@ RULES: list[tuple[str, list[tuple[str, str, int]]]] = [
         (r'(css/site\.css\?v=)[0-9]+\.[0-9]+\.[0-9]+', rf'\g<1>{ver}', 1),
         (r'(data-i18n="hero\.eyebrow"><b>v)[0-9]+\.[0-9]+\.[0-9]+(</b>)', rf'\g<1>{ver}\g<2>', 1),
         (r'(assets/shots/settings\.png\?v=)[0-9]+\.[0-9]+\.[0-9]+', rf'\g<1>{ver}', 1),
-        (r'(alt="AgentGauge v)[0-9]+\.[0-9]+\.[0-9]+( settings window")', rf'\g<1>{ver}\g<2>', 1),
+        (r'(alt="Nous v)[0-9]+\.[0-9]+\.[0-9]+( settings window")', rf'\g<1>{ver}\g<2>', 1),
         (r'(fileName:\s*"AgentGauge-v)[0-9]+\.[0-9]+\.[0-9]+(-macOS\.dmg")', rf'\g<1>{ver}\g<2>', 1),
         (r'(version:\s*")[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 1),
         (r'(js/(?:i18n|liquid|app)\.js\?v=)[0-9]+\.[0-9]+\.[0-9]+', rf'\g<1>{ver}', 3),

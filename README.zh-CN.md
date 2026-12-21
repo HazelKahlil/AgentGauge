@@ -1,13 +1,16 @@
 <div align="center">
-  <img src="Website/assets/icons/agentgauge.png" width="116" height="116" alt="AgentGauge 图标" />
-  <h1>AgentGauge</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Website/assets/icons/agentgauge-dark.png" />
+    <img src="Website/assets/icons/agentgauge.png" width="116" height="116" alt="Nous 图标" />
+  </picture>
+  <h1>Nous</h1>
   <p>
     <strong>AI 额度，清澈如水。</strong><br />
     将 Mac Dock 里的每一款 AI 应用与编程智能体，变成一枚实时流动的原生 Metal 液态仪表——悬停即见分模型余量，顶部菜单栏全局一触即达。
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v2.2.1-141413?style=flat-square" alt="Release v2.2.1" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v3.0.0-141413?style=flat-square" alt="Release v3.0.0" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
@@ -20,15 +23,15 @@
 
   <br />
   <a href="https://usage.komorebi.date/?lang=zh">
-    <img src="docs/assets/hero-dock.jpg" width="100%" alt="AgentGauge 原生 macOS Dock 液态水位与悬停额度卡片" />
+    <img src="docs/assets/hero-dock.jpg" width="100%" alt="Nous 原生 macOS Dock 液态水位与悬停额度卡片" />
   </a>
 </div>
 
 <br />
 
-## 为什么做 AgentGauge？
+## 为什么做 Nous？
 
-别再挨个点开五六个应用和网页后台，才在写代码写到一半时发现额度早已见底。**AgentGauge** 把所有 AI 工具的剩余配额，放在你目光本就停留的地方——**macOS 的 Dock 栏与顶部菜单栏**。
+别再挨个点开五六个应用和网页后台，才在写代码写到一半时发现额度早已见底。**Nous** 把所有 AI 工具的剩余配额，放在你目光本就停留的地方——**macOS 的 Dock 栏与顶部菜单栏**。
 
 鼠标轻轻掠过 Dock 上的 AI 应用图标，16 位半精度 Metal 管线即刻唤醒双层液态水面：波浪随指针惯性轻晃，微泡在水下折射微光，百分比数字穿过水线时自动完成光学反相，上方液态玻璃卡片以 120Hz 丝滑跟随鼠标，一眼看清订阅套餐、5 小时/周限额、各模型独立进度与重置倒计时。移开鼠标，渲染即刻休眠，闲置占用严格归零。
 
@@ -61,7 +64,18 @@
 
 ---
 
-## v2.2.1 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v3.0.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+
+**AgentGauge 现在叫 Nous。** 竖琴是它的新标志。升级后，原来的监控应用、账号、用量、余额和偏好都会保留，无需重新配置。
+
+- **一眼看清额度。** 概览里的套餐名牌纵向对齐。菜单栏把应用名称和账号分行展示，长邮箱也能给 Pro、Ultra 和倍率留出位置。
+- **导航移到顶部。** 概览、外观、Token 花费、监控预警和通用依次排开。喜欢侧边栏，可以在「通用 → 设置导航」切换。已有的布局选择会保留。
+- **换一枚 Dock 图标。** 在「通用」里点开图标名称，预览并选择 23 款图标。这一版默认用圣诞款。选定一款后，后续更新会保留你的选择。
+- **切换更连贯。** 菜单栏面板从图标下方展开，再次点击即可收起。切换额度、花费和统计时段时，内容与数字一起过渡。
+- **自己决定何时更新。** 开启自动检查后，如发现新版满三天仍未安装，打开设置概览时会看到一张提醒卡。可以稍后再看，同一版本一周最多提醒一次。
+
+<details>
+<summary>往期更新</summary>
 
 - **多账号切换无损保留、Codex 官方主页对齐、全模型 100% 计费覆盖与 `O(1)` 极速引擎（`v2.2.1`）**：毫秒级识别 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 账号切换（切至未消耗新号即刻识别置顶，旧号历史花费与付费套餐等级永久保留累加）；新增 Codex 官方个人主页每日/累计用量对齐，找回轮转与跨端历史消耗且零重算；补齐全部 16 类客户端与新模型牌价折算（Codex 历史按日模型拆解、Hermes `cache_read_tokens` 完整找回、Grok 轮次折算、Kimi `config.toml` 默认模型关联、Antigravity 内部模型别名与 WorkBuddy MiMo/混元模型），菜单栏「按账号」同步并列展示 Token 与金额；引入启动快照预热（零转圈秒开）、后台五档时间跨度预构建（`0.001 ms` `O(1)` 切换）、纯 POSIX `opendir/readdir` `35 ms` 极速热扫、零分配全局鼠标监听与全账本 `0600` 权限保护。
 - **60 款精选轻量矢量菜单栏图标、纯 AppKit 侧边快选、零延迟切换与全入口醒目更新提示（`v2.2.0`）**：内置 60 款手工精选单色矢量 SVG 模板图标（含专属冒热气咖啡壶）与默认液态量规，支持任意导入自定义图标及「小 / 标准 / 大」实时比例切换；右键顶部图标展开纯 AppKit 视觉面板（6×2 常用快选 + 实时比例条 + 侧边展开 8×8 零滚动矩阵，单击即时预览、双击关闭），设置页统一改为右侧锚定弹窗；补全左上角原生 `AgentGauge` 应用菜单（含动态「检查更新…」）、版本号旁交互状态胶囊、设置与菜单栏高亮更新横幅及顶部珊瑚红更新点；彻底根治 `@Published` `willSet` 点击不换与悬停卡顿，采用赋值后同步 `didChange` + `@2x` 预着色 `CGImage` 脏矩形局部重绘（悬停 `< 0.1ms`，全量绘制提速 3.1 倍）。
@@ -86,20 +100,22 @@
 - **30+ 主流模型与套餐直连 & API 余额一等公民**：聚焦真实订阅与计费厂商并持续扩展；新增 DeepSeek / Kimi 官方货币余额池（如 `¥28.50`）、GitHub Copilot、Windsurf 本地状态与 Antigravity `AI Ultra` 套餐等级自动识别。
 - **合盖休眠零功耗与自愈式底层防护**：新增系统睡眠/锁屏自动挂起、Dock 图块 Mach 通道 5 秒断路自愈及子进程确定性回收。
 
+</details>
+
 ---
 
 ## 下载与安装
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v2.2.1`，`7.0 MB`）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v3.0.0`，Apple Silicon）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash
   curl -fsSL https://usage.komorebi.date/install.sh | bash
   ```
 
-1. 打开 `AgentGauge-macOS.dmg`，将 **AgentGauge** 拖入 `/Applications`（若从 `v1.1–v1.2.1` 旧版升级，也可直接双击镜像内的 `双击一键覆盖旧版.command`；升至 `v1.3.0+` 后均支持菜单栏一键远程推送更新）。
+1. 打开 `AgentGauge-macOS.dmg`，将 **Nous**（`AgentGauge.app`） 拖入 `/Applications`（若从 `v1.1–v1.2.1` 旧版升级，也可直接双击镜像内的 `双击一键覆盖旧版.command`；升至 `v1.3.0+` 后均支持菜单栏一键远程推送更新）。
 2. 首次启动时按系统提示授予一次 **辅助功能（Accessibility）** 权限（仅用于判断鼠标当前悬停在哪个 Dock 图标上）。
 3. *(可选)* 若首次打开时遇到 macOS Gatekeeper 开发者验证提示，可在「系统设置 → 隐私与安全性」中点击**仍要打开**，或在终端执行：
    ```bash

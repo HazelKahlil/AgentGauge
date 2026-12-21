@@ -1,0 +1,18 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+  <title>通用 · 里拉琴</title>
+  <style>
+    :root {color:#191919}
+    @media (prefers-color-scheme:dark) {:root {color:#f5f5f5}}
+    :root:hover {color:#007aff}
+    @media (prefers-reduced-motion:no-preference) {
+      :root:hover #string {transform-origin: 12px 7px;animation: pluck 440ms 48ms ease-in-out}
+      @keyframes pluck {30% {transform: skewX(-4deg)} 62% {transform: skewX(2deg)} 84% {transform: skewX(-1deg)}}
+    }
+  </style>
+  <path id="frame" d="M 5.16 1.8 C 6.93 1.8 7.99 3.37 7.99 5.34 C 7.99 8.04 5.85 10.57 5.85 13.42 C 5.85 16.19 8.48 17.7 12 17.7 C 15.52 17.7 18.15 16.19 18.15 13.42 C 18.15 10.57 16.01 8.04 16.01 5.34 C 16.01 3.37 17.07 1.8 18.84 1.8
+      C 21.63 1.8 21.58 5.54 19.27 5.54 Q 18.39 5.54 17.91 4.78 C 17.4 7.35 20.92 10.13 20.92 13.79 C 20.92 16.99 18.58 19.18 15.29 20.06 Q 17.22 20.36 17.22 22.31 L 6.78 22.31 Q 6.78 20.36 8.71 20.06 C 5.42 19.18 3.08 16.99 3.08 13.79 C 3.08 10.13 6.6 7.35 6.09 4.78 Q 5.61 5.54 4.73 5.54 C 2.42 5.54 2.37 1.8 5.16 1.8 Z"/>
+  <path id="bridge" d="M 7.4 6 L 16.6 6 L 16.6 7.48 L 7.4 7.48 Z"/>
+  <path id="string" d="M 11.34 18 L 11.34 3.35 C 11.34 2.47 12.66 2.47 12.66 3.35 L 12.66 18 Z"/>
+  <use xlink:href="#string" x="-2.82" y="0.85"/>
+  <use xlink:href="#string" x="2.82" y="0.85"/>
+</svg>

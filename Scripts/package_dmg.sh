@@ -4,12 +4,17 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=../VERSION
 source "${ROOT_DIR}/VERSION"
-APP_PATH="/Applications/AgentGauge.app"
+APP_PATH="${AGENTGAUGE_STAGE_DIR:-/Applications}/AgentGauge.app"
 OUT_DIR="${ROOT_DIR}/Website/downloads"
 UPDATES_DIR="${ROOT_DIR}/Website/updates"
 
 if [ ! -d "${APP_PATH}" ]; then
   echo "Error: ${APP_PATH} not found. Run Scripts/build_app.sh first." >&2
+  exit 1
+fi
+
+if [[ -e "${APP_PATH}/Contents/Resources/CabinetGrotesk-Variable.ttf" ]]; then
+  echo "Error: rebuild without the local-only font before packaging a public update." >&2
   exit 1
 fi
 
@@ -19,7 +24,7 @@ DMG_NAME="AgentGauge-v${SHORT_VERSION}-macOS.dmg"
 DMG_PATH="${OUT_DIR}/${DMG_NAME}"
 EVERGREEN_DMG_PATH="${OUT_DIR}/AgentGauge-macOS.dmg"
 OTA_ZIP_PATH="${OUT_DIR}/AgentGauge-macOS.zip"
-VOL_NAME="AgentGauge v${SHORT_VERSION}"
+VOL_NAME="Nous v${SHORT_VERSION}"
 
 echo "Packaging ${APP_PATH} (version=${SHORT_VERSION}, build=${BUILD_VERSION})..."
 codesign --verify --deep --strict "${APP_PATH}"
@@ -43,7 +48,7 @@ STAGE_APP="/Applications/.AgentGauge.dmg-stage.$$.app"
 cleanup() { rm -rf "${STAGE_APP}" 2>/dev/null || true; }
 trap cleanup EXIT
 
-echo "正在准备并校验新版 AgentGauge..."
+echo "正在准备并校验新版 Nous..."
 rm -rf "${STAGE_APP}" 2>/dev/null || true
 cp -R "${SRC_DIR}/AgentGauge.app" "${STAGE_APP}"
 /usr/bin/xattr -cr "${STAGE_APP}" 2>/dev/null || true
@@ -88,7 +93,7 @@ fi
 
 if [ "${LAUNCH_OK}" -eq 1 ]; then
   rm -rf "${STAGE_APP}" 2>/dev/null || true
-  echo "✅ 已成功升级并启动新版 AgentGauge！（后续版本均支持应用内一键远程推送更新）"
+  echo "✅ 已成功升级并启动新版 Nous！（后续版本均支持应用内一键远程推送更新）"
   sleep 1.2
   exit 0
 fi
@@ -132,7 +137,8 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
-RELEASE_TITLE="${RELEASE_TITLE:-v${SHORT_VERSION} · 多账号切换无损保留、全模型 100% 计费覆盖与极速流畅引擎}"
+RELEASE_TITLE="v${SHORT_VERSION} · $(plutil -extract title raw -o - "${ROOT_DIR}/Resources/ReleaseNotes.json")"
+NOTES_PATH="${APP_PATH}/Contents/Resources/ReleaseNotes.json" \
 SHORT_VERSION="${SHORT_VERSION}" \
 BUILD_VERSION="${BUILD_VERSION}" \
 ZIP_SHA256="${ZIP_SHA256}" \
@@ -148,6 +154,8 @@ let build = Int(env["BUILD_VERSION"]!)!
 let sha256 = (env["ZIP_SHA256"] ?? "").lowercased()
 let title = env["RELEASE_TITLE"] ?? "v\(version)"
 let outPath = env["MANIFEST_OUT"]!
+let notes = try JSONDecoder().decode([String].self, from: Data(contentsOf: URL(fileURLWithPath: env["NOTES_PATH"]!)))
+guard !notes.isEmpty else { exit(1) }
 
 let home = FileManager.default.homeDirectoryForCurrentUser.path
 let keyPath = "\(home)/.config/agentgauge/release_ed25519.key"
@@ -169,11 +177,7 @@ let manifest: [String: Any] = [
     "publishedAt": iso.string(from: Date()),
     "urgency": "recommended",
     "title": title,
-    "notes": [
-        "多账号切换实时识别与历史保留累加：跨 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 即刻识别新切入账号（含零消耗新号），旧账号累计花费与付费套餐永久保留，并支持 Codex 官方主页每日与累计 Token 精准对齐。",
-        "全量 16 类工具模型与历史消耗 100% 计费覆盖：补齐 Codex 历史按日模型拆解、Hermes 缓存读与输入计费、Grok 轮次折算、Kimi 默认模型映射及 Antigravity / WorkBuddy 全部新模型牌价，菜单栏「按账号」同步并列展示用量与金额。",
-        "极速零等待体验与底层稳定性升级：启动快照后台预热实现「花费」零转圈秒开，时间段与账号筛选升级为 O(1) 瞬时响应，纯 POSIX 目录扫描将 16 工具常驻热扫压至毫秒级，并消除后台重复写盘与全局鼠标监听分配开销。"
-    ],
+    "notes": notes,
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
     "dmgUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",

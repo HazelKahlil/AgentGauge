@@ -551,7 +551,7 @@ public actor TokenSpendScanCoordinator {
 /// Observable store driving both the Menu Bar `花费` tab and the spacious Deep-Dive Window.
 @MainActor
 public final class TokenSpendStore: ObservableObject {
-    public static let shared = TokenSpendStore()
+    public static let shared = TokenSpendStore(backgroundReports: true)
 
     @Published public var selectedSpan: TokenSpendSpan = {
         if let raw = UserDefaults.standard.string(forKey: "AgentGauge.tokenSpendSpan"),
@@ -561,6 +561,7 @@ public final class TokenSpendStore: ObservableObject {
         return .thisYear
     }() {
         didSet {
+            guard selectedSpan != oldValue else { return }
             UserDefaults.standard.set(selectedSpan.rawValue, forKey: "AgentGauge.tokenSpendSpan")
             guard !suppressRebuild else { return }
             rebuildReport()
@@ -597,7 +598,9 @@ public final class TokenSpendStore: ObservableObject {
         }
     }
     @Published public private(set) var isScanning: Bool = false
-    @Published public private(set) var report: TokenSpendReport = .empty()
+    @Published public private(set) var report: TokenSpendReport = .empty() {
+        didSet { warmSpanCacheIfNeeded() }
+    }
     @Published public private(set) var hasScannedOnce: Bool = false
     /// One-shot UI signal telling `MenuBarTokenSpendView` to open directly on the `按账号` list.
     @Published public var preferAccountBreakdown: Bool = false
@@ -614,7 +617,36 @@ public final class TokenSpendStore: ObservableObject {
         var reportsBySpan: [String: TokenSpendReport] = [:]
     }
 
-    private var lastBundle: TokenSpendAggregator.ScanBundle = .empty
+    // A serial worker bounds work during fast filter changes. Obsolete
+    // queued requests exit before traversing the event history.
+    private actor ReportWorker {
+        func build(_ bundle: TokenSpendAggregator.ScanBundle, key: ReportMemoKey,
+                   prices: [String: ModelAPIPricing]) -> TokenSpendReport? {
+            guard !Task.isCancelled else { return nil }
+            return TokenSpendAggregator.buildReport(from: bundle, span: key.span,
+                clientFilter: key.clientFilter, accountFilter: key.accountFilter, extraCatalog: prices)
+        }
+    }
+
+    private let reportWorker: ReportWorker?
+    private var pendingReport: Task<Void, Never>?
+    private var spanPrefetch: Task<Void, Never>?
+    public var isPreparingReport: Bool { pendingReport != nil }
+
+    /// Only a period change may retain the previous, correctly labelled
+    /// report. Never carry data across client or account boundaries.
+    public var isSwitchingSpan: Bool {
+        isPreparingReport && report.span != selectedSpan &&
+            report.accountFilter == accountFilter && report.clientFilter == clientFilter
+    }
+    private var lastBundle: TokenSpendAggregator.ScanBundle = .empty {
+        didSet {
+            spanPrefetch?.cancel()
+            spanPrefetch = nil
+            pendingReport?.cancel()
+            pendingReport = nil
+        }
+    }
     private var livePrices: [String: ModelAPIPricing] = [:]
     private var reportMemo: [ReportMemoKey: TokenSpendReport] = [:]
     private var didHydrateStartupSnapshot: Bool = false
@@ -630,7 +662,12 @@ public final class TokenSpendStore: ObservableObject {
         return base.appendingPathComponent("AgentGauge/token-spend-report-snapshot-v1.json")
     }
 
-    public init() {}
+    // Standalone stores used by the synchronous offline renderer have no run loop.
+    public convenience init() { self.init(backgroundReports: false) }
+
+    init(backgroundReports: Bool) {
+        reportWorker = backgroundReports ? ReportWorker() : nil
+    }
 
     /// Asynchronously pre-hydrates the `<0.5ms` startup report snapshot off `@MainActor` immediately at launch
     /// so clicking `花费` even within 50ms of startup shows real data with zero spinner and zero main-thread disk I/O.
@@ -651,32 +688,15 @@ public final class TokenSpendStore: ObservableObject {
                         store.reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: sp, clientFilter: nil, accountFilter: nil)] = rep
                     }
                 }
-                if let hit = decoded.reportsBySpan[store.selectedSpan.rawValue]
-                    ?? decoded.reportsBySpan[TokenSpendSpan.thisYear.rawValue] {
+                // Never display an unfiltered snapshot under a newly selected
+                // account, client or different reporting period.
+                if store.clientFilter == nil, store.accountFilter == nil,
+                   let hit = store.reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: store.selectedSpan,
+                                                            clientFilter: nil, accountFilter: nil)] {
                     store.report = hit
                     store.hasScannedOnce = true
                 }
             }
-        }
-    }
-
-    /// Hydrates the `<0.5ms` pre-built report snapshot from disk on `TokenSpendStore.shared` so the very first click
-    /// on `花费` after launching AgentGauge renders instantaneously with zero loading spinner while background scan warms.
-    private func hydrateStartupSnapshotIfNeeded() {
-        guard self === Self.shared, !hasScannedOnce, !didHydrateStartupSnapshot else { return }
-        didHydrateStartupSnapshot = true
-        guard let data = try? Data(contentsOf: Self.startupSnapshotURL()),
-              let decoded = try? JSONDecoder().decode(PersistedStartupSnapshot.self, from: data),
-              decoded.schemaVersion == 1 else { return }
-        let dayOrd = Self.currentLocalDayOrdinal()
-        for (rawSpan, rep) in decoded.reportsBySpan {
-            if let sp = TokenSpendSpan(rawValue: rawSpan), rep.clientFilter == nil, rep.accountFilter == nil {
-                reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: sp, clientFilter: nil, accountFilter: nil)] = rep
-            }
-        }
-        if let hit = decoded.reportsBySpan[selectedSpan.rawValue] ?? decoded.reportsBySpan[TokenSpendSpan.thisYear.rawValue] {
-            self.report = hit
-            self.hasScannedOnce = true
         }
     }
 
@@ -688,7 +708,7 @@ public final class TokenSpendStore: ObservableObject {
 
     /// Focuses `花费` directly onto `client`'s multi-account breakdown (`按账号`) in a single report rebuild.
     public func focusClientAccounts(_ client: TokenSpendClient?) {
-        hydrateStartupSnapshotIfNeeded()
+        prehydrateStartupSnapshotAsync()
         suppressRebuild = true
         clientFilter = client
         accountFilter = nil
@@ -711,12 +731,12 @@ public final class TokenSpendStore: ObservableObject {
         self.hasScannedOnce = true
         if let span { self.selectedSpan = span }
         suppressRebuild = false
-        rebuildReport()
+        rebuildReport(synchronous: true)
     }
 
     /// Quietly warms the incremental cache off-main-thread right after app startup so clicking `花费` is instant (0ms).
     public func warmInBackground() {
-        hydrateStartupSnapshotIfNeeded()
+        prehydrateStartupSnapshotAsync()
         guard !isScanning else { return }
         if lastBundle.clientResults.isEmpty {
             rescan()
@@ -769,6 +789,7 @@ public final class TokenSpendStore: ObservableObject {
             }.value
             guard let self else { return }
             self.isSyncingAccounts = false
+            guard self.lastBundle.scannedAt == baseBundle.scannedAt else { return }
             self.lastBundle = updatedBundle
             self.reportMemo.removeAll(keepingCapacity: true)
             let key = ReportMemoKey(
@@ -792,7 +813,7 @@ public final class TokenSpendStore: ObservableObject {
 
     /// Ensures spend data is present; immediately picks up account switches or refreshes incrementally if stale (>60s).
     public func ensureLoaded() {
-        hydrateStartupSnapshotIfNeeded()
+        prehydrateStartupSnapshotAsync()
         if lastBundle.clientResults.isEmpty {
             guard !isScanning else { return }
             rescan()
@@ -900,7 +921,43 @@ public final class TokenSpendStore: ObservableObject {
         currency = (currency == .usd) ? .cny : .usd
     }
 
-    private func rebuildReport() {
+    var hasCachedAllSpans: Bool { missingSpans.isEmpty }
+
+    private var missingSpans: [ReportMemoKey] {
+        let day = Self.currentLocalDayOrdinal()
+        return TokenSpendSpan.allCases.compactMap { span -> ReportMemoKey? in
+            let key = ReportMemoKey(dayOrdinal: day, span: span, clientFilter: clientFilter, accountFilter: accountFilter)
+            return reportMemo[key] == nil ? key : nil
+        }
+    }
+
+    /// Normal scans already populate all five keys. After a filter change,
+    /// account sync or injected bundle, warm just that scope in idle time.
+    /// Never queue more than one speculative job ahead of user input.
+    private func warmSpanCacheIfNeeded() {
+        guard let reportWorker, !lastBundle.clientResults.isEmpty else { return }
+        let missing = missingSpans
+        guard !missing.isEmpty else { return }
+        let bundle = lastBundle, prices = livePrices
+        spanPrefetch?.cancel()
+        spanPrefetch = Task(priority: .utility) { [weak self] in
+            // Let rapid alternating clicks settle before speculating.
+            try? await Task.sleep(for: .milliseconds(120))
+            for key in missing {
+                guard !Task.isCancelled,
+                      let result = await reportWorker.build(bundle, key: key, prices: prices),
+                      !Task.isCancelled, let self else { return }
+                self.reportMemo[key] = result
+            }
+            self?.spanPrefetch = nil
+        }
+    }
+
+    private func rebuildReport(synchronous: Bool = false) {
+        spanPrefetch?.cancel()
+        spanPrefetch = nil
+        pendingReport?.cancel()
+        pendingReport = nil
         let dayOrd = Self.currentLocalDayOrdinal()
         let key = ReportMemoKey(
             dayOrdinal: dayOrd,
@@ -915,6 +972,19 @@ public final class TokenSpendStore: ObservableObject {
         }
         guard !lastBundle.clientResults.isEmpty else {
             report = .empty(span: selectedSpan, clientFilter: clientFilter, accountFilter: accountFilter)
+            return
+        }
+        if !synchronous, let reportWorker {
+            let bundle = lastBundle, prices = livePrices
+            pendingReport = Task { [weak self] in
+                guard !Task.isCancelled,
+                      let result = await reportWorker.build(bundle, key: key, prices: prices),
+                      !Task.isCancelled, let self else { return }
+                // Both a new selection and a newly scanned bundle cancel this task.
+                self.pendingReport = nil
+                self.reportMemo[key] = result
+                self.report = result
+            }
             return
         }
         let built = TokenSpendAggregator.buildReport(

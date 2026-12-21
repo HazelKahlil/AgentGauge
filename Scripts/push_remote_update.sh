@@ -11,7 +11,7 @@ cd "${ROOT_DIR}"
 ./Scripts/build_app.sh
 ./Scripts/package_dmg.sh
 
-SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "/Applications/AgentGauge.app/Contents/Info.plist")
+SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${AGENTGAUGE_STAGE_DIR:-/Applications}/AgentGauge.app/Contents/Info.plist")
 echo ""
 echo "✅ 本地构建与 Ed25519 远程推送清单已就绪: v${SHORT_VERSION}"
 echo "   • OTA 清单: Website/updates/latest.json"
@@ -37,8 +37,8 @@ if [[ "${1:-}" == "--publish" ]]; then
       "Website/downloads/AgentGauge-macOS.dmg" \
       "Website/downloads/AgentGauge-macOS.zip" \
       "Website/updates/latest.json" \
-      --title "AgentGauge ${TAG}" \
-      --notes "See CHANGELOG.md and https://usage.komorebi.date/#changelog"
+      --title "Nous ${TAG}" \
+      --notes "$(python3 -c 'import json; print("\n".join("- " + s for s in json.load(open("Website/updates/latest.json"))["notes"]))')"
   fi
 
   if command -v npx >/dev/null 2>&1; then

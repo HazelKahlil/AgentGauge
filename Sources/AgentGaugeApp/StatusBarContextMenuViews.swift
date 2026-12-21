@@ -240,18 +240,18 @@ final class StatusBarMenuHeaderView: NSView {
             return
         }
 
-        // Normal calm header: "AgentGauge  v2.1.0" on left + live "● 运行中" / "○ 已暂停" toggle pill on right
-        let leftTitle = "AgentGauge"
+        let leftTitle = AppIdentity.name
         let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let titleWidth = ceil((leftTitle as NSString).size(withAttributes: [.font: titleFont]).width)
         StatusMenuDrawing.drawText(
             leftTitle,
-            in: NSRect(x: 14, y: 0, width: 82, height: bounds.height),
+            in: NSRect(x: 14, y: 0, width: titleWidth, height: bounds.height),
             font: titleFont,
             color: .labelColor
         )
         StatusMenuDrawing.drawText(
             "v\(updater.currentVersion)",
-            in: NSRect(x: 92, y: 0.5, width: 64, height: bounds.height),
+            in: NSRect(x: 14 + titleWidth + 7, y: 0.5, width: 64, height: bounds.height),
             font: .monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
             color: .secondaryLabelColor
         )
@@ -277,19 +277,17 @@ final class StatusBarMenuHeaderView: NSView {
     }
 }
 
-// MARK: - 2. Pure AppKit 6×2 Visual Quick-Pick Grid + Live Scale Ratio (Zero-Lag, 14pt Native Rail)
+// MARK: - 2. Pure AppKit 6×2 Visual Quick-Pick Grid (Zero-Lag, 14pt Native Rail)
 
 @MainActor
 final class StatusBarQuickIconNSView: NSView {
-    static let preferredSize = NSSize(width: 252, height: 126)
+    static let preferredSize = NSSize(width: 252, height: 96)
 
     private let iconStore: MenuBarIconStore
     private let onSelectIcon: (MenuBarIconSelection, Bool) -> Void // (selection, shouldCloseMenu)
-    private let onSelectScale: (MenuBarIconScale) -> Void
 
     private var selections: [MenuBarIconSelection]
     private var hoveredTileIndex: Int?
-    private var hoveredScaleIndex: Int?
     private var trackingArea: NSTrackingArea?
     private var cancellables = Set<AnyCancellable>()
 
@@ -300,18 +298,15 @@ final class StatusBarQuickIconNSView: NSView {
     private let gapX: CGFloat = 4
     private let gapY: CGFloat = 4
     private let gridTop: CGFloat = 25
-    private let scaleRowTop: CGFloat = 96
 
     override var isFlipped: Bool { true }
 
     init(
         iconStore: MenuBarIconStore = .shared,
-        onSelectIcon: @escaping (MenuBarIconSelection, Bool) -> Void,
-        onSelectScale: @escaping (MenuBarIconScale) -> Void
+        onSelectIcon: @escaping (MenuBarIconSelection, Bool) -> Void
     ) {
         self.iconStore = iconStore
         self.onSelectIcon = onSelectIcon
-        self.onSelectScale = onSelectScale
         self.selections = iconStore.quickGridSelections
         super.init(frame: NSRect(origin: .zero, size: Self.preferredSize))
 
@@ -319,6 +314,10 @@ final class StatusBarQuickIconNSView: NSView {
         iconStore.didChange
             .sink { [weak self] in
                 guard let self else { return }
+                self.selections = self.iconStore.quickGridSelections
+                if let hovered = self.hoveredTileIndex, !self.selections.indices.contains(hovered) {
+                    self.hoveredTileIndex = nil
+                }
                 self.needsDisplay = true
                 self.displayIfNeeded()
             }
@@ -351,27 +350,9 @@ final class StatusBarQuickIconNSView: NSView {
         )
     }
 
-    private var scaleCapsuleRect: NSRect {
-        NSRect(x: bounds.width - outerX - 114, y: scaleRowTop, width: 114, height: 22)
-    }
-
-    private func scaleSegmentRect(at idx: Int) -> NSRect {
-        let cap = scaleCapsuleRect.insetBy(dx: 2, dy: 2)
-        let w = cap.width / 3.0
-        return NSRect(x: cap.minX + CGFloat(idx) * w, y: cap.minY, width: w, height: cap.height)
-    }
-
     private func hitTileIndex(at pt: NSPoint) -> Int? {
         for idx in 0..<selections.count {
             if tileRect(at: idx).contains(pt) { return idx }
-        }
-        return nil
-    }
-
-    private func hitScaleIndex(at pt: NSPoint) -> Int? {
-        guard scaleCapsuleRect.contains(pt) else { return nil }
-        for idx in 0..<MenuBarIconScale.allCases.count {
-            if scaleSegmentRect(at: idx).contains(pt) { return idx }
         }
         return nil
     }
@@ -383,17 +364,12 @@ final class StatusBarQuickIconNSView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         let newTile = hitTileIndex(at: pt)
-        let newScale = hitScaleIndex(at: pt)
         if newTile != hoveredTileIndex {
             let oldTile = hoveredTileIndex
             hoveredTileIndex = newTile
             if let oldTile { setNeedsDisplay(tileRect(at: oldTile).insetBy(dx: -2, dy: -2)) }
             if let newTile { setNeedsDisplay(tileRect(at: newTile).insetBy(dx: -2, dy: -2)) }
             setNeedsDisplay(headerCaptionRect)
-        }
-        if newScale != hoveredScaleIndex {
-            hoveredScaleIndex = newScale
-            setNeedsDisplay(scaleCapsuleRect.insetBy(dx: -2, dy: -2))
         }
     }
 
@@ -402,10 +378,6 @@ final class StatusBarQuickIconNSView: NSView {
             hoveredTileIndex = nil
             setNeedsDisplay(tileRect(at: oldTile).insetBy(dx: -2, dy: -2))
             setNeedsDisplay(headerCaptionRect)
-        }
-        if hoveredScaleIndex != nil {
-            hoveredScaleIndex = nil
-            setNeedsDisplay(scaleCapsuleRect.insetBy(dx: -2, dy: -2))
         }
     }
 
@@ -416,13 +388,6 @@ final class StatusBarQuickIconNSView: NSView {
             let shouldClose = (event.clickCount >= 2)
             onSelectIcon(sel, shouldClose)
             needsDisplay = true
-            displayIfNeeded()
-            return
-        }
-        if let sIdx = hitScaleIndex(at: pt) {
-            let scale = MenuBarIconScale.allCases[sIdx]
-            onSelectScale(scale)
-            setNeedsDisplay(scaleCapsuleRect.insetBy(dx: -2, dy: -2))
             displayIfNeeded()
         }
     }
@@ -473,76 +438,31 @@ final class StatusBarQuickIconNSView: NSView {
                 ctx: ctx
             )
         }
-
-        // 3. Scale Ratio Control Row ("图标比例   [ 小 | 标准 | 大 ]")
-        let scaleRowRect = NSRect(x: 0, y: scaleRowTop - 2, width: bounds.width, height: 26)
-        if dirtyRect.intersects(scaleRowRect) {
-            StatusMenuDrawing.drawText(
-                "图标比例",
-                in: NSRect(x: outerX, y: scaleRowTop, width: 80, height: 22),
-                font: .systemFont(ofSize: 10.5, weight: .medium),
-                color: .secondaryLabelColor
-            )
-
-            let cap = scaleCapsuleRect
-            StatusMenuDrawing.drawContinuousRoundedRect(
-                cap,
-                radius: cap.height / 2.0,
-                fill: NSColor.labelColor.withAlphaComponent(dark ? 0.08 : 0.055),
-                stroke: NSColor.labelColor.withAlphaComponent(dark ? 0.12 : 0.09),
-                lineWidth: 0.65
-            )
-
-            for (idx, scale) in MenuBarIconScale.allCases.enumerated() {
-                let seg = scaleSegmentRect(at: idx)
-                let isSelected = (iconStore.iconScale == scale)
-                let isHovered = (hoveredScaleIndex == idx)
-
-                if isSelected {
-                    let thumbFill = dark ? NSColor.white.withAlphaComponent(0.22) : NSColor.white.withAlphaComponent(0.95)
-                    let thumbStroke = dark ? NSColor.white.withAlphaComponent(0.18) : NSColor.black.withAlphaComponent(0.08)
-                    StatusMenuDrawing.drawContinuousRoundedRect(seg, radius: seg.height / 2.0, fill: thumbFill, stroke: thumbStroke, lineWidth: 0.5)
-                } else if isHovered {
-                    StatusMenuDrawing.drawContinuousRoundedRect(seg, radius: seg.height / 2.0, fill: NSColor.labelColor.withAlphaComponent(dark ? 0.09 : 0.05), stroke: nil)
-                }
-
-                StatusMenuDrawing.drawText(
-                    scale.title,
-                    in: seg,
-                    font: .systemFont(ofSize: 10.5, weight: isSelected ? .semibold : .medium),
-                    color: isSelected ? .labelColor : .secondaryLabelColor,
-                    alignment: .center
-                )
-            }
-        }
     }
 }
 
-// MARK: - 3. Pure AppKit Side-Expanding Full 48-Icon Submenu Grid (Zero Scroll, Zero Pill Overflow, 120Hz Hover)
+// MARK: - 3. Pure AppKit Side-Expanding Full 8×8 Icon Submenu Grid (Zero Scroll, Demand-Paged Custom Overflow, 120Hz Hover)
 
 @MainActor
 final class StatusBarFullIconSubmenuNSView: NSView {
-    static let preferredSize = NSSize(width: 432, height: 422)
+    static let preferredSize = NSSize(width: 432, height: 393)
 
-    private enum FilterTab: Equatable {
-        case category(MenuBarIconCategory)
-        case custom
+    private static let pageSize = 64
+    private static let builtInSelections: [MenuBarIconSelection] =
+        [.defaultLiquid] + MenuBarIconStore.presets.map { .preset($0.id) }
 
-        var title: String {
-            switch self {
-            case .category(let c): return c.compactTitle
-            case .custom: return "自定义"
-            }
-        }
+    private enum PagerButton: Equatable {
+        case prev
+        case next
     }
 
     private let iconStore: MenuBarIconStore
     private let onSelectIcon: (MenuBarIconSelection, Bool) -> Void
 
-    private var activeTab: FilterTab = .category(.all)
+    private var allSelections: [MenuBarIconSelection] = []
+    private var currentPage = 0
     private var hoveredTileIndex: Int?
-    private var hoveredTabIndex: Int?
-    private var isResetHovered = false
+    private var hoveredPager: PagerButton?
     private var trackingArea: NSTrackingArea?
     private var cancellables = Set<AnyCancellable>()
 
@@ -552,9 +472,8 @@ final class StatusBarFullIconSubmenuNSView: NSView {
     private let tileH: CGFloat = 36
     private let gapX: CGFloat = 5.14
     private let gapY: CGFloat = 4.5
-    private let pillsTop: CGFloat = 32
-    private let gridTop: CGFloat = 61
-    private let footerTop: CGFloat = 393
+    private let gridTop: CGFloat = 32
+    private let footerTop: CGFloat = 364
 
     override var isFlipped: Bool { true }
 
@@ -565,10 +484,12 @@ final class StatusBarFullIconSubmenuNSView: NSView {
         self.iconStore = iconStore
         self.onSelectIcon = onSelectIcon
         super.init(frame: NSRect(origin: .zero, size: Self.preferredSize))
+        rebuildSelections()
 
         iconStore.didChange
             .sink { [weak self] in
                 guard let self else { return }
+                self.rebuildSelections()
                 self.needsDisplay = true
                 self.displayIfNeeded()
             }
@@ -577,31 +498,53 @@ final class StatusBarFullIconSubmenuNSView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    private var tabs: [FilterTab] {
-        var list = MenuBarIconCategory.allCases.map { FilterTab.category($0) }
-        if !iconStore.customIcons.isEmpty {
-            list.append(.custom)
-        }
-        return list
+    private var pageCount: Int {
+        max(1, (allSelections.count + Self.pageSize - 1) / Self.pageSize)
     }
 
-    private var visibleSelections: [MenuBarIconSelection] {
-        switch activeTab {
-        case .custom:
-            return Array(iconStore.customIcons.prefix(64).map { .custom($0.id) })
-        case .category(let cat):
-            var list: [MenuBarIconSelection] = []
-            if cat == .all || cat == .gauges {
-                list.append(.defaultLiquid)
+    private var canGoPrev: Bool {
+        pageCount > 1 && currentPage > 0
+    }
+
+    private var canGoNext: Bool {
+        pageCount > 1 && (currentPage + 1) < pageCount
+    }
+
+    private var currentPageStart: Int {
+        min(currentPage * Self.pageSize, allSelections.count)
+    }
+
+    private var currentPageCount: Int {
+        min(Self.pageSize, max(0, allSelections.count - currentPageStart))
+    }
+
+    private func selectionOnCurrentPage(at localIndex: Int) -> MenuBarIconSelection? {
+        guard localIndex >= 0 && localIndex < currentPageCount else { return nil }
+        return allSelections[currentPageStart + localIndex]
+    }
+
+    private func rebuildSelections() {
+        if iconStore.customIcons.isEmpty {
+            allSelections = Self.builtInSelections
+        } else {
+            var list = Self.builtInSelections
+            list.reserveCapacity(Self.builtInSelections.count + iconStore.customIcons.count)
+            for custom in iconStore.customIcons {
+                list.append(.custom(custom.id))
             }
-            let matching = MenuBarIconStore.presets.filter { cat == .all || $0.category == cat }
-            list.append(contentsOf: matching.map { .preset($0.id) })
-            if cat == .all {
-                // 8×8 = 64 slots: 1 default + 60 curated presets leaves 3 inline slots for custom icons without scrolling
-                let remaining = max(0, 64 - list.count)
-                list.append(contentsOf: iconStore.customIcons.prefix(remaining).map { .custom($0.id) })
-            }
-            return list
+            allSelections = list
+        }
+        let maxPage = max(0, pageCount - 1)
+        if currentPage > maxPage {
+            currentPage = maxPage
+        }
+        if let hovered = hoveredTileIndex, hovered >= currentPageCount {
+            hoveredTileIndex = nil
+        }
+        if hoveredPager == .prev && !canGoPrev {
+            hoveredPager = nil
+        } else if hoveredPager == .next && !canGoNext {
+            hoveredPager = nil
         }
     }
 
@@ -618,19 +561,6 @@ final class StatusBarFullIconSubmenuNSView: NSView {
         trackingArea = area
     }
 
-    private func pillRects() -> [NSRect] {
-        var rects: [NSRect] = []
-        var x = outerX
-        let font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-        for tab in tabs {
-            let textW = (tab.title as NSString).size(withAttributes: [.font: font]).width
-            let w = (textW + 18).rounded(.up)
-            rects.append(NSRect(x: x, y: pillsTop, width: w, height: 22))
-            x += w + 5
-        }
-        return rects
-    }
-
     private func tileRect(at idx: Int) -> NSRect {
         let r = idx / cols
         let c = idx % cols
@@ -642,16 +572,34 @@ final class StatusBarFullIconSubmenuNSView: NSView {
         )
     }
 
-    private var resetButtonRect: NSRect {
-        NSRect(x: bounds.width - outerX - 66, y: footerTop, width: 66, height: 22)
+    private var prevPageButtonRect: NSRect {
+        NSRect(x: bounds.width - outerX - 136, y: footerTop, width: 46, height: 22)
+    }
+
+    private var pageIndicatorRect: NSRect {
+        NSRect(x: bounds.width - outerX - 87, y: footerTop, width: 38, height: 22)
+    }
+
+    private var nextPageButtonRect: NSRect {
+        NSRect(x: bounds.width - outerX - 46, y: footerTop, width: 46, height: 22)
+    }
+
+    private func pagerRect(for button: PagerButton) -> NSRect {
+        switch button {
+        case .prev: return prevPageButtonRect
+        case .next: return nextPageButtonRect
+        }
+    }
+
+    private func hitEnabledPagerButton(at pt: NSPoint) -> PagerButton? {
+        guard pageCount > 1 else { return nil }
+        if canGoPrev && prevPageButtonRect.contains(pt) { return .prev }
+        if canGoNext && nextPageButtonRect.contains(pt) { return .next }
+        return nil
     }
 
     private var headerBandRect: NSRect {
-        NSRect(x: 0, y: 0, width: bounds.width, height: pillsTop)
-    }
-
-    private var pillsBandRect: NSRect {
-        NSRect(x: 0, y: pillsTop - 2, width: bounds.width, height: 26)
+        NSRect(x: 0, y: 0, width: bounds.width, height: 30)
     }
 
     private var footerBandRect: NSRect {
@@ -660,19 +608,13 @@ final class StatusBarFullIconSubmenuNSView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let sels = visibleSelections
+        let count = currentPageCount
         var newTile: Int?
-        for idx in 0..<sels.count where tileRect(at: idx).contains(pt) {
+        for idx in 0..<count where tileRect(at: idx).contains(pt) {
             newTile = idx
             break
         }
-        var newTab: Int?
-        let pRects = pillRects()
-        for idx in 0..<pRects.count where pRects[idx].contains(pt) {
-            newTab = idx
-            break
-        }
-        let newReset = (iconStore.selection != .defaultLiquid) && resetButtonRect.contains(pt)
+        let newPager = hitEnabledPagerButton(at: pt)
 
         // Surgical dirty-rect invalidation: redraw ONLY the 2 changed tiles + caption (<0.08ms!)
         if newTile != hoveredTileIndex {
@@ -682,13 +624,11 @@ final class StatusBarFullIconSubmenuNSView: NSView {
             if let newTile { setNeedsDisplay(tileRect(at: newTile).insetBy(dx: -2, dy: -2)) }
             setNeedsDisplay(headerBandRect)
         }
-        if newTab != hoveredTabIndex {
-            hoveredTabIndex = newTab
-            setNeedsDisplay(pillsBandRect)
-        }
-        if newReset != isResetHovered {
-            isResetHovered = newReset
-            setNeedsDisplay(resetButtonRect.insetBy(dx: -2, dy: -2))
+        if newPager != hoveredPager {
+            let oldPager = hoveredPager
+            hoveredPager = newPager
+            if let oldPager { setNeedsDisplay(pagerRect(for: oldPager).insetBy(dx: -2, dy: -2)) }
+            if let newPager { setNeedsDisplay(pagerRect(for: newPager).insetBy(dx: -2, dy: -2)) }
         }
     }
 
@@ -698,54 +638,56 @@ final class StatusBarFullIconSubmenuNSView: NSView {
             setNeedsDisplay(tileRect(at: oldTile).insetBy(dx: -2, dy: -2))
             setNeedsDisplay(headerBandRect)
         }
-        if hoveredTabIndex != nil {
-            hoveredTabIndex = nil
-            setNeedsDisplay(pillsBandRect)
-        }
-        if isResetHovered {
-            isResetHovered = false
-            setNeedsDisplay(resetButtonRect.insetBy(dx: -2, dy: -2))
+        if let oldPager = hoveredPager {
+            hoveredPager = nil
+            setNeedsDisplay(pagerRect(for: oldPager).insetBy(dx: -2, dy: -2))
         }
     }
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
 
-        // 1. Category pill switch (live inside open submenu!)
-        let pRects = pillRects()
-        let allTabs = tabs
-        for idx in 0..<pRects.count where pRects[idx].contains(pt) {
-            if activeTab != allTabs[idx] {
-                activeTab = allTabs[idx]
-                hoveredTileIndex = nil
+        // 1. Demand-paged navigation (only active when total > 64; out-of-bounds disabled)
+        if pageCount > 1 {
+            if prevPageButtonRect.contains(pt) {
+                if canGoPrev {
+                    currentPage -= 1
+                    hoveredTileIndex = nil
+                    hoveredPager = hitEnabledPagerButton(at: pt)
+                    needsDisplay = true
+                    displayIfNeeded()
+                }
+                return
+            }
+            if nextPageButtonRect.contains(pt) {
+                if canGoNext {
+                    currentPage += 1
+                    hoveredTileIndex = nil
+                    hoveredPager = hitEnabledPagerButton(at: pt)
+                    needsDisplay = true
+                    displayIfNeeded()
+                }
+                return
+            }
+        }
+
+        // 2. Icon tile selection (single-click live preview; double-click closes menu!)
+        let count = currentPageCount
+        for idx in 0..<count where tileRect(at: idx).contains(pt) {
+            if let sel = selectionOnCurrentPage(at: idx) {
+                let shouldClose = (event.clickCount >= 2)
+                onSelectIcon(sel, shouldClose)
                 needsDisplay = true
                 displayIfNeeded()
             }
             return
-        }
-
-        // 2. Icon tile selection (single-click live preview; double-click closes menu!)
-        let sels = visibleSelections
-        for idx in 0..<sels.count where tileRect(at: idx).contains(pt) {
-            let shouldClose = (event.clickCount >= 2)
-            onSelectIcon(sels[idx], shouldClose)
-            needsDisplay = true
-            displayIfNeeded()
-            return
-        }
-
-        // 3. Reset to default button
-        if iconStore.selection != .defaultLiquid && resetButtonRect.contains(pt) {
-            onSelectIcon(.defaultLiquid, false)
-            needsDisplay = true
-            displayIfNeeded()
         }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let dark = StatusMenuDrawing.isDark(self)
-        let sels = visibleSelections
+        let count = currentPageCount
 
         // 1. Header: title + live hovered / selected bilingual name
         if dirtyRect.intersects(headerBandRect) {
@@ -758,8 +700,7 @@ final class StatusBarFullIconSubmenuNSView: NSView {
 
             let rightText: String
             let rightColor: NSColor
-            if let h = hoveredTileIndex, sels.indices.contains(h) {
-                let sel = sels[h]
+            if let h = hoveredTileIndex, let sel = selectionOnCurrentPage(at: h) {
                 if case .preset(let id) = sel, let p = MenuBarIconStore.preset(for: id) {
                     rightText = "\(p.title) · \(p.englishTitle)"
                 } else {
@@ -779,43 +720,10 @@ final class StatusBarFullIconSubmenuNSView: NSView {
             )
         }
 
-        // 2. Compact Category Filter Pills (Zero horizontal overflow!)
-        if dirtyRect.intersects(pillsBandRect) {
-            let pRects = pillRects()
-            let allTabs = tabs
-            for (idx, rect) in pRects.enumerated() {
-                let tab = allTabs[idx]
-                let isSelected = (tab == activeTab)
-                let isHovered = (hoveredTabIndex == idx)
-
-                let fill: NSColor
-                let stroke: NSColor
-                if isSelected {
-                    fill = dark ? NSColor.white.withAlphaComponent(0.20) : NSColor.black.withAlphaComponent(0.10)
-                    stroke = NSColor.labelColor.withAlphaComponent(dark ? 0.28 : 0.20)
-                } else if isHovered {
-                    fill = NSColor.labelColor.withAlphaComponent(dark ? 0.11 : 0.065)
-                    stroke = NSColor.labelColor.withAlphaComponent(0.14)
-                } else {
-                    fill = NSColor.labelColor.withAlphaComponent(dark ? 0.05 : 0.032)
-                    stroke = NSColor.labelColor.withAlphaComponent(0.08)
-                }
-
-                StatusMenuDrawing.drawContinuousRoundedRect(rect, radius: rect.height / 2.0, fill: fill, stroke: stroke, lineWidth: 0.65)
-                StatusMenuDrawing.drawText(
-                    tab.title,
-                    in: rect,
-                    font: .systemFont(ofSize: 10.5, weight: isSelected ? .semibold : .medium),
-                    color: isSelected ? .labelColor : .secondaryLabelColor,
-                    alignment: .center
-                )
-            }
-        }
-
-        // 3. 8-Column Zero-Scroll Visual Icon Grid (dirty-rect culled + microsecond CGImage blits!)
-        for (idx, sel) in sels.enumerated() {
+        // 2. 8×8 Zero-Scroll Visual Icon Grid (dirty-rect culled + microsecond CGImage blits!)
+        for idx in 0..<count {
             let rect = tileRect(at: idx)
-            guard rect.intersects(dirtyRect) else { continue }
+            guard rect.intersects(dirtyRect), let sel = selectionOnCurrentPage(at: idx) else { continue }
             StatusMenuDrawing.drawTile(
                 in: rect,
                 selection: sel,
@@ -829,7 +737,7 @@ final class StatusBarFullIconSubmenuNSView: NSView {
             )
         }
 
-        // 4. Subtle Footer Divider + Guidance + Restore Default
+        // 3. Subtle Footer Divider + Guidance + Demand-Only Pagination (shown strictly when total > 64)
         if dirtyRect.intersects(footerBandRect) {
             let sepRect = NSRect(x: outerX, y: footerTop - 6, width: bounds.width - outerX * 2, height: 0.5)
             NSColor.separatorColor.withAlphaComponent(0.45).setFill()
@@ -842,19 +750,62 @@ final class StatusBarFullIconSubmenuNSView: NSView {
                 color: .tertiaryLabelColor
             )
 
-            if iconStore.selection != .defaultLiquid {
-                let btn = resetButtonRect
-                let fill = NSColor.labelColor.withAlphaComponent(isResetHovered ? (dark ? 0.14 : 0.09) : (dark ? 0.07 : 0.045))
-                let stroke = NSColor.labelColor.withAlphaComponent(isResetHovered ? 0.22 : 0.11)
-                StatusMenuDrawing.drawContinuousRoundedRect(btn, radius: btn.height / 2.0, fill: fill, stroke: stroke, lineWidth: 0.65)
+            if pageCount > 1 {
+                drawPagerButton(
+                    title: "‹ 上页",
+                    in: prevPageButtonRect,
+                    isEnabled: canGoPrev,
+                    isHovered: hoveredPager == .prev,
+                    isDark: dark
+                )
                 StatusMenuDrawing.drawText(
-                    "恢复默认",
-                    in: btn,
-                    font: .systemFont(ofSize: 10.5, weight: .medium),
-                    color: isResetHovered ? .labelColor : .secondaryLabelColor,
+                    "\(currentPage + 1) / \(pageCount)",
+                    in: pageIndicatorRect,
+                    font: .monospacedDigitSystemFont(ofSize: 10, weight: .medium),
+                    color: .secondaryLabelColor,
                     alignment: .center
+                )
+                drawPagerButton(
+                    title: "下页 ›",
+                    in: nextPageButtonRect,
+                    isEnabled: canGoNext,
+                    isHovered: hoveredPager == .next,
+                    isDark: dark
                 )
             }
         }
+    }
+
+    private func drawPagerButton(
+        title: String,
+        in rect: NSRect,
+        isEnabled: Bool,
+        isHovered: Bool,
+        isDark: Bool
+    ) {
+        let fill: NSColor
+        let stroke: NSColor
+        let textColor: NSColor
+        if !isEnabled {
+            fill = NSColor.labelColor.withAlphaComponent(isDark ? 0.025 : 0.018)
+            stroke = NSColor.labelColor.withAlphaComponent(isDark ? 0.05 : 0.04)
+            textColor = .disabledControlTextColor
+        } else if isHovered {
+            fill = NSColor.labelColor.withAlphaComponent(isDark ? 0.14 : 0.09)
+            stroke = NSColor.labelColor.withAlphaComponent(0.22)
+            textColor = .labelColor
+        } else {
+            fill = NSColor.labelColor.withAlphaComponent(isDark ? 0.07 : 0.045)
+            stroke = NSColor.labelColor.withAlphaComponent(0.11)
+            textColor = .secondaryLabelColor
+        }
+        StatusMenuDrawing.drawContinuousRoundedRect(rect, radius: rect.height / 2.0, fill: fill, stroke: stroke, lineWidth: 0.65)
+        StatusMenuDrawing.drawText(
+            title,
+            in: rect,
+            font: .systemFont(ofSize: 10, weight: .medium),
+            color: textColor,
+            alignment: .center
+        )
     }
 }

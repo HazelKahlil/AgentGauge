@@ -1,10 +1,39 @@
 # Changelog / 更新日志
 
-All notable changes to **AgentGauge** are documented here.  
-**AgentGauge** 的所有重要版本变更均记录于此。
+All notable changes to **Nous (formerly AgentGauge)** are documented here.
+**Nous（原 AgentGauge）** 的所有重要版本变更均记录于此。
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases adhere to [Semantic Versioning](https://semver.org/).  
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，版本号采用[语义化版本](https://semver.org/lang/zh-CN/)。
+
+---
+
+## [3.0.0] - 2026-12-21
+
+**你好，Nous · Meet Nous**
+
+AgentGauge 现在叫 Nous。应用换上了竖琴标志。原来的账号、监控列表、用量、余额和偏好沿用同一份本地数据。
+
+AgentGauge is now Nous. The new lyre icon marks the same app, with your accounts, monitored apps, usage, balances and preferences intact.
+
+### Added / 新增
+
+- 在「通用」里点开 Dock 图标即可选用 23 款图标。本版默认显示圣诞款，自己选过的图标会一直保留。外观页提供 16 种 Dock 余量样式。
+- General offers 23 Dock icons including this release’s Christmas default. Your selection persists across updates. Appearance offers 16 Dock gauge styles.
+- 开启自动检查后，发现新版满三天仍未安装时，设置概览会显示一张可关闭的提醒卡。每个版本每周最多提醒一次，由你确认安装。
+- With automatic checks enabled, Overview can remind you about an available release after three days. The card appears at most once a week per release. You choose when to install.
+
+### Changed / 调整
+
+- 设置默认采用顶部导航，依次为概览、外观、Token 花费、监控预警和通用。「通用 → 设置导航」可切换至侧边栏，已有布局选择会保留。
+- Settings opens with five tabs across the top by default. You can switch to the sidebar in General. Existing choices are respected.
+- 菜单栏面板从图标下方展开，再点一次即可收起。切换额度、花费和统计时段时，数字随内容过渡。
+- Click the menu bar icon to open the panel beneath it or click again to close. Quota, spend and date ranges transition in place.
+
+### Fixed / 修复
+
+- 对齐概览中的套餐名牌。菜单栏为应用名保留独立一行，长邮箱也能为套餐和倍率留出空间。
+- Plan badges align in Overview. In the menu bar, app names have a dedicated line and long addresses leave space for plan tiers and multipliers.
 
 ---
 

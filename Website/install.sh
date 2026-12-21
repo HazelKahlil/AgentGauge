@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "⬇️  正在获取并验签最新版 AgentGauge 清单..."
+echo "⬇️  正在获取并验签最新版 Nous 清单..."
 MANIFEST_FILE="${STAGE_DIR}/latest.json"
 if ! curl -fsSL --max-time 15 "${MANIFEST_URL}" -o "${MANIFEST_FILE}"; then
   echo "主清单源暂不可用，切换至 GitHub Releases 已签名清单..."
@@ -236,7 +236,7 @@ fi
 
 if [ "${LAUNCH_OK}" -eq 1 ]; then
   rm -rf "${SAME_VOL_STAGE}" 2>/dev/null || true
-  echo "✅ AgentGauge v${LATEST_VER} 已验签安装并启动！（后续更新可在菜单栏一键完成）"
+  echo "✅ Nous v${LATEST_VER} 已验签安装并启动！（后续更新可在菜单栏一键完成）"
   exit 0
 fi
 

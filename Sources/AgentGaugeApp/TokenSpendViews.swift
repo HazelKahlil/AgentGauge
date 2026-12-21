@@ -22,6 +22,70 @@ private extension Color {
     static let agStone = Color.mineralHex("#8C8E94")
 }
 
+/// Keep adjacent targets contiguous, including the inset around the selected
+/// capsule. A span change should not animate the entire report hierarchy.
+private struct SpendSpanPicker: View {
+    @Binding var selection: TokenSpendSpan
+    let compact: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let spans = TokenSpendSpan.allCases
+        let index = spans.firstIndex(of: selection) ?? 0
+        let width: CGFloat = compact ? 30 : 41
+        let height: CGFloat = compact ? 23 : 26
+
+        HStack(spacing: 0) {
+            ForEach(spans) { span in
+                let active = selection == span
+                Text(span.compactLabel)
+                    .font(.system(size: compact ? 9 : 10.5, weight: active ? .semibold : .medium))
+                    .foregroundStyle(active ? .primary : .secondary)
+                    .lineLimit(1)
+                    .frame(width: width, height: height)
+            }
+        }
+        .accessibilityHidden(true)
+        .background(alignment: .leading) {
+            Capsule()
+                .fill(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.90))
+                .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
+                .padding(.horizontal, compact ? 1 : 1.5)
+                .padding(.vertical, 2)
+                .frame(width: width, height: height)
+                .offset(x: CGFloat(index) * width)
+                .animation(GaugeMotion.selection(reduceMotion), value: index)
+        }
+        .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
+        .overlay {
+            PressSegments(titles: spans.map(\.compactLabel), selected: selection.compactLabel) { i in
+                if selection != spans[i] { selection = spans[i] }
+            }
+        }
+        .fixedSize()
+    }
+}
+
+private struct SpendDetailLink<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .contentShape(Rectangle())
+                .opacity(hovering ? 0.80 : 1)
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hovering = $0 }
+        .accessibilityHint("打开 Token 花费详表与校验")
+    }
+}
+
 // MARK: - 1. Menu Bar Popover Token Spend Tab (448 x 302pt / 270pt Harmony)
 
 struct MenuBarTokenSpendView: View {
@@ -30,6 +94,7 @@ struct MenuBarTokenSpendView: View {
     let onOpenDetailSheet: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leftBreakdownMode: LeftBreakdownMode = .clients
 
     private enum LeftBreakdownMode: String {
@@ -38,6 +103,10 @@ struct MenuBarTokenSpendView: View {
     }
 
     private var report: TokenSpendReport { spendStore.report }
+    private var hideReport: Bool {
+        (spendStore.isPreparingReport && !spendStore.isSwitchingSpan)
+            || (spendStore.isScanning && !spendStore.hasScannedOnce)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -46,18 +115,21 @@ struct MenuBarTokenSpendView: View {
                 .padding(.top, isCompactHeight ? 8 : 10)
                 .padding(.bottom, isCompactHeight ? 5 : 7)
 
-            if spendStore.isScanning && !spendStore.hasScannedOnce {
+            if spendStore.isPreparingReport && !spendStore.isSwitchingSpan {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if spendStore.isScanning && !spendStore.hasScannedOnce {
                 scanningPlaceholder
             } else if report.isEmpty && spendStore.accountFilter == nil && spendStore.clientFilter == nil && report.accounts.isEmpty {
                 emptyPlaceholder
             } else {
-                MenuBarSpendChartSection(
-                    report: report,
-                    span: spendStore.selectedSpan,
-                    currency: spendStore.currency,
-                    clientFilter: spendStore.clientFilter,
-                    isCompactHeight: isCompactHeight
-                )
+                SpendDetailLink(action: onOpenDetailSheet) {
+                    MenuBarSpendChartSection(
+                        report: report,
+                        currency: spendStore.currency,
+                        isCompactHeight: isCompactHeight
+                    )
+                }
+                .accessibilityLabel("查看花费趋势与明细")
                 .padding(.horizontal, 13)
                 .padding(.bottom, isCompactHeight ? 5 : 7)
 
@@ -65,13 +137,10 @@ struct MenuBarTokenSpendView: View {
 
                 splitBreakdownBand
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                Divider().opacity(0.28)
-
-                honestyFooter
-                    .padding(.horizontal, 13)
-                    .frame(height: 25)
             }
+
+            Divider().opacity(0.28)
+            honestyFooter
         }
         .onAppear {
             if spendStore.preferAccountBreakdown {
@@ -94,13 +163,17 @@ struct MenuBarTokenSpendView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .center, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(spendStore.currency.format(report.totalCost.total))
-                        .font(.system(size: 20.5, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                        .layoutPriority(1)
-                        .contentTransition(.numericText())
+                    SpendDetailLink(action: onOpenDetailSheet) {
+                        Text(spendStore.currency.format(report.totalCost.total))
+                            .font(.system(size: 20.5, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                            .contentTransition(.numericText())
+                            .animation(GaugeMotion.value(reduceMotion), value: report.span)
+                    }
+                    .layoutPriority(1)
+                    .help("打开 Token 花费详表与校验")
 
                     Button {
                         spendStore.toggleCurrency()
@@ -111,6 +184,8 @@ struct MenuBarTokenSpendView: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Color.primary.opacity(0.065), in: Capsule())
+                            .frame(minHeight: 20)
+                            .contentShape(Rectangle())
                             .lineLimit(1)
                     }
                     .buttonStyle(.plain)
@@ -129,39 +204,13 @@ struct MenuBarTokenSpendView: View {
                             .background(Color.agSage.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
                     }
                 }
+                .opacity(hideReport ? 0 : 1)
+                .allowsHitTesting(!hideReport)
+                .accessibilityHidden(hideReport)
 
                 Spacer(minLength: 4)
 
-                // Period Micro-Pills (`今日 · 7天 · 30天 · 今年 · All`) — fixed horizontal size prevents wrapping under large CNY values
-                HStack(spacing: 1) {
-                    ForEach(TokenSpendSpan.allCases) { span in
-                        let active = spendStore.selectedSpan == span
-                        Button {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                spendStore.selectedSpan = span
-                            }
-                        } label: {
-                            Text(span.compactLabel)
-                                .font(.system(size: 9, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? .primary : .secondary)
-                                .lineLimit(1)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 3.5)
-                                .background {
-                                    if active {
-                                        Capsule()
-                                            .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.90))
-                                            .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
-                                    }
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
-                    }
-                }
-                .padding(2)
-                .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
-                .fixedSize(horizontal: true, vertical: false)
+                SpendSpanPicker(selection: $spendStore.selectedSpan, compact: true)
             }
 
             // Full-width sub-header row so active client + account filter pills + `总账` readout never get squeezed by the period capsule
@@ -169,11 +218,17 @@ struct MenuBarTokenSpendView: View {
                 let hasActiveFilter = (spendStore.clientFilter != nil || spendStore.accountFilter != nil)
                 let yiHint = TokenSpendReport.formatChineseYi(report.totalTokens.total).map { " (\($0))" } ?? ""
                 let tokSuffix = hasActiveFilter ? "" : " tokens"
-                Text("\(TokenSpendReport.formatCompactTokens(report.totalTokens.total))\(yiHint)\(tokSuffix)")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                SpendDetailLink(action: onOpenDetailSheet) {
+                    Text("\(TokenSpendReport.formatCompactTokens(report.totalTokens.total))\(yiHint)\(tokSuffix)")
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minHeight: 16)
+                        .contentTransition(.numericText())
+                        .animation(GaugeMotion.value(reduceMotion), value: report.span)
+                }
+                .help("打开 Token 花费详表与校验")
 
                 if !hasActiveFilter, let ratio = report.totalTokens.cacheHitRatio {
                     Text("·")
@@ -186,16 +241,14 @@ struct MenuBarTokenSpendView: View {
 
                 if let filter = spendStore.clientFilter {
                     Button {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            spendStore.clientFilter = nil
-                        }
+                        spendStore.clientFilter = nil
                     } label: {
                         HStack(spacing: 3) {
                             Circle()
                                 .fill(Color.mineralHex(filter.accentHex))
                                 .frame(width: 5, height: 5)
                             Text(filter.shortName)
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(NousType.label(filter.shortName, size: 9.5, weight: .semibold))
                                 .lineLimit(1)
                             Image(systemName: "xmark")
                                 .font(.system(size: 7.5, weight: .bold))
@@ -204,6 +257,7 @@ struct MenuBarTokenSpendView: View {
                         .padding(.horizontal, 5.5)
                         .padding(.vertical, 1.5)
                         .background(Color.primary.opacity(0.08), in: Capsule())
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -213,9 +267,7 @@ struct MenuBarTokenSpendView: View {
                 if let accKey = spendStore.accountFilter,
                    let acc = report.accounts.first(where: { $0.accountKey == accKey }) {
                     Button {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            spendStore.accountFilter = nil
-                        }
+                        spendStore.accountFilter = nil
                     } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "person.crop.circle")
@@ -231,6 +283,7 @@ struct MenuBarTokenSpendView: View {
                         .padding(.horizontal, 5.5)
                         .padding(.vertical, 1.5)
                         .background(Color.primary.opacity(0.08), in: Capsule())
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -243,11 +296,14 @@ struct MenuBarTokenSpendView: View {
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .help("本机全部账号在「\(spendStore.selectedSpan.fullLabel)」内的合并总花费（旧账号永久保留 + 新账号累加）")
+                        .help("本机全部账号在「\(report.span.fullLabel)」内的合并总花费（旧账号永久保留 + 新账号累加）")
                 }
 
                 Spacer(minLength: 0)
             }
+            .opacity(hideReport ? 0 : 1)
+            .allowsHitTesting(!hideReport)
+            .accessibilityHidden(hideReport)
         }
     }
 
@@ -259,11 +315,11 @@ struct MenuBarTokenSpendView: View {
             // Left Column: Top Local Tools OR Multi-Account Breakdown (click to filter)
             VStack(alignment: .leading, spacing: isCompactHeight ? 3.5 : 4) {
                 HStack(spacing: 4) {
-                    HStack(spacing: 1) {
+                    HStack(spacing: 0) {
                         ForEach([(LeftBreakdownMode.clients, "按工具"), (LeftBreakdownMode.accounts, "按账号")], id: \.0.rawValue) { mode, label in
                             let selected = leftBreakdownMode == mode
                             Button {
-                                withAnimation(.easeOut(duration: 0.14)) {
+                                withAnimation(GaugeMotion.selection(reduceMotion)) {
                                     leftBreakdownMode = mode
                                 }
                             } label: {
@@ -273,9 +329,12 @@ struct MenuBarTokenSpendView: View {
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
                                     .background(selected ? Color.primary.opacity(0.09) : Color.clear, in: Capsule())
+                                    .frame(minHeight: 18)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                     Spacer()
@@ -286,15 +345,13 @@ struct MenuBarTokenSpendView: View {
                 }
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: isCompactHeight ? 3.5 : 4) {
+                    VStack(alignment: .leading, spacing: 0) {
                         if leftBreakdownMode == .clients {
                             ForEach(report.clients) { item in
                                 let isSelected = spendStore.clientFilter == item.client
                                 let accent = Color.mineralHex(item.client.accentHex)
                                 Button {
-                                    withAnimation(.easeOut(duration: 0.15)) {
-                                        spendStore.clientFilter = isSelected ? nil : item.client
-                                    }
+                                    spendStore.clientFilter = isSelected ? nil : item.client
                                 } label: {
                                     VStack(spacing: 2) {
                                         HStack(spacing: 5) {
@@ -302,7 +359,7 @@ struct MenuBarTokenSpendView: View {
                                                 .fill(accent)
                                                 .frame(width: 5.5, height: 5.5)
                                             Text(item.client.shortName)
-                                                .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                                                .font(NousType.label(item.client.shortName, size: 10.5, weight: isSelected ? .semibold : .medium))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
                                             Spacer(minLength: 4)
@@ -319,6 +376,7 @@ struct MenuBarTokenSpendView: View {
                                                 Capsule()
                                                     .fill(accent.opacity(isSelected ? 0.95 : 0.65))
                                                     .frame(width: max(3, g.size.width * CGFloat(min(1, max(0, max(item.costShare, item.tokenShare))))))
+                                                    .animation(GaugeMotion.value(reduceMotion), value: report.span)
                                             }
                                         }
                                         .frame(height: 2.5)
@@ -326,6 +384,7 @@ struct MenuBarTokenSpendView: View {
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 1.5)
                                     .background(isSelected ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .padding(.vertical, isCompactHeight ? 1.75 : 2)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -336,9 +395,7 @@ struct MenuBarTokenSpendView: View {
                                 let isSelected = spendStore.accountFilter == acc.accountKey
                                 let accent = Color.mineralHex(acc.client.accentHex)
                                 Button {
-                                    withAnimation(.easeOut(duration: 0.15)) {
-                                        spendStore.accountFilter = isSelected ? nil : acc.accountKey
-                                    }
+                                    spendStore.accountFilter = isSelected ? nil : acc.accountKey
                                 } label: {
                                     VStack(spacing: 2) {
                                         HStack(spacing: 4.5) {
@@ -388,6 +445,7 @@ struct MenuBarTokenSpendView: View {
                                                 Capsule()
                                                     .fill((acc.isActive && acc.tokens.total == 0 ? Color.agSage : accent).opacity(isSelected ? 0.95 : 0.65))
                                                     .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, max(acc.costShare, acc.tokenShare))))))
+                                                    .animation(GaugeMotion.value(reduceMotion), value: report.span)
                                             }
                                         }
                                         .frame(height: 2.5)
@@ -395,6 +453,7 @@ struct MenuBarTokenSpendView: View {
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 1.5)
                                     .background(isSelected ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .padding(.vertical, isCompactHeight ? 1.75 : 2)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -438,7 +497,7 @@ struct MenuBarTokenSpendView: View {
                     ForEach(report.models.prefix(maxRows)) { m in
                         HStack(spacing: 5) {
                             Text(m.displayName)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(NousType.label(m.displayName, size: 10.5, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -461,6 +520,7 @@ struct MenuBarTokenSpendView: View {
                     Spacer(minLength: 2)
 
                     tokenCompositionStrip(report.totalTokens)
+                        .animation(GaugeMotion.value(reduceMotion), value: report.span)
                 }
             }
             .padding(.horizontal, 12)
@@ -541,20 +601,18 @@ struct MenuBarTokenSpendView: View {
     // MARK: Honesty Footer & Placeholders
 
     private var honestyFooter: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "checkmark.shield")
-                .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(Color.agSage)
-            Text(honestyFooterText)
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+        SpendDetailLink(action: onOpenDetailSheet) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.shield")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Color.agSage)
+                Text(honestyFooterText)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
 
-            Spacer(minLength: 4)
+                Spacer(minLength: 4)
 
-            Button {
-                onOpenDetailSheet()
-            } label: {
                 HStack(spacing: 2.5) {
                     Text("详表与校验")
                         .font(.system(size: 9.5, weight: .semibold))
@@ -566,12 +624,19 @@ struct MenuBarTokenSpendView: View {
                 .padding(.vertical, 2)
                 .background(Color.agSlate.opacity(0.10), in: Capsule())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
+            .padding(.horizontal, 13)
+            .frame(maxWidth: .infinity)
+            .frame(height: 25)
         }
     }
 
     private var honestyFooterText: String {
+        if spendStore.isSwitchingSpan {
+            return "当前显示\(report.span.fullLabel) · 汇总\(spendStore.selectedSpan.compactLabel)…"
+        }
+        if hideReport {
+            return "正在汇总本地记录…"
+        }
         let dropped = report.audit.reduce(0) { $0 + $1.duplicatesDropped + $1.forkReplaysDropped }
         if report.unpricedTokens > 0 {
             return "API 牌价折算 · 全库去重 \(dropped) 条 · 含 \(TokenSpendReport.formatCompactTokens(report.unpricedTokens)) 未定价"
@@ -613,15 +678,27 @@ struct MenuBarTokenSpendView: View {
 
 // MARK: - Isolated Menu Bar Chart Section (Hover state never diffs parent popover!)
 
+struct SpendBarGrid {
+    let width: CGFloat
+    let count: Int
+    private var spacing: CGFloat { count <= 10 ? 5 : 2.5 }
+    var pitch: CGFloat { (width + spacing) / CGFloat(max(count, 1)) }
+    var barWidth: CGFloat { max(0, pitch - spacing) }
+
+    func index(at x: CGFloat) -> Int? {
+        guard count > 0, x >= 0, x < width else { return nil }
+        return min(count - 1, Int((x + spacing / 2) / pitch))
+    }
+}
+
 private struct MenuBarSpendChartSection: View {
     let report: TokenSpendReport
-    let span: TokenSpendSpan
+    private var span: TokenSpendSpan { report.span }
     let currency: TokenSpendCurrency
-    let clientFilter: TokenSpendClient?
     let isCompactHeight: Bool
 
-    @State private var hoveredDayIndex: Int? = nil
-    @State private var hoveredHour: Int? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredBar: Int?
 
     private struct ChartBarBucket {
         let startDate: Date
@@ -669,7 +746,7 @@ private struct MenuBarSpendChartSection: View {
             HStack(spacing: 6) {
                 Text(captionLeft(bars: bars))
                     .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle((hoveredDayIndex != nil || hoveredHour != nil) ? .primary : .secondary)
+                    .foregroundStyle((hoveredBar != nil) ? .primary : .secondary)
                     .lineLimit(1)
 
                 Spacer()
@@ -680,23 +757,15 @@ private struct MenuBarSpendChartSection: View {
                     .lineLimit(1)
             }
 
-            if span == .today {
-                hourlyBars
-                    .frame(height: isCompactHeight ? 42 : 48)
-            } else {
-                dailyBars(bars)
-                    .frame(height: isCompactHeight ? 42 : 48)
-            }
+            barPlot(bars)
+                .frame(height: isCompactHeight ? 42 : 48)
         }
-        .onChange(of: span) { _, _ in
-            hoveredDayIndex = nil
-            hoveredHour = nil
-        }
+        .onChange(of: span) { hoveredBar = nil }
     }
 
     private func captionLeft(bars: [ChartBarBucket]) -> String {
         if span == .today {
-            if let hr = hoveredHour, hr < report.todayHours.count {
+            if let hr = hoveredBar, hr < report.todayHours.count {
                 let b = report.todayHours[hr]
                 return String(format: "%02d:00–%02d:59 · %@ · %@", hr, hr,
                               currency.format(b.cost.total),
@@ -705,7 +774,7 @@ private struct MenuBarSpendChartSection: View {
             return "今日 24 小时节奏 · \(report.eventsCount) 次请求"
         }
 
-        if let idx = hoveredDayIndex, idx >= 0, idx < bars.count {
+        if let idx = hoveredBar, idx >= 0, idx < bars.count {
             let b = bars[idx]
             if b.dayCount == 1 {
                 return "\(Self.shortDateFormatter.string(from: b.startDate)) · \(currency.format(b.costUSD)) · \(TokenSpendReport.formatCompactTokens(b.tokens))"
@@ -727,104 +796,54 @@ private struct MenuBarSpendChartSection: View {
         return peak > 0 ? "峰值 \(currency.format(peak, compact: true))/日" : ""
     }
 
-    private func dailyBars(_ items: [ChartBarBucket]) -> some View {
-        let maxAvgCost = items.map(\.dailyAvgCostUSD).max() ?? 0
-        let maxVal = max(maxAvgCost, 0.0001)
-        let useTokens = maxAvgCost <= 0.0001
-        let maxTok = max(items.map(\.dailyAvgTokens).max() ?? 0, 1.0)
-        let barColor = clientFilter.map { Color.mineralHex($0.accentHex) } ?? Color.agSlate
-
-        return GeometryReader { geo in
-            let count = max(1, items.count)
-            let spacing: CGFloat = count <= 10 ? 5.0 : 2.5
-            let barW = max(2.0, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-            let maxH = geo.size.height - 13
-
-            VStack(spacing: 3) {
-                HStack(alignment: .bottom, spacing: spacing) {
-                    ForEach(Array(items.enumerated()), id: \.offset) { idx, bar in
-                        let val = useTokens ? bar.dailyAvgTokens : bar.dailyAvgCostUSD
-                        let frac = useTokens ? (val / maxTok) : (val / maxVal)
-                        let h: CGFloat = val > 0 ? max(4.0, CGFloat(frac) * maxH) : 2.0
-                        let isHovered = hoveredDayIndex == idx
-                        let isLatest = idx == items.count - 1
-
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: count <= 10 ? 3.5 : 2.0, style: .continuous)
-                                .fill(
-                                    val > 0
-                                        ? barColor.opacity(isHovered ? 1.0 : (isLatest ? 0.88 : 0.56))
-                                        : Color.primary.opacity(0.08)
-                                )
-                                .frame(width: barW, height: h)
-                        }
-                        .frame(width: barW, height: maxH)
-                        .contentShape(Rectangle())
-                        .onHover { inside in
-                            hoveredDayIndex = inside ? idx : (hoveredDayIndex == idx ? nil : hoveredDayIndex)
+    /// Only the plot changes identity when the time scale changes. One hover
+    /// surface stays put while the old and new sets of bars crossfade.
+    private func barPlot(_ bars: [ChartBarBucket]) -> some View {
+        let hourly = span == .today
+        let costs = hourly ? report.todayHours.map(\.cost.total) : bars.map(\.dailyAvgCostUSD)
+        let useTokens = (costs.max() ?? 0) <= 0.0001
+        let values = useTokens
+            ? (hourly ? report.todayHours.map { Double($0.tokens.total) } : bars.map(\.dailyAvgTokens))
+            : costs
+        let peak = max(values.max() ?? 0, useTokens ? 1 : 0.0001)
+        let color = report.clientFilter.map { Color.mineralHex($0.accentHex) } ?? (hourly ? .agSage : .agSlate)
+        let hover = hoveredBar
+        let motion = GaugeMotion.value(reduceMotion)
+        return VStack(spacing: 3) {
+            GeometryReader { proxy in
+                let grid = SpendBarGrid(width: proxy.size.width, count: values.count)
+                ZStack {
+                    Canvas { context, size in
+                        for (index, value) in values.enumerated() {
+                            let height = value > 0 ? max(4, size.height * value / peak) : 2
+                            let rect = CGRect(x: CGFloat(index) * grid.pitch, y: size.height - height,
+                                              width: grid.barWidth, height: height)
+                            let opacity = hourly ? 0.70 : (index == values.count - 1 ? 0.88 : 0.56)
+                            let fill = value > 0 ? color.opacity(hover == index ? 1 : opacity) : Color.primary.opacity(0.08)
+                            context.fill(Path(roundedRect: rect, cornerRadius: values.count <= 10 ? 3.5 : 2),
+                                         with: .color(fill))
                         }
                     }
+                    .id(span)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 3)))
                 }
+                .clipped()
+                .animation(motion, value: span)
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
                 }
-
-                HStack {
-                    if let first = items.first {
-                        Text(Self.axisDateFormatter.string(from: first.startDate))
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    let next: Int?
+                    switch phase {
+                    case .active(let point): next = grid.index(at: point.x)
+                    case .ended: next = nil
                     }
-                    Spacer()
-                    if items.count >= 7 {
-                        Text(Self.axisDateFormatter.string(from: items[items.count / 2].startDate))
-                        Spacer()
-                    }
-                    Text("今天")
+                    if next != hoveredBar { hoveredBar = next }
                 }
-                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.tertiary)
             }
-        }
-    }
-
-    private var hourlyBars: some View {
-        let items = report.todayHours
-        let maxCost = items.map(\.cost.total).max() ?? 0
-        let useTokens = maxCost <= 0.0001
-        let maxTok = max(Double(items.map(\.tokens.total).max() ?? 0), 1.0)
-        let barColor = clientFilter.map { Color.mineralHex($0.accentHex) } ?? Color.agSage
-
-        return GeometryReader { geo in
-            let spacing: CGFloat = 2.5
-            let barW = max(3.0, (geo.size.width - spacing * 23) / 24.0)
-            let maxH = geo.size.height - 13
-
-            VStack(spacing: 3) {
-                HStack(alignment: .bottom, spacing: spacing) {
-                    ForEach(items) { bucket in
-                        let val = useTokens ? Double(bucket.tokens.total) : bucket.cost.total
-                        let frac = useTokens ? (val / maxTok) : (val / max(maxCost, 0.0001))
-                        let h: CGFloat = val > 0 ? max(4.0, CGFloat(frac) * maxH) : 2.0
-                        let isHovered = hoveredHour == bucket.hour
-
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: 2.0, style: .continuous)
-                                .fill(val > 0 ? barColor.opacity(isHovered ? 1.0 : 0.70) : Color.primary.opacity(0.08))
-                                .frame(width: barW, height: h)
-                        }
-                        .frame(width: barW, height: maxH)
-                        .contentShape(Rectangle())
-                        .onHover { inside in
-                            hoveredHour = inside ? bucket.hour : (hoveredHour == bucket.hour ? nil : hoveredHour)
-                        }
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
-                }
-
-                HStack {
+            HStack {
+                if hourly {
                     Text("00:00")
                     Spacer()
                     Text("06:00")
@@ -834,10 +853,21 @@ private struct MenuBarSpendChartSection: View {
                     Text("18:00")
                     Spacer()
                     Text("23:00")
+                } else {
+                    if let first = bars.first { Text(Self.axisDateFormatter.string(from: first.startDate)) }
+                    Spacer()
+                    if bars.count >= 7 {
+                        Text(Self.axisDateFormatter.string(from: bars[bars.count / 2].startDate))
+                        Spacer()
+                    }
+                    Text("今天")
                 }
-                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.tertiary)
             }
+            .frame(height: 10)
+            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+            .foregroundStyle(.tertiary)
+            .contentTransition(.opacity)
+            .animation(motion, value: span)
         }
     }
 
@@ -856,128 +886,458 @@ private struct MenuBarSpendChartSection: View {
 
 // MARK: - 2. Spacious Deep-Dive Window / Sheet (Braun Heatmap + Full Models + Accuracy Audit)
 
+private struct SpendSubtlePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.76 : 1.0)
+            .animation(GaugeMotion.press(reduceMotion), value: configuration.isPressed)
+    }
+}
+
+private struct SpendShareBar: View {
+    let share: Double
+    let hasPositiveValue: Bool
+    let trackColor: Color
+    let fillColor: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let radius = size.height * 0.5
+            let trackRect = CGRect(origin: .zero, size: size)
+            context.fill(Path(roundedRect: trackRect, cornerRadius: radius), with: .color(trackColor))
+            let clamped = min(1, max(0, share))
+            let fillWidth = hasPositiveValue ? max(3, size.width * CGFloat(clamped)) : 0
+            if fillWidth > 0 {
+                let rect = CGRect(x: 0, y: 0, width: min(size.width, fillWidth), height: size.height)
+                context.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(fillColor))
+            }
+        }
+        .frame(height: 2.5)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct AccountSummaryCellContent: View, Equatable {
+    let acc: TokenSpendAccountSummary
+    let isSelected: Bool
+    let currency: TokenSpendCurrency
+    let isDark: Bool
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.acc.client == rhs.acc.client
+            && lhs.acc.accountKey == rhs.acc.accountKey
+            && lhs.acc.isActive == rhs.acc.isActive
+            && lhs.acc.tokens.total == rhs.acc.tokens.total
+            && lhs.acc.cost.total == rhs.acc.cost.total
+            && lhs.acc.tokenShare == rhs.acc.tokenShare
+            && lhs.acc.planTier == rhs.acc.planTier
+            && lhs.acc.displayLabel == rhs.acc.displayLabel
+            && lhs.isSelected == rhs.isSelected
+            && lhs.currency == rhs.currency
+            && lhs.isDark == rhs.isDark
+    }
+
+    var body: some View {
+        let accent = Color.mineralHex(acc.client.accentHex)
+        let zeroColor: Color = acc.isActive ? Color.agSage : Color.secondary
+        let cardFill: Color = isSelected
+            ? accent.opacity(isDark ? 0.18 : 0.10)
+            : Color.primary.opacity(isDark ? 0.04 : 0.025)
+        let strokeColor: Color = isSelected
+            ? accent.opacity(0.55)
+            : Color.primary.opacity(isDark ? 0.08 : 0.06)
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 6, height: 6)
+                Text(acc.client.shortName)
+                    .font(NousType.label(acc.client.shortName, size: 9, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 4.5)
+                    .padding(.vertical, 1)
+                    .background(accent.opacity(isDark ? 0.16 : 0.12), in: Capsule())
+                Text(acc.displayLabel)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if acc.isActive {
+                    Text("当前")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(Color.agSage)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1)
+                        .background(Color.agSage.opacity(isDark ? 0.20 : 0.13), in: Capsule())
+                        .help("当前活跃登录账号")
+                }
+                Spacer(minLength: 2)
+            }
+
+            HStack(spacing: 6) {
+                if acc.tokens.total > 0 {
+                    Text(TokenSpendReport.formatCompactTokens(acc.tokens.total))
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .fixedSize()
+                } else {
+                    Text("0")
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(zeroColor)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Text(acc.isActive ? "当前登录 · 暂无消耗" : "已记录 · 暂无消耗")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(zeroColor.opacity(acc.isActive ? 1.0 : 0.72))
+                        .lineLimit(1)
+                }
+                if let yi = TokenSpendReport.formatChineseYi(acc.tokens.total) {
+                    Text(yi)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                if let plan = acc.planTier, !plan.isEmpty, plan.lowercased() != "free" {
+                    Text(plan)
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 4)
+                if acc.cost.total > 0.001 {
+                    Text(currency.format(acc.cost.total))
+                        .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+
+            SpendShareBar(
+                share: acc.tokenShare,
+                hasPositiveValue: acc.tokens.total > 0,
+                trackColor: Color.primary.opacity(isDark ? 0.08 : 0.06),
+                fillColor: accent.opacity(isSelected ? 0.95 : 0.72)
+            )
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(strokeColor, lineWidth: isSelected ? 1.0 : 0.6)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .help(acc.displayLabel)
+    }
+}
+
+// Interpolate raw values only. Always use the same rounding and unit thresholds
+// as the report, including when the animation is interrupted or disabled.
+enum SpendMetricFormat: Hashable {
+    case cost(TokenSpendCurrency), tokens, cache, days
+
+    func string(_ value: Double) -> String {
+        guard value.isFinite else { return "—" }
+        switch self {
+        case .cost(let currency): return currency.format(value)
+        case .tokens: return TokenSpendReport.formatCompactTokens(value >= Double(Int.max) ? Int.max : Int(max(0, value.rounded())))
+        case .cache: return "\(Int((value * 100).rounded()))%"
+        case .days: return "\(Int(value.rounded())) 天"
+        }
+    }
+}
+
+struct SpendCounter: View, Animatable {
+    let format: SpendMetricFormat
+    var amount: Double
+
+    nonisolated var animatableData: Double {
+        get { amount }
+        set { amount = newValue }
+    }
+
+    var body: some View {
+        Text(verbatim: format.string(amount))
+            .contentTransition(.identity)
+    }
+}
+
 struct TokenSpendDetailSheet: View {
+    @Environment(\.controlActiveState) private var windowState
     @ObservedObject var spendStore: TokenSpendStore
     var fixedHeight: CGFloat = 580
     var isStandaloneWindow: Bool = false
-    let onClose: () -> Void
+    var isEmbedded: Bool = false
+    var onClose: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var report: TokenSpendReport { spendStore.report }
 
+    private static let accountColumns: [GridItem] = [
+        GridItem(.flexible(minimum: 0), spacing: 8),
+        GridItem(.flexible(minimum: 0), spacing: 8)
+    ]
+
+    private var hasResolvedData: Bool {
+        spendStore.hasScannedOnce
+            || !report.audit.isEmpty
+            || !report.accounts.isEmpty
+            || !report.clients.isEmpty
+            || report.eventsCount > 0
+    }
+
     var body: some View {
-        ZStack {
-            if isStandaloneWindow {
-                VisualEffectBackdrop(material: .underWindowBackground, blendingMode: .behindWindow)
-                    .ignoresSafeArea()
-            }
-
-            VStack(spacing: 0) {
-                // Top Bar
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("本地 Token 花费与统计校验")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text("本机直读日志 · 按公开 API 牌价折算（非实付账单）")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+        Group {
+            if isEmbedded {
+                embeddedLayout
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                ZStack {
+                    if isStandaloneWindow {
+                        VisualEffectBackdrop(material: .underWindowBackground, blendingMode: .behindWindow)
+                            .ignoresSafeArea()
                     }
-
-                    Spacer()
-
-                    // Span Picker (`今日 · 7天 · 30天 · All`)
-                    HStack(spacing: 2) {
-                        ForEach(TokenSpendSpan.allCases) { span in
-                            let active = spendStore.selectedSpan == span
-                            Button {
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    spendStore.selectedSpan = span
-                                }
-                            } label: {
-                                Text(span.compactLabel)
-                                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
-                                    .foregroundStyle(active ? .primary : .secondary)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background {
-                                        if active {
-                                            Capsule()
-                                                .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.90))
-                                                .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
-                                        }
-                                    }
-                            }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                        }
-                    }
-                    .padding(2)
-                    .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
-                    .fixedSize(horizontal: true, vertical: false)
-
-                    Button {
-                        spendStore.toggleCurrency()
-                    } label: {
-                        Text(spendStore.currency.rawValue)
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.primary.opacity(0.07), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .help("切换 USD / CNY 显示（按固定参考汇率 1 USD = 7.25 CNY 折算）")
-
-                    Button {
-                        spendStore.rescan()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(width: 24, height: 24)
-                            .background(Color.primary.opacity(0.07), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(spendStore.isScanning)
-                    .help("重新扫描本地日志")
-
-                    if !isStandaloneWindow {
-                        Button("关闭", action: onClose)
-                            .controlSize(.small)
-                    }
+                    standaloneOrSheetLayout
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, isStandaloneWindow ? 32 : 13)
-                .padding(.bottom, 12)
-
-                Divider().opacity(0.35)
-
-                ScrollView(.vertical, showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 11) {
-                        if spendStore.clientFilter != nil || spendStore.accountFilter != nil {
-                            activeFilterBanner
-                        }
-                        kpiStrip
-                        BraunHeatmapSection(
-                            days: report.heatmapDays,
-                            currency: spendStore.currency,
-                            cardSurface: cardSurface
-                        )
-                        if !report.accounts.isEmpty {
-                            accountBreakdownCard
-                        }
-                        breakdownSplitCards
-                        accuracyAuditCard
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 13)
-                }
+                .frame(width: 652, height: fixedHeight)
             }
         }
-        .frame(width: 652, height: fixedHeight)
         .onAppear { spendStore.ensureLoaded() }
+    }
+
+    private var embeddedLayout: some View {
+        VStack(spacing: 0) {
+            SettingsPageHeader("Token 花费", subtitle: embeddedSubtitle) {
+                headerControls(includeClose: false)
+            }
+            .padding(.horizontal, 22)
+
+            Divider()
+                .opacity(colorScheme == .dark ? 0.26 : 0.20)
+                .padding(.horizontal, 22)
+
+            reportScrollView(horizontalPadding: 22, topPadding: 12, bottomPadding: 20)
+        }
+    }
+
+    private var standaloneOrSheetLayout: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("本地 Token 花费与统计校验")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(standaloneSubtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                headerControls(includeClose: !isStandaloneWindow)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, isStandaloneWindow ? 32 : 13)
+            .padding(.bottom, 12)
+
+            Divider().opacity(0.35)
+
+            reportScrollView(horizontalPadding: 16, topPadding: 13, bottomPadding: 13)
+        }
+    }
+
+    private var embeddedSubtitle: String {
+        if !hasResolvedData {
+            return "正在汇总本机日志…"
+        }
+        if spendStore.isSwitchingSpan {
+            return "显示\(report.span.compactLabel) · 正在汇总\(spendStore.selectedSpan.fullLabel)…"
+        }
+        return "本机估算 · 非实付账单"
+    }
+
+    private var standaloneSubtitle: String {
+        if !hasResolvedData {
+            return "正在汇总本地 Token 记录…"
+        }
+        if spendStore.isSwitchingSpan {
+            return "当前显示\(report.span.fullLabel) · 正在汇总\(spendStore.selectedSpan.fullLabel)…"
+        }
+        return "本机直读日志 · 按公开 API 牌价折算（非实付账单）"
+    }
+
+    private func headerControls(includeClose: Bool) -> some View {
+        let controlFill = Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06)
+        return HStack(spacing: 8) {
+            SpendSpanPicker(selection: $spendStore.selectedSpan, compact: false)
+
+            Button {
+                spendStore.toggleCurrency()
+            } label: {
+                Text(spendStore.currency.rawValue)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.primary)
+                    .contentTransition(.numericText())
+                    .animation(GaugeMotion.value(reduceMotion), value: spendStore.currency)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 26)
+                    .background(controlFill, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(SpendSubtlePressStyle())
+            .focusEffectDisabled()
+            .help("切换 USD / CNY 显示（按固定参考汇率 1 USD = 7.25 CNY 折算）")
+
+            Button {
+                spendStore.rescan()
+            } label: {
+                SettingsRefreshIcon(isRefreshing: spendStore.isScanning, size: 12)
+                    .frame(width: 26, height: 26)
+                    .background(controlFill, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(SpendSubtlePressStyle())
+            .focusEffectDisabled()
+            .accessibilityLabel("重新扫描本地日志")
+            .disabled(spendStore.isScanning)
+            .help("重新扫描本地日志")
+
+            if includeClose {
+                Button("关闭", action: onClose)
+                    .controlSize(.small)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func reportScrollView(
+        horizontalPadding: CGFloat,
+        topPadding: CGFloat,
+        bottomPadding: CGFloat
+    ) -> some View {
+        SettingsScrollColumn(inset: horizontalPadding) {
+            LazyVStack(alignment: .leading, spacing: 11) {
+                if hasResolvedData {
+                    if spendStore.clientFilter != nil || spendStore.accountFilter != nil {
+                        activeFilterBanner
+                    }
+                    kpiStrip
+                    BraunHeatmapSection(
+                        days: report.heatmapDays,
+                        span: report.span,
+                        currency: spendStore.currency,
+                        cardSurface: cardSurface
+                    )
+                    if !report.accounts.isEmpty {
+                        accountBreakdownCard
+                    }
+                    breakdownSplitCards
+                    SpendAuditCard(
+                        entries: report.audit,
+                        scanDurationMs: report.scanDurationMs,
+                        currency: spendStore.currency,
+                        cardSurface: cardSurface
+                    )
+                    .equatable()
+                } else {
+                    initialPlaceholderContent
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, topPadding)
+            .padding(.bottom, bottomPadding)
+        }
+    }
+
+    private var initialPlaceholderContent: some View {
+        let placeholderBar = Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055)
+        let neutralCell = Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.045)
+        let stroke = Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08)
+
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 9) {
+                placeholderKpiTile(title: "折算花费", barFill: placeholderBar, stroke: stroke)
+                placeholderKpiTile(title: "有效 Token", barFill: placeholderBar, stroke: stroke)
+                placeholderKpiTile(title: "Prompt 缓存", barFill: placeholderBar, stroke: stroke)
+                placeholderKpiTile(title: "活跃节奏", barFill: placeholderBar, stroke: stroke)
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Text("近 16 周消耗密度（Braun 分位点阵）")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Spacer()
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在汇总…")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                SpendHeatmapPlot(
+                    colors: Array(repeating: neutralCell, count: 112),
+                    hovered: nil,
+                    highlightedDays: 0
+                )
+                .frame(maxWidth: .infinity, minHeight: SpendHeatmapGrid.height, maxHeight: SpendHeatmapGrid.height)
+
+                HStack {
+                    Text("16 周前")
+                    Spacer()
+                    Text("8 周前")
+                    Spacer()
+                    Text("今天")
+                }
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.tertiary)
+            }
+            .padding(11)
+            .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(stroke, lineWidth: 0.7)
+            )
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在汇总本地 Token 花费数据")
+    }
+
+    private func placeholderKpiTile(title: String, barFill: Color, stroke: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3.5) {
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text("—")
+                .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+            Capsule()
+                .fill(barFill)
+                .frame(width: 76, height: 9)
+                .padding(.vertical, 1.5)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(stroke, lineWidth: 0.7)
+        )
     }
 
     private var activeFilterBanner: some View {
@@ -988,57 +1348,63 @@ struct TokenSpendDetailSheet: View {
             Text("已筛选视图：")
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
+                .fixedSize()
             if let cf = spendStore.clientFilter {
                 Button {
-                    withAnimation(.easeOut(duration: 0.15)) { spendStore.clientFilter = nil }
+                    spendStore.clientFilter = nil
                 } label: {
                     HStack(spacing: 4) {
                         Circle().fill(Color.mineralHex(cf.accentHex)).frame(width: 6, height: 6)
                         Text(cf.displayName)
+                            .font(NousType.label(cf.displayName, size: 10, weight: .semibold))
+                            .lineLimit(1)
                         Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                     }
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
                     .background(Color.primary.opacity(0.08), in: Capsule())
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpendSubtlePressStyle())
                 .focusEffectDisabled()
             }
             if let ak = spendStore.accountFilter,
                let acc = report.accounts.first(where: { $0.accountKey == ak }) {
                 Button {
-                    withAnimation(.easeOut(duration: 0.15)) { spendStore.accountFilter = nil }
+                    spendStore.accountFilter = nil
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "person.crop.circle").font(.system(size: 9))
                         Text(acc.displayLabel)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                         Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                     }
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
                     .background(Color.primary.opacity(0.08), in: Capsule())
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpendSubtlePressStyle())
                 .focusEffectDisabled()
             }
-            Spacer()
+            Spacer(minLength: 4)
             if report.unfilteredSpanTotalTokens > report.totalTokens.total {
-                Text("全部账号\(spendStore.selectedSpan.compactLabel)总账：\(spendStore.currency.format(report.unfilteredSpanTotalCostUSD))（\(TokenSpendReport.formatCompactTokens(report.unfilteredSpanTotalTokens))）")
+                Text("全部账号\(report.span.compactLabel)总账：\(spendStore.currency.format(report.unfilteredSpanTotalCostUSD))（\(TokenSpendReport.formatCompactTokens(report.unfilteredSpanTotalTokens))）")
                     .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Button("查看全部") {
-                withAnimation(.easeOut(duration: 0.15)) {
-                    spendStore.clientFilter = nil
-                    spendStore.accountFilter = nil
-                }
+                spendStore.clientFilter = nil
+                spendStore.accountFilter = nil
             }
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(Color.agSlate)
-            .buttonStyle(.plain)
+            .fixedSize()
+            .buttonStyle(SpendSubtlePressStyle())
             .focusEffectDisabled()
         }
         .padding(.horizontal, 11)
@@ -1052,26 +1418,26 @@ struct TokenSpendDetailSheet: View {
         let tokSub = yiText.map { "\($0) · \(report.eventsCount) 次去重请求" } ?? "\(report.eventsCount) 次去重后请求"
         return HStack(spacing: 9) {
             kpiTile(
-                title: "折算花费（\(spendStore.selectedSpan.compactLabel)）",
-                value: spendStore.currency.format(report.totalCost.total),
+                title: "折算花费（\(report.span.compactLabel)）",
+                value: report.totalCost.total, format: .cost(spendStore.currency),
                 sub: "提示词 \(spendStore.currency.format(promptCost, compact: true)) · 输出 \(spendStore.currency.format(report.totalCost.output, compact: true))",
                 tint: .agSlate
             )
             kpiTile(
                 title: "有效 Token",
-                value: TokenSpendReport.formatCompactTokens(report.totalTokens.total),
+                value: Double(report.totalTokens.total), format: .tokens,
                 sub: tokSub,
                 tint: .primary
             )
             kpiTile(
                 title: "Prompt 缓存",
-                value: report.totalTokens.cacheHitRatio.map { "\(Int(($0 * 100).rounded()))%" } ?? "—",
+                value: report.totalTokens.cacheHitRatio, format: .cache,
                 sub: report.totalCost.cacheSavings > 0.01 ? "已省 \(spendStore.currency.format(report.totalCost.cacheSavings, compact: true))" : "无缓存字段",
                 tint: .agSage
             )
             kpiTile(
                 title: "活跃节奏",
-                value: "\(report.activeDays) 天",
+                value: Double(report.activeDays), format: .days,
                 sub: report.currentStreakDays > 0 ? "当前连续 \(report.currentStreakDays) 天" : "扫描耗时 \(report.scanDurationMs)ms",
                 tint: .agTerracotta
             )
@@ -1081,7 +1447,8 @@ struct TokenSpendDetailSheet: View {
     // MARK: Multi-Account Breakdown Card
 
     private var accountBreakdownCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isDark = colorScheme == .dark
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "person.2.fill")
                     .font(.system(size: 10.5))
@@ -1091,21 +1458,30 @@ struct TokenSpendDetailSheet: View {
                 Text("同号去重 · 跨号累计 · 切换不丢")
                     .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
                 Spacer()
                 Text("\(report.accounts.count) 个账号")
                     .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
             }
 
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 8),
-                    GridItem(.flexible(), spacing: 8)
-                ],
-                spacing: 6
-            ) {
+            LazyVGrid(columns: Self.accountColumns, spacing: 6) {
                 ForEach(report.accounts) { acc in
-                    accountGridCell(acc)
+                    let isSelected = spendStore.accountFilter == acc.accountKey
+                    Button {
+                        spendStore.accountFilter = isSelected ? nil : acc.accountKey
+                    } label: {
+                        AccountSummaryCellContent(
+                            acc: acc,
+                            isSelected: isSelected,
+                            currency: spendStore.currency,
+                            isDark: isDark
+                        )
+                        .equatable()
+                    }
+                    .buttonStyle(SpendSubtlePressStyle())
+                    .focusEffectDisabled()
                 }
             }
         }
@@ -1113,116 +1489,30 @@ struct TokenSpendDetailSheet: View {
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
+                .strokeBorder(Color.primary.opacity(isDark ? 0.10 : 0.08), lineWidth: 0.7)
         )
     }
 
-    private func accountGridCell(_ acc: TokenSpendAccountSummary) -> some View {
-        let isSelected = spendStore.accountFilter == acc.accountKey
-        let accent = Color.mineralHex(acc.client.accentHex)
-        let zeroColor: Color = acc.isActive ? Color.agSage : Color.secondary
-        let cardFill: Color = isSelected
-            ? accent.opacity(colorScheme == .dark ? 0.18 : 0.10)
-            : Color.primary.opacity(colorScheme == .dark ? 0.035 : 0.025)
-        let strokeColor: Color = isSelected ? accent.opacity(0.55) : Color.primary.opacity(0.06)
-
-        return Button {
-            withAnimation(.easeOut(duration: 0.15)) {
-                spendStore.accountFilter = isSelected ? nil : acc.accountKey
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 5) {
-                    Circle().fill(accent).frame(width: 6, height: 6)
-                    Text(acc.client.shortName)
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(accent)
-                        .padding(.horizontal, 4.5)
-                        .padding(.vertical, 1)
-                        .background(accent.opacity(0.12), in: Capsule())
-                    Text(acc.displayLabel)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if acc.isActive {
-                        Text("当前")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(Color.agSage)
-                            .padding(.horizontal, 4.5)
-                            .padding(.vertical, 1)
-                            .background(Color.agSage.opacity(colorScheme == .dark ? 0.20 : 0.13), in: Capsule())
-                            .help("当前活跃登录账号")
-                    }
-                    Spacer(minLength: 2)
-                }
-
-                HStack(spacing: 6) {
-                    if acc.tokens.total > 0 {
-                        Text(TokenSpendReport.formatCompactTokens(acc.tokens.total))
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.primary)
-                    } else {
-                        Text("0")
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(zeroColor)
-                        Text(acc.isActive ? "当前登录 · 暂无消耗" : "已记录 · 暂无消耗")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(zeroColor.opacity(acc.isActive ? 1.0 : 0.72))
-                    }
-                    if let yi = TokenSpendReport.formatChineseYi(acc.tokens.total) {
-                        Text(yi)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    if let plan = acc.planTier, !plan.isEmpty, plan.lowercased() != "free" {
-                        Text(plan)
-                            .font(.system(size: 8.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    if acc.cost.total > 0.001 {
-                        Text(spendStore.currency.format(acc.cost.total))
-                            .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.06))
-                        Capsule()
-                            .fill(accent.opacity(isSelected ? 0.95 : 0.72))
-                            .frame(width: max(acc.tokens.total > 0 ? 3 : 0, g.size.width * CGFloat(min(1, max(0, acc.tokenShare)))))
-                    }
-                }
-                .frame(height: 2.5)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
-            .background(cardFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(strokeColor, lineWidth: isSelected ? 1.0 : 0.6)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-    }
-
-    private func kpiTile(title: String, value: String, sub: String, tint: Color) -> some View {
+    private func kpiTile(title: String, value: Double?, format: SpendMetricFormat, sub: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 3.5) {
             Text(title)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            Text(value)
+            Group {
+                if let value, value.isFinite {
+                    SpendCounter(format: format, amount: value)
+                        .animation(GaugeMotion.count(reduceMotion || windowState == .inactive), value: report.span)
+                        .id(format)
+                        .accessibilityLabel(format.string(value))
+                } else {
+                    Text("—")
+                }
+            }
                 .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(tint)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.78)
             Text(sub)
                 .font(.system(size: 9.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.tertiary)
@@ -1235,7 +1525,7 @@ struct TokenSpendDetailSheet: View {
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
+                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 0.7)
         )
     }
 
@@ -1250,15 +1540,13 @@ struct TokenSpendDetailSheet: View {
                     let isSelected = spendStore.clientFilter == c.client
                     let accent = Color.mineralHex(c.client.accentHex)
                     Button {
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            spendStore.clientFilter = isSelected ? nil : c.client
-                        }
+                        spendStore.clientFilter = isSelected ? nil : c.client
                     } label: {
                         VStack(spacing: 3) {
                             HStack(spacing: 6) {
                                 Circle().fill(accent).frame(width: 6.5, height: 6.5)
                                 Text(c.client.displayName)
-                                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                                    .font(NousType.label(c.client.displayName, size: 11, weight: isSelected ? .semibold : .medium))
                                 Spacer()
                                 Text(TokenSpendReport.formatCompactTokens(c.tokens.total))
                                     .font(.system(size: 10, design: .monospaced))
@@ -1300,7 +1588,7 @@ struct TokenSpendDetailSheet: View {
                 ForEach(report.models.prefix(8)) { m in
                     HStack(spacing: 6) {
                         Text(m.displayName)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(NousType.label(m.displayName, size: 11, weight: .medium))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
@@ -1325,9 +1613,19 @@ struct TokenSpendDetailSheet: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    // MARK: Transparent Accuracy & Deduplication Audit Card
+    private var cardSurface: Color {
+        colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.032)
+    }
+}
 
-    private var accuracyAuditCard: some View {
+/// This covers the full history. Do not reformat every audit row on span changes.
+private struct SpendAuditCard: View, Equatable {
+    let entries: [TokenSpendAuditEntry]
+    let scanDurationMs: Int
+    let currency: TokenSpendCurrency
+    let cardSurface: Color
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "checkmark.seal.fill")
@@ -1336,54 +1634,94 @@ struct TokenSpendDetailSheet: View {
                 Text("统计校验与去重审计（全量历史扫描）")
                     .font(.system(size: 11.5, weight: .semibold))
                 Spacer()
-                Text("耗时 \(report.scanDurationMs)ms")
+                Text("耗时 \(scanDurationMs)ms")
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
 
-            HStack(spacing: 6) {
-                Text("数据源").frame(width: 106, alignment: .leading)
-                Text("文件").frame(width: 44, alignment: .trailing)
-                Text("有效轮次").frame(width: 58, alignment: .trailing)
-                Text("已去重/回放").frame(width: 72, alignment: .trailing)
-                Text("Token").frame(width: 66, alignment: .trailing)
-                Text("全期折算").frame(width: 78, alignment: .trailing)
-                Spacer()
-                Text("说明").frame(alignment: .trailing)
-            }
-            .font(.system(size: 9.5, weight: .semibold))
-            .foregroundStyle(.secondary)
-
-            Divider().opacity(0.3)
-
-            ForEach(report.audit) { entry in
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.mineralHex(entry.client.accentHex)).frame(width: 5.5, height: 5.5)
-                        Text(entry.client.displayName).lineLimit(1)
-                    }
-                    .frame(width: 106, alignment: .leading)
-
-                    Text("\(entry.filesScanned)").frame(width: 44, alignment: .trailing)
-                    Text("\(entry.countedEvents)").frame(width: 58, alignment: .trailing)
-                    let dropped = entry.duplicatesDropped + entry.forkReplaysDropped
-                    Text(dropped > 0 ? "-\(dropped)" : "0")
-                        .foregroundStyle(dropped > 0 ? Color.agTerracotta : .secondary)
-                        .frame(width: 72, alignment: .trailing)
-                    Text(TokenSpendReport.formatCompactTokens(entry.totalTokens))
-                        .frame(width: 66, alignment: .trailing)
-                    Text(entry.costUSD > 0 ? spendStore.currency.format(entry.costUSD) : "未定价")
-                        .foregroundStyle(entry.costUSD > 0 ? .primary : .tertiary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(width: 78, alignment: .trailing)
-                    Spacer()
-                    Text(auditBadgeNote(entry))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+            Grid(alignment: .center, horizontalSpacing: 8, verticalSpacing: 5) {
+                GridRow {
+                    Text("数据源")
+                        .gridColumnAlignment(.leading)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 100, alignment: .leading)
+                    Text("文件")
+                        .gridColumnAlignment(.trailing)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 34, alignment: .trailing)
+                    Text("有效轮次")
+                        .gridColumnAlignment(.trailing)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 50, alignment: .trailing)
+                    Text("已去重/回放")
+                        .gridColumnAlignment(.trailing)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 64, alignment: .trailing)
+                    Text("Token")
+                        .gridColumnAlignment(.trailing)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 54, alignment: .trailing)
+                    Text("全期折算")
+                        .gridColumnAlignment(.trailing)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 70, alignment: .trailing)
+                    Text("说明")
+                        .gridColumnAlignment(.trailing)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+                Divider().opacity(0.3)
+
+                ForEach(entries) { entry in
+                    let dropped = entry.duplicatesDropped + entry.forkReplaysDropped
+                    let note = auditBadgeNote(entry)
+                    GridRow {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(Color.mineralHex(entry.client.accentHex))
+                                .frame(width: 5.5, height: 5.5)
+                            Text(entry.client.displayName)
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 100, alignment: .leading)
+
+                        Text("\(entry.filesScanned)")
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Text("\(entry.countedEvents)")
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Text(dropped > 0 ? "-\(dropped)" : "0")
+                            .foregroundStyle(dropped > 0 ? Color.agTerracotta : .secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Text(TokenSpendReport.formatCompactTokens(entry.totalTokens))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Text(entry.costUSD > 0 ? currency.format(entry.costUSD) : "未定价")
+                            .foregroundStyle(entry.costUSD > 0 ? .primary : .tertiary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Text(note)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .help(note)
+                    }
+                    .font(.system(size: 10, design: .monospaced))
+                }
             }
+            .frame(maxWidth: .infinity)
         }
         .padding(13)
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1399,24 +1737,72 @@ struct TokenSpendDetailSheet: View {
         if e.unpricedTokens > 0 { return "含未定价" }
         return "完整核验"
     }
-
-    private var cardSurface: Color {
-        colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.032)
-    }
 }
 
 // MARK: - Isolated 16-Week Braun Heatmap Section (Hover never re-renders KPI / Audit tables!)
 
+/// One geometry for drawing and hit testing the 16 x 7 day grid.
+struct SpendHeatmapGrid {
+    let width: CGFloat
+    static let height: CGFloat = 7 * 13 - 3.5
+    private var pitch: CGFloat { (width + 4) / 16 }
+
+    func rect(for index: Int) -> CGRect {
+        CGRect(x: CGFloat(index / 7) * pitch, y: CGFloat(index % 7) * 13,
+               width: max(0, pitch - 4), height: 9.5)
+    }
+
+    func index(at point: CGPoint) -> Int? {
+        guard point.x >= 0, point.x < width, point.y >= 0, point.y < Self.height else { return nil }
+        let index = Int(point.x / pitch) * 7 + Int(point.y / 13)
+        return rect(for: index).contains(point) ? index : nil
+    }
+
+    static func selectedDays(_ span: TokenSpendSpan, ending end: Date, calendar: Calendar = .current) -> Int {
+        switch span {
+        case .today: return 1
+        case .sevenDays: return 7
+        case .thirtyDays: return 30
+        case .thisYear: return min(112, calendar.ordinality(of: .day, in: .year, for: end) ?? 112)
+        case .allTime: return 112
+        }
+    }
+}
+
+/// Draw all 112 cells once per selection. Keep the moving range indicator
+/// in the picker so rapid scrubbing never redraws a chart for each frame.
+private struct SpendHeatmapPlot: View {
+    let colors: [Color]
+    let hovered: Int?
+    let highlightedDays: Int
+
+    var body: some View {
+        Canvas { context, size in
+            let grid = SpendHeatmapGrid(width: size.width)
+            for (index, color) in colors.enumerated() {
+                let path = Path(roundedRect: grid.rect(for: index), cornerRadius: 2.5)
+                let inRange = index >= colors.count - highlightedDays
+                let selected = index == hovered
+                context.opacity = selected || inRange ? 1 : 0.42
+                context.fill(path, with: .color(color))
+                if selected {
+                    context.stroke(path, with: .color(.primary.opacity(0.65)), lineWidth: 1)
+                }
+            }
+        }
+    }
+}
+
 private struct BraunHeatmapSection: View {
     let days: [TokenSpendDayBucket]
+    let span: TokenSpendSpan
     let currency: TokenSpendCurrency
     let cardSurface: Color
 
-    @State private var hoveredDay: TokenSpendDayBucket? = nil
-    @State private var cachedWeeks: [[(bucket: TokenSpendDayBucket, level: Int)]] = []
+    @State private var hoveredIndex: Int?
     @Environment(\.colorScheme) private var colorScheme
 
-    private static func computeGrid(from days: [TokenSpendDayBucket]) -> [[(bucket: TokenSpendDayBucket, level: Int)]] {
+    private static func levels(for days: [TokenSpendDayBucket]) -> [Int] {
         let nonZeroVals = days
             .map { $0.cost.total > 0 ? $0.cost.total : Double($0.tokens.total) / 1_000_000.0 }
             .filter { $0 > 0 }
@@ -1433,11 +1819,8 @@ private struct BraunHeatmapSection: View {
             return 4
         }
 
-        return stride(from: 0, to: days.count, by: 7).map { idx in
-            days[idx..<min(idx + 7, days.count)].map { b in
-                let raw = b.cost.total > 0 ? b.cost.total : Double(b.tokens.total) / 1_000_000.0
-                return (b, level(raw))
-            }
+        return days.map { bucket in
+            level(bucket.cost.total > 0 ? bucket.cost.total : Double(bucket.tokens.total) / 1_000_000.0)
         }
     }
 
@@ -1452,16 +1835,20 @@ private struct BraunHeatmapSection: View {
     }
 
     var body: some View {
-        let weeks = cachedWeeks.isEmpty ? Self.computeGrid(from: days) : cachedWeeks
+        let highlighted = days.last.map { SpendHeatmapGrid.selectedDays(span, ending: $0.date) } ?? 0
+        let palette = (0...4).map(cellColor)
+        let colors = Self.levels(for: days).map { palette[$0] }
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("近 16 周消耗密度（Braun 分位点阵）")
                     .font(.system(size: 11.5, weight: .semibold))
                 Spacer()
-                if let hd = hoveredDay {
+                if let hoveredIndex, days.indices.contains(hoveredIndex) {
+                    let hd = days[hoveredIndex]
                     Text("\(Self.dayFmt.string(from: hd.date)) · \(currency.format(hd.cost.total)) · \(TokenSpendReport.formatCompactTokens(hd.tokens.total))")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
                 } else {
                     HStack(spacing: 4) {
                         Text("低")
@@ -1479,26 +1866,21 @@ private struct BraunHeatmapSection: View {
                 }
             }
 
-            HStack(spacing: 4) {
-                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
-                    VStack(spacing: 3.5) {
-                        ForEach(week, id: \.bucket.id) { cell in
-                            let isHovered = hoveredDay?.date == cell.bucket.date
-                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(cellColor(cell.level))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                        .strokeBorder(isHovered ? Color.primary.opacity(0.65) : Color.clear, lineWidth: 1)
-                                )
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 9.5)
-                                .onHover { inside in
-                                    hoveredDay = inside ? cell.bucket : (hoveredDay?.date == cell.bucket.date ? nil : hoveredDay)
-                                }
+            GeometryReader { proxy in
+                let grid = SpendHeatmapGrid(width: proxy.size.width)
+                SpendHeatmapPlot(colors: colors, hovered: hoveredIndex, highlightedDays: highlighted)
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        let next: Int?
+                        switch phase {
+                        case .active(let point): next = grid.index(at: point)
+                        case .ended: next = nil
                         }
+                        if next != hoveredIndex { hoveredIndex = next }
                     }
-                }
+                    .accessibilityLabel("近 16 周消耗密度，突出显示\(span.fullLabel)")
             }
+            .frame(height: SpendHeatmapGrid.height)
 
             HStack {
                 Text("16 周前")
@@ -1516,11 +1898,6 @@ private struct BraunHeatmapSection: View {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
         )
-        .onAppear { cachedWeeks = Self.computeGrid(from: days) }
-        .onChange(of: days) { _, newDays in
-            cachedWeeks = Self.computeGrid(from: newDays)
-            hoveredDay = nil
-        }
     }
 
     private static let dayFmt: DateFormatter = {

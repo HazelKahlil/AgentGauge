@@ -30,7 +30,7 @@ enum SpendDemoRenderer {
         let rAll = TokenSpendAggregator.buildReport(from: warmBundle, span: .allTime, extraCatalog: prices)
         let repBuildMs = (CFAbsoluteTimeGetCurrent() - tRep0) * 1000.0 / 5.0
 
-        print("=== AgentGauge Local Token Spend Audit ===")
+        print("=== \(AppIdentity.name) Local Token Spend Audit ===")
         print(String(format: "Scan time: %d ms (resident warm: %.2f ms, report build: %.2f ms) | Live models.dev catalog: %d models | Accounts tracked: %d",
                      bundle.scanDurationMs, warmMs, repBuildMs, prices.count, rAll.accounts.count))
         print(String(format: "Today:    $%.2f  (%@ tokens, %d events, cache saved $%.2f)",
@@ -326,7 +326,7 @@ enum SpendDemoRenderer {
     }
 
     /// Renders @2x Light & Dark visual QA previews of the pure-AppKit top-bar right-click menu
-    /// (Header + 6×2 Quick Grid side-by-side with the 48-icon Side Submenu) and prints draw timings.
+    /// (Header + 6×2 Quick Grid side-by-side with the 8×8 Side Submenu) and prints draw timings.
     static func renderContextMenuPreviews(to outputDir: URL) {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
@@ -344,7 +344,7 @@ enum SpendDemoRenderer {
 
             let t0 = CFAbsoluteTimeGetCurrent()
             let header = StatusBarMenuHeaderView(onToggleMaster: {}, onTriggerUpdate: {})
-            let quick = StatusBarQuickIconNSView(onSelectIcon: { _, _ in }, onSelectScale: { _ in })
+            let quick = StatusBarQuickIconNSView(onSelectIcon: { _, _ in })
             let full = StatusBarFullIconSubmenuNSView(onSelectIcon: { _, _ in })
 
             let leftW = StatusBarQuickIconNSView.preferredSize.width
@@ -372,7 +372,7 @@ enum SpendDemoRenderer {
             leftCard.addSubview(quick)
             container.addSubview(leftCard)
 
-            // Right side-expanding submenu card (Full 48-icon grid)
+            // Right side-expanding submenu card (Full 8×8 grid)
             let rightCard = NSView(frame: NSRect(x: 20 + leftW + 16, y: 24, width: rightW, height: rightH))
             rightCard.wantsLayer = true
             rightCard.layer?.cornerRadius = 12

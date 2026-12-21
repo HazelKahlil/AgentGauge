@@ -83,7 +83,7 @@ public final class AgentGaugeStore: ObservableObject {
                 UserDefaults.standard.set(tooltipDetailMode.rawValue, forKey: "AgentGauge.lastNonOffTooltipMode")
             }
             UserDefaults.standard.set(tooltipDetailMode.rawValue, forKey: "AgentGauge.tooltipDetailMode")
-            pushSettingsToOverlay()
+            overlayManager.updateTooltipDetailMode(tooltipDetailMode)
         }
     }
 
@@ -664,7 +664,7 @@ public final class AgentGaugeStore: ObservableObject {
 
     public func start() {
         let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
-        AppLogger.shared.log("System", "AgentGauge v\(appVer) 已启动 · AX=\(overlayManager.isAccessibilityTrusted)")
+        AppLogger.shared.log("System", "\(AppIdentity.name) v\(appVer) 已启动 · AX=\(overlayManager.isAccessibilityTrusted)")
         overlayManager.onWakeNearDock = { [weak self] in
             self?.syncFastLocalStateOnUIWake()
         }
@@ -792,7 +792,7 @@ public final class AgentGaugeStore: ObservableObject {
         permissionCheckTimer?.invalidate()
         permissionCheckTimer = nil
         overlayManager.cleanupAll()
-        AppLogger.shared.log("System", "AgentGauge 已清理覆盖层并退出")
+        AppLogger.shared.log("System", "\(AppIdentity.name) 已清理覆盖层并退出")
     }
 
     public func requestAccessibility() {
@@ -1136,7 +1136,7 @@ public final class AgentGaugeStore: ObservableObject {
                 readPage: readPage,
                 sessionStamp: sessionStamp
             )
-            let msg = "请在「完全磁盘访问权限」勾选 AgentGauge 以同步 \(blockedBrowser)（或点 ⋯ 内置登录）"
+            let msg = "请在「完全磁盘访问权限」勾选 \(AppIdentity.name) 以同步 \(blockedBrowser)（或点 ⋯ 内置登录）"
             let blockedSnap = QuotaSnapshot(
                 agentID: agentID,
                 remainingPercent: nil,

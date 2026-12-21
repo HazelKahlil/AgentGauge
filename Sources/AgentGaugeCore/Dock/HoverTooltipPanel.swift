@@ -185,14 +185,16 @@ public final class HoverTooltipPanel {
             hasAnchorPosition = true
             settleChecksRemaining = 6
             animationGeneration += 1
-            model.isVisibleOnScreen = false
+            model.isVisibleOnScreen = reduceMotion
 
             applyPanelFrame(anchor: currentAnchor, panelSize: panelSize, cardSize: cardSize, orientation: orientation)
             panel.alphaValue = 1.0
             panel.orderFrontRegardless()
 
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
-                model.isVisibleOnScreen = true
+            if !reduceMotion {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+                    model.isVisibleOnScreen = true
+                }
             }
             ensureDisplayLinkRunning()
         } else if switchedAgent {
@@ -210,7 +212,7 @@ public final class HoverTooltipPanel {
             targetAnchor = nextTarget
 
             if wasMidHide || !model.isVisibleOnScreen {
-                withAnimation(.spring(response: 0.20, dampingFraction: 0.84)) {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.84)) {
                     model.isVisibleOnScreen = true
                 }
                 NSAnimationContext.runAnimationGroup { ctx in
@@ -236,7 +238,7 @@ public final class HoverTooltipPanel {
             // after that, anchor is 100% locked (zero wobble, zero vertical shift!).
             if wasMidHide || !model.isVisibleOnScreen {
                 animationGeneration += 1
-                withAnimation(.spring(response: 0.20, dampingFraction: 0.84)) {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.84)) {
                     model.isVisibleOnScreen = true
                 }
                 NSAnimationContext.runAnimationGroup { ctx in
@@ -592,6 +594,7 @@ public final class HoverTooltipPanel {
 private struct TooltipRootContainer: View {
     @ObservedObject var model: TooltipPresentationModel
     let shadowInset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TooltipContentView(
@@ -601,8 +604,8 @@ private struct TooltipRootContainer: View {
             accentColor: model.accentColor,
             appIcon: model.appIcon
         )
-        .scaleEffect(model.isVisibleOnScreen ? 1.0 : 0.94, anchor: .bottom)
-        .offset(y: model.isVisibleOnScreen ? 0 : 5)
+        .scaleEffect(reduceMotion || model.isVisibleOnScreen ? 1.0 : 0.94, anchor: .bottom)
+        .offset(y: reduceMotion || model.isVisibleOnScreen ? 0 : 5)
         .opacity(model.isVisibleOnScreen ? 1.0 : 0.0)
         .padding(shadowInset)
     }
@@ -615,12 +618,37 @@ struct TooltipContentView: View {
     let accentColor: NSColor
     var appIcon: NSImage? = nil
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
     private static let cardCornerRadius: CGFloat = 18
+
+    init(
+        snapshot: QuotaSnapshot?,
+        detailMode: TooltipDetailMode,
+        showPercentageSign: Bool,
+        accentColor: NSColor,
+        appIcon: NSImage? = nil
+    ) {
+        self.snapshot = snapshot
+        self.detailMode = detailMode
+        self.showPercentageSign = showPercentageSign
+        self.accentColor = accentColor
+        self.appIcon = appIcon
+    }
 
     var body: some View {
         if let snapshot {
-            let accent = Color(nsColor: accentColor)
+            let palette = TooltipReadabilityPalette.resolve(
+                colorScheme: colorScheme,
+                accentColor: accentColor,
+                reduceTransparency: reduceTransparency,
+                colorSchemeContrast: colorSchemeContrast
+            )
             let badge = snapshot.compactPlanBadge
+            let heroText = resolvedHeroValueString(for: snapshot)
 
             VStack(alignment: .leading, spacing: 9) {
                 // 1. Hero Header: App Squircle Icon + Title & Plan Badge + Account | Big Hero Metric & Countdown
@@ -633,15 +661,15 @@ struct TooltipContentView: View {
                                 .frame(width: 28, height: 28)
                         } else {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(accent.opacity(0.22))
+                                .fill(palette.calibratedBarAccent.swiftUIColor.opacity(0.20))
                                 .frame(width: 28, height: 28)
                         }
 
                         if snapshot.isWorking {
                             Circle()
-                                .fill(Color.green)
+                                .fill(palette.semanticGreen.swiftUIColor)
                                 .frame(width: 7.5, height: 7.5)
-                                .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.2))
+                                .overlay(Circle().strokeBorder(palette.statusDotRing.swiftUIColor, lineWidth: 1.2))
                                 .offset(x: 1.5, y: 1.5)
                         }
                     }
@@ -649,8 +677,8 @@ struct TooltipContentView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5.5) {
                             Text(snapshot.agentID.displayName)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.primary)
+                                .font(NousType.label(snapshot.agentID.displayName, size: 13, weight: .semibold))
+                                .foregroundStyle(palette.primaryText.swiftUIColor)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
 
@@ -662,7 +690,7 @@ struct TooltipContentView: View {
                         if let identityLine = headerIdentitySubtitle(for: snapshot, badge: badge) {
                             Text(identityLine)
                                 .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.secondaryText.swiftUIColor)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -672,10 +700,10 @@ struct TooltipContentView: View {
 
                     // Right Hero Quota Readout
                     VStack(alignment: .trailing, spacing: 1.5) {
-                        if snapshot.remainingPercent != nil {
-                            Text(heroValueString(for: snapshot))
+                        if let heroText {
+                            Text(heroText)
                                 .font(.system(size: snapshot.isCreditsBased ? 13.5 : 16, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(barColor(for: snapshot.remainingPercent ?? 100, base: accent, textMode: true))
+                                .foregroundStyle(palette.heroTextColor(forRemainingPercent: snapshot.remainingPercent).swiftUIColor)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .contentTransition(.numericText())
@@ -684,7 +712,7 @@ struct TooltipContentView: View {
                         if let statusLine = heroSubstatusString(for: snapshot) {
                             Text(statusLine)
                                 .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                .foregroundStyle(snapshot.isWorking ? Color.green : Color.secondary)
+                                .foregroundStyle((snapshot.isWorking ? palette.semanticGreen : palette.secondaryText).swiftUIColor)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -693,17 +721,17 @@ struct TooltipContentView: View {
 
                 // 2. Multi-Window Visual Gauge Rows (with sleek Liquid Capsule bars!)
                 if detailMode == .multiModel && snapshot.windows.count > 1 {
-                    Divider().opacity(0.32)
+                    Divider().opacity(palette.dividerOpacity)
 
                     VStack(alignment: .leading, spacing: 5.5) {
                         ForEach(Array(snapshot.windows.prefix(8).enumerated()), id: \.offset) { _, win in
                             let isFeatured = win.isPrimary || win.label.contains("周")
-                            let rowAccent = barColor(for: win.remainingPercent, base: accent, textMode: false)
+                            let barGrad = palette.barGradient(forRemainingPercent: win.remainingPercent)
 
                             HStack(spacing: 9) {
                                 Text(win.label)
                                     .font(.system(size: 11, weight: isFeatured ? .semibold : .regular))
-                                    .foregroundStyle(isFeatured ? Color.primary : Color.secondary)
+                                    .foregroundStyle((isFeatured ? palette.primaryText : palette.secondaryText).swiftUIColor)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
 
@@ -712,23 +740,23 @@ struct TooltipContentView: View {
                                 // Crisp 52pt visual quota bar
                                 ZStack(alignment: .leading) {
                                     Capsule()
-                                        .fill(Color.primary.opacity(0.09))
+                                        .fill(palette.barTrack.swiftUIColor)
                                     Capsule()
                                         .fill(
                                             LinearGradient(
-                                                colors: [rowAccent.opacity(0.76), rowAccent],
+                                                colors: [barGrad.leading.swiftUIColor, barGrad.trailing.swiftUIColor],
                                                 startPoint: .leading,
                                                 endPoint: .trailing
                                             )
                                         )
-                                        .frame(width: max(3.5, 52.0 * CGFloat(max(0, min(100, win.remainingPercent)) / 100.0)))
-                                        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: win.remainingPercent)
+                                        .frame(width: max(3.5, 52.0 * TooltipReadoutFormatter.barProgressFraction(win.remainingPercent)))
+                                        .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: win.remainingPercent)
                                 }
                                 .frame(width: 52, height: isFeatured ? 5.5 : 4.5)
 
                                 Text(formatNum(win.remainingPercent))
                                     .font(.system(size: 11, weight: isFeatured ? .bold : .semibold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(win.remainingPercent <= 15 ? Color.red : Color.primary)
+                                    .foregroundStyle(palette.rowPercentTextColor(forRemainingPercent: win.remainingPercent).swiftUIColor)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .frame(minWidth: 33, alignment: .trailing)
@@ -736,30 +764,30 @@ struct TooltipContentView: View {
 
                                 Text(win.formattedCountdown())
                                     .font(.system(size: 10).monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(palette.secondaryText.swiftUIColor)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .frame(minWidth: 44, alignment: .trailing)
                             }
                         }
                     }
-                } else if let rem = snapshot.remainingPercent {
+                } else if let rem = snapshot.remainingPercent, rem.isFinite {
                     // Single-window or `.primaryOnly` sleek full-width liquid bar
                     GeometryReader { geo in
-                        let rowAccent = barColor(for: rem, base: accent, textMode: false)
+                        let barGrad = palette.barGradient(forRemainingPercent: rem)
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color.primary.opacity(0.09))
+                                .fill(palette.barTrack.swiftUIColor)
                             Capsule()
                                 .fill(
                                     LinearGradient(
-                                        colors: [rowAccent.opacity(0.75), rowAccent],
+                                        colors: [barGrad.leading.swiftUIColor, barGrad.trailing.swiftUIColor],
                                         startPoint: .leading,
                                         endPoint: .trailing
                                     )
                                 )
-                                .frame(width: max(5, geo.size.width * CGFloat(max(0, min(100, rem)) / 100.0)))
-                                .animation(.spring(response: 0.30, dampingFraction: 0.84), value: rem)
+                                .frame(width: max(5, geo.size.width * TooltipReadoutFormatter.barProgressFraction(rem)))
+                                .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: rem)
                         }
                     }
                     .frame(height: 5)
@@ -770,10 +798,10 @@ struct TooltipContentView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "flame.fill")
                             .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(palette.semanticOrange.swiftUIColor)
                         Text(forecast.formattedSummary)
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(palette.semanticOrange.swiftUIColor)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
@@ -784,10 +812,10 @@ struct TooltipContentView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(accent.opacity(0.85))
+                            .foregroundStyle(palette.calibratedBarAccent.swiftUIColor)
                         Text(sub)
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(palette.secondaryText.swiftUIColor)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
@@ -798,24 +826,20 @@ struct TooltipContentView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .fixedSize(horizontal: true, vertical: true)
-            .modifier(TooltipNativeLiquidGlassModifier(cornerRadius: Self.cardCornerRadius))
+            .modifier(TooltipNativeLiquidGlassModifier(cornerRadius: Self.cardCornerRadius, surface: palette.surface))
         } else {
             EmptyView()
         }
     }
 
-    private func heroValueString(for snap: QuotaSnapshot) -> String {
-        if let bal = snap.balanceDisplay {
-            return bal
-        }
-        if let c = snap.creditsRemaining {
-            if let tot = snap.creditsTotal, tot > 0 {
-                return "\(c) / \(tot)"
-            }
-            return "\(c) 积分"
-        }
-        guard let rem = snap.remainingPercent else { return "—" }
-        return "\(QuotaSnapshot.displayPercentInt(rem))\(showPercentageSign ? "%" : "")"
+    private func resolvedHeroValueString(for snap: QuotaSnapshot) -> String? {
+        TooltipReadoutFormatter.heroValueText(
+            balanceDisplay: snap.balanceDisplay,
+            creditsRemaining: snap.creditsRemaining,
+            creditsTotal: snap.creditsTotal,
+            remainingPercent: snap.remainingPercent,
+            showPercentageSign: showPercentageSign
+        )
     }
 
     private func heroSubstatusString(for snap: QuotaSnapshot) -> String? {
@@ -850,137 +874,542 @@ struct TooltipContentView: View {
         return snap.sourceDescription
     }
 
-    private func barColor(for pct: Double, base: Color, textMode: Bool) -> Color {
-        if pct <= 15 { return .red }
-        if pct <= 30 { return .orange }
-        return textMode ? .primary : base
-    }
-
     private func formatNum(_ val: Double) -> String {
-        let num = QuotaSnapshot.displayPercentInt(val)
-        return showPercentageSign ? "\(num)%" : "\(num)"
+        TooltipReadoutFormatter.formattedPercent(val, showPercentageSign: showPercentageSign)
     }
 }
 
 private struct TooltipNativeLiquidGlassModifier: ViewModifier {
     let cornerRadius: CGFloat
+    let surface: TooltipSurfaceSpec
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            content
-                .glassEffect(.regular, in: shape)
-                .shadow(color: Color.black.opacity(0.14), radius: 12, y: 5)
+        let matteGradient = LinearGradient(
+            colors: [surface.topFill.swiftUIColor, surface.bottomFill.swiftUIColor],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        let borderGradient = LinearGradient(
+            colors: [surface.borderTop.swiftUIColor, surface.borderBottom.swiftUIColor],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+
+        content
+            .background {
+                if surface.usesTranslucentBackdrop {
+                    ZStack {
+                        if #available(macOS 26.0, *) {
+                            Color.clear
+                                .glassEffect(.regular, in: shape)
+                                .shadow(color: Color.black.opacity(surface.shadowOpacity), radius: 12, y: 5)
+                        } else {
+                            shape
+                                .fill(.regularMaterial)
+                                .shadow(color: Color.black.opacity(surface.shadowOpacity), radius: 12, y: 5)
+                        }
+                        shape.fill(matteGradient)
+                    }
+                } else {
+                    shape
+                        .fill(matteGradient)
+                        .shadow(color: Color.black.opacity(surface.shadowOpacity), radius: 12, y: 5)
+                }
+            }
+            .overlay {
+                shape.strokeBorder(borderGradient, lineWidth: surface.borderLineWidth)
+            }
+    }
+}
+
+// MARK: - Pure Frosted Matte Surface & Day/Night High-Contrast Readability Engine
+
+struct TooltipSRGB: Sendable, Equatable {
+    let red: Double
+    let green: Double
+    let blue: Double
+    let alpha: Double
+
+    static let white = TooltipSRGB(red: 1, green: 1, blue: 1)
+    static let black = TooltipSRGB(red: 0, green: 0, blue: 0)
+    static let defaultAccent = TooltipSRGB(red: 0.0, green: 0.478, blue: 1.0)
+
+    init(red: Double, green: Double, blue: Double, alpha: Double = 1.0) {
+        self.red = Self.clamp01(red)
+        self.green = Self.clamp01(green)
+        self.blue = Self.clamp01(blue)
+        self.alpha = Self.clamp01(alpha)
+    }
+
+    init(nsColor: NSColor) {
+        guard let converted = nsColor.usingColorSpace(.sRGB) else {
+            self = .defaultAccent
+            return
+        }
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        converted.getRed(&r, green: &g, blue: &b, alpha: &a)
+        self.init(red: Double(r), green: Double(g), blue: Double(b), alpha: Double(a))
+    }
+
+    init(hue: Double, saturation: Double, brightness: Double, alpha: Double = 1.0) {
+        let hNorm = hue.isFinite ? (hue - floor(hue)) : 0.0
+        let s = Self.clamp01(saturation)
+        let v = Self.clamp01(brightness)
+        if s <= 1e-7 {
+            self.init(red: v, green: v, blue: v, alpha: alpha)
+            return
+        }
+        let scaled = hNorm * 6.0
+        let sector = Int(floor(scaled)) % 6
+        let f = scaled - floor(scaled)
+        let p = v * (1.0 - s)
+        let q = v * (1.0 - s * f)
+        let t = v * (1.0 - s * (1.0 - f))
+        switch sector {
+        case 0: self.init(red: v, green: t, blue: p, alpha: alpha)
+        case 1: self.init(red: q, green: v, blue: p, alpha: alpha)
+        case 2: self.init(red: p, green: v, blue: t, alpha: alpha)
+        case 3: self.init(red: p, green: q, blue: v, alpha: alpha)
+        case 4: self.init(red: t, green: p, blue: v, alpha: alpha)
+        default: self.init(red: v, green: p, blue: q, alpha: alpha)
+        }
+    }
+
+    var hsv: (hue: Double, saturation: Double, brightness: Double) {
+        let maxC = max(red, max(green, blue))
+        let minC = min(red, min(green, blue))
+        let delta = maxC - minC
+        let brightness = maxC
+        guard maxC > 1e-7, delta > 1e-7 else {
+            return (0.0, 0.0, brightness)
+        }
+        let saturation = delta / maxC
+        let rawHue: Double
+        if maxC == red {
+            rawHue = ((green - blue) / delta).truncatingRemainder(dividingBy: 6.0)
+        } else if maxC == green {
+            rawHue = ((blue - red) / delta) + 2.0
         } else {
-            content
-                .background(.regularMaterial, in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
-                .shadow(color: Color.black.opacity(0.16), radius: 12, y: 5)
+            rawHue = ((red - green) / delta) + 4.0
+        }
+        let divided = rawHue / 6.0
+        let normalized = divided < 0.0 ? divided + 1.0 : divided
+        return (normalized >= 1.0 ? 0.0 : normalized, saturation, brightness)
+    }
+
+    var relativeLuminance: Double {
+        0.2126 * Self.linearize(red) + 0.7152 * Self.linearize(green) + 0.0722 * Self.linearize(blue)
+    }
+
+    func composited(over backdrop: TooltipSRGB) -> TooltipSRGB {
+        let inv = 1.0 - alpha
+        return TooltipSRGB(
+            red: alpha * red + inv * backdrop.red,
+            green: alpha * green + inv * backdrop.green,
+            blue: alpha * blue + inv * backdrop.blue,
+            alpha: 1.0
+        )
+    }
+
+    func mixed(with other: TooltipSRGB, ratio: Double) -> TooltipSRGB {
+        let t = Self.clamp01(ratio)
+        return TooltipSRGB(
+            red: red + (other.red - red) * t,
+            green: green + (other.green - green) * t,
+            blue: blue + (other.blue - blue) * t,
+            alpha: alpha + (other.alpha - alpha) * t
+        )
+    }
+
+    func withAlpha(_ newAlpha: Double) -> TooltipSRGB {
+        TooltipSRGB(red: red, green: green, blue: blue, alpha: newAlpha)
+    }
+
+    func contrastRatio(with other: TooltipSRGB) -> Double {
+        let l1 = relativeLuminance
+        let l2 = other.relativeLuminance
+        let hi = max(l1, l2)
+        let lo = min(l1, l2)
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    var swiftUIColor: Color {
+        Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha)
+    }
+
+    private static func clamp01(_ value: Double) -> Double {
+        guard value.isFinite else { return 0.0 }
+        return min(1.0, max(0.0, value))
+    }
+
+    private static func linearize(_ channel: Double) -> Double {
+        let c = clamp01(channel)
+        if c <= 0.04045 {
+            return c / 12.92
+        }
+        return pow((c + 0.055) / 1.055, 2.4)
+    }
+}
+
+struct TooltipSurfaceSpec: Sendable, Equatable {
+    let usesTranslucentBackdrop: Bool
+    let topFill: TooltipSRGB
+    let bottomFill: TooltipSRGB
+    let borderTop: TooltipSRGB
+    let borderBottom: TooltipSRGB
+    let borderLineWidth: CGFloat
+    let shadowOpacity: Double
+    let nominalBackdrop: TooltipSRGB
+
+    var averageMatteFill: TooltipSRGB {
+        topFill.mixed(with: bottomFill, ratio: 0.5)
+    }
+
+    var nominalCompositeSurface: TooltipSRGB {
+        averageMatteFill.composited(over: nominalBackdrop)
+    }
+
+    var darkestCompositeSurface: TooltipSRGB {
+        bottomFill.composited(over: .black)
+    }
+
+    var brightestCompositeSurface: TooltipSRGB {
+        topFill.composited(over: .white)
+    }
+}
+
+struct TooltipBarGradientSpec: Sendable, Equatable {
+    let leading: TooltipSRGB
+    let trailing: TooltipSRGB
+}
+
+struct TooltipReadabilityPalette: Sendable, Equatable {
+    let colorScheme: ColorScheme
+    let reduceTransparency: Bool
+    let increasedContrast: Bool
+    let surface: TooltipSurfaceSpec
+
+    let primaryText: TooltipSRGB
+    let secondaryText: TooltipSRGB
+    let semanticRed: TooltipSRGB
+    let semanticOrange: TooltipSRGB
+    let semanticGreen: TooltipSRGB
+
+    let barRed: TooltipSRGB
+    let barOrange: TooltipSRGB
+    let calibratedBarAccent: TooltipSRGB
+    let barTrack: TooltipSRGB
+    let statusDotRing: TooltipSRGB
+    let dividerOpacity: Double
+
+    static func resolve(
+        colorScheme: ColorScheme,
+        accentColor: NSColor,
+        reduceTransparency: Bool = false,
+        colorSchemeContrast: ColorSchemeContrast = .standard
+    ) -> TooltipReadabilityPalette {
+        resolve(
+            colorScheme: colorScheme,
+            accent: TooltipSRGB(nsColor: accentColor),
+            reduceTransparency: reduceTransparency,
+            increasedContrast: colorSchemeContrast == .increased
+        )
+    }
+
+    static func resolve(
+        colorScheme: ColorScheme,
+        accent: TooltipSRGB,
+        reduceTransparency: Bool = false,
+        increasedContrast: Bool = false
+    ) -> TooltipReadabilityPalette {
+        let usesTranslucent = !reduceTransparency
+
+        switch colorScheme {
+        case .light:
+            let matteAlpha: Double = reduceTransparency ? 1.0 : (increasedContrast ? 0.96 : 0.90)
+            let topBase = increasedContrast
+                ? TooltipSRGB(red: 0.985, green: 0.987, blue: 0.992, alpha: matteAlpha)
+                : TooltipSRGB(red: 0.972, green: 0.975, blue: 0.982, alpha: matteAlpha)
+            let bottomBase = increasedContrast
+                ? TooltipSRGB(red: 0.972, green: 0.976, blue: 0.984, alpha: matteAlpha)
+                : TooltipSRGB(red: 0.953, green: 0.958, blue: 0.969, alpha: matteAlpha)
+            let rimAlphaTop = increasedContrast ? 0.28 : 0.13
+            let rimAlphaBot = increasedContrast ? 0.34 : 0.17
+            let surface = TooltipSurfaceSpec(
+                usesTranslucentBackdrop: usesTranslucent,
+                topFill: topBase,
+                bottomFill: bottomBase,
+                borderTop: TooltipSRGB(red: 0.06, green: 0.09, blue: 0.15, alpha: rimAlphaTop),
+                borderBottom: TooltipSRGB(red: 0.06, green: 0.09, blue: 0.15, alpha: rimAlphaBot),
+                borderLineWidth: increasedContrast ? 1.0 : 0.75,
+                shadowOpacity: 0.15,
+                nominalBackdrop: TooltipSRGB(red: 0.76, green: 0.78, blue: 0.82)
+            )
+
+            let primary = increasedContrast
+                ? TooltipSRGB(red: 0.035, green: 0.043, blue: 0.063)
+                : TooltipSRGB(red: 0.075, green: 0.090, blue: 0.122)
+            let secondary = increasedContrast
+                ? TooltipSRGB(red: 0.200, green: 0.224, blue: 0.270)
+                : TooltipSRGB(red: 0.275, green: 0.302, blue: 0.353)
+            let redText = increasedContrast
+                ? TooltipSRGB(red: 0.620, green: 0.067, blue: 0.098)
+                : TooltipSRGB(red: 0.690, green: 0.094, blue: 0.122)
+            let orangeText = increasedContrast
+                ? TooltipSRGB(red: 0.525, green: 0.204, blue: 0.000)
+                : TooltipSRGB(red: 0.588, green: 0.239, blue: 0.000)
+            let greenText = increasedContrast
+                ? TooltipSRGB(red: 0.024, green: 0.357, blue: 0.173)
+                : TooltipSRGB(red: 0.039, green: 0.404, blue: 0.200)
+
+            let calibrated = calibrateAccentForSurface(
+                accent,
+                colorScheme: .light,
+                increasedContrast: increasedContrast,
+                surface: surface
+            )
+
+            return TooltipReadabilityPalette(
+                colorScheme: .light,
+                reduceTransparency: reduceTransparency,
+                increasedContrast: increasedContrast,
+                surface: surface,
+                primaryText: primary,
+                secondaryText: secondary,
+                semanticRed: redText,
+                semanticOrange: orangeText,
+                semanticGreen: greenText,
+                barRed: redText,
+                barOrange: increasedContrast ? orangeText : TooltipSRGB(red: 0.665, green: 0.280, blue: 0.008),
+                calibratedBarAccent: calibrated,
+                barTrack: TooltipSRGB(red: 0.08, green: 0.11, blue: 0.16, alpha: increasedContrast ? 0.18 : 0.12),
+                statusDotRing: TooltipSRGB(red: 0.98, green: 0.985, blue: 0.995, alpha: 0.95),
+                dividerOpacity: increasedContrast ? 0.52 : 0.36
+            )
+
+        case .dark:
+            fallthrough
+        @unknown default:
+            let matteAlpha: Double = reduceTransparency ? 1.0 : (increasedContrast ? 0.96 : 0.90)
+            let topBase = increasedContrast
+                ? TooltipSRGB(red: 0.086, green: 0.092, blue: 0.106, alpha: matteAlpha)
+                : TooltipSRGB(red: 0.125, green: 0.133, blue: 0.149, alpha: matteAlpha)
+            let bottomBase = increasedContrast
+                ? TooltipSRGB(red: 0.068, green: 0.074, blue: 0.086, alpha: matteAlpha)
+                : TooltipSRGB(red: 0.102, green: 0.110, blue: 0.125, alpha: matteAlpha)
+            let rimAlphaTop = increasedContrast ? 0.34 : 0.18
+            let rimAlphaBot = increasedContrast ? 0.24 : 0.10
+            let surface = TooltipSurfaceSpec(
+                usesTranslucentBackdrop: usesTranslucent,
+                topFill: topBase,
+                bottomFill: bottomBase,
+                borderTop: TooltipSRGB(red: 1.0, green: 1.0, blue: 1.0, alpha: rimAlphaTop),
+                borderBottom: TooltipSRGB(red: 1.0, green: 1.0, blue: 1.0, alpha: rimAlphaBot),
+                borderLineWidth: increasedContrast ? 1.0 : 0.75,
+                shadowOpacity: 0.26,
+                nominalBackdrop: TooltipSRGB(red: 0.20, green: 0.22, blue: 0.26)
+            )
+
+            let primary = increasedContrast
+                ? TooltipSRGB(red: 0.988, green: 0.992, blue: 1.000)
+                : TooltipSRGB(red: 0.953, green: 0.961, blue: 0.976)
+            let secondary = increasedContrast
+                ? TooltipSRGB(red: 0.808, green: 0.831, blue: 0.875)
+                : TooltipSRGB(red: 0.718, green: 0.745, blue: 0.796)
+            let redText = increasedContrast
+                ? TooltipSRGB(red: 1.000, green: 0.635, blue: 0.620)
+                : TooltipSRGB(red: 1.000, green: 0.560, blue: 0.545)
+            let orangeText = increasedContrast
+                ? TooltipSRGB(red: 1.000, green: 0.765, blue: 0.390)
+                : TooltipSRGB(red: 1.000, green: 0.714, blue: 0.310)
+            let greenText = increasedContrast
+                ? TooltipSRGB(red: 0.440, green: 0.925, blue: 0.620)
+                : TooltipSRGB(red: 0.345, green: 0.878, blue: 0.545)
+
+            let calibrated = calibrateAccentForSurface(
+                accent,
+                colorScheme: .dark,
+                increasedContrast: increasedContrast,
+                surface: surface
+            )
+
+            return TooltipReadabilityPalette(
+                colorScheme: .dark,
+                reduceTransparency: reduceTransparency,
+                increasedContrast: increasedContrast,
+                surface: surface,
+                primaryText: primary,
+                secondaryText: secondary,
+                semanticRed: redText,
+                semanticOrange: orangeText,
+                semanticGreen: greenText,
+                barRed: increasedContrast ? redText : TooltipSRGB(red: 1.000, green: 0.455, blue: 0.435),
+                barOrange: increasedContrast ? orangeText : TooltipSRGB(red: 1.000, green: 0.655, blue: 0.220),
+                calibratedBarAccent: calibrated,
+                barTrack: TooltipSRGB(red: 1.0, green: 1.0, blue: 1.0, alpha: increasedContrast ? 0.22 : 0.14),
+                statusDotRing: TooltipSRGB(red: 0.08, green: 0.09, blue: 0.11, alpha: 0.95),
+                dividerOpacity: increasedContrast ? 0.55 : 0.38
+            )
+        }
+    }
+
+    func heroTextColor(forRemainingPercent pct: Double?) -> TooltipSRGB {
+        guard let pct, pct.isFinite else { return primaryText }
+        if pct <= 15 { return semanticRed }
+        if pct <= 30 { return semanticOrange }
+        return primaryText
+    }
+
+    func rowPercentTextColor(forRemainingPercent pct: Double) -> TooltipSRGB {
+        guard pct.isFinite else { return primaryText }
+        return pct <= 15 ? semanticRed : primaryText
+    }
+
+    func barAccent(forRemainingPercent pct: Double) -> TooltipSRGB {
+        guard pct.isFinite else { return calibratedBarAccent }
+        if pct <= 15 { return barRed }
+        if pct <= 30 { return barOrange }
+        return calibratedBarAccent
+    }
+
+    func barGradient(forRemainingPercent pct: Double) -> TooltipBarGradientSpec {
+        let trailing = barAccent(forRemainingPercent: pct)
+        let leading: TooltipSRGB
+        switch colorScheme {
+        case .light:
+            leading = trailing.mixed(with: .white, ratio: increasedContrast ? 0.06 : 0.11)
+        case .dark:
+            fallthrough
+        @unknown default:
+            leading = trailing.mixed(with: surface.nominalCompositeSurface, ratio: increasedContrast ? 0.08 : 0.14)
+        }
+        return TooltipBarGradientSpec(leading: leading, trailing: trailing)
+    }
+
+    func minimumContrastAcrossBackdrops(for foreground: TooltipSRGB) -> Double {
+        let resolved = foreground.alpha >= 0.999 ? foreground : foreground.composited(over: surface.nominalCompositeSurface)
+        let cNominal = surface.nominalCompositeSurface.contrastRatio(with: resolved)
+        let cDark = surface.darkestCompositeSurface.contrastRatio(with: resolved)
+        let cBright = surface.brightestCompositeSurface.contrastRatio(with: resolved)
+        return min(cNominal, min(cDark, cBright))
+    }
+
+    private static func calibrateAccentForSurface(
+        _ raw: TooltipSRGB,
+        colorScheme: ColorScheme,
+        increasedContrast: Bool,
+        surface: TooltipSurfaceSpec
+    ) -> TooltipSRGB {
+        let seed = raw.alpha < 0.05 ? TooltipSRGB.defaultAccent : raw.withAlpha(1.0)
+        let targetNominal = increasedContrast ? 5.6 : 4.6
+        let targetExtreme = increasedContrast ? 4.8 : 4.52
+
+        let meetsTargets: (TooltipSRGB) -> Bool = { candidate in
+            let cNom = surface.nominalCompositeSurface.contrastRatio(with: candidate)
+            let cDark = surface.darkestCompositeSurface.contrastRatio(with: candidate)
+            let cBright = surface.brightestCompositeSurface.contrastRatio(with: candidate)
+            return cNom >= targetNominal && min(cDark, cBright) >= targetExtreme
+        }
+
+        if meetsTargets(seed) {
+            return seed
+        }
+
+        let (rawHue, rawSat, rawBri) = seed.hsv
+        let isAchromatic = rawSat < 0.06
+        let hue = isAchromatic ? (215.0 / 360.0) : rawHue
+
+        switch colorScheme {
+        case .light:
+            let boostedSat: Double = isAchromatic
+                ? 0.08
+                : min(0.88, max(rawSat, rawSat + (1.0 - rawSat) * 0.48 * max(0.0, (rawBri - 0.55) / 0.45)))
+            let candidateAt: (Double) -> TooltipSRGB = { u in
+                let ramp = min(1.0, u / 0.35)
+                let sat = rawSat + (boostedSat - rawSat) * ramp
+                let bri = max(0.02, rawBri * (1.0 - u))
+                return TooltipSRGB(hue: hue, saturation: sat, brightness: bri)
+            }
+            var lo = 0.0
+            var hi = 1.0
+            for _ in 0..<12 {
+                let mid = 0.5 * (lo + hi)
+                if meetsTargets(candidateAt(mid)) {
+                    hi = mid
+                } else {
+                    lo = mid
+                }
+            }
+            return candidateAt(hi)
+
+        case .dark:
+            fallthrough
+        @unknown default:
+            let baseSat = isAchromatic ? 0.08 : max(rawSat, 0.24)
+            let candidateAt: (Double) -> TooltipSRGB = { u in
+                if u <= 0.55 {
+                    let t = u / 0.55
+                    let bri = rawBri + (1.0 - rawBri) * t
+                    let sat = baseSat * (1.0 - 0.12 * t)
+                    return TooltipSRGB(hue: hue, saturation: sat, brightness: bri)
+                } else {
+                    let t = (u - 0.55) / 0.45
+                    let sat = (baseSat * 0.88) * (1.0 - t)
+                    return TooltipSRGB(hue: hue, saturation: sat, brightness: 1.0)
+                }
+            }
+            var lo = 0.0
+            var hi = 1.0
+            for _ in 0..<12 {
+                let mid = 0.5 * (lo + hi)
+                if meetsTargets(candidateAt(mid)) {
+                    hi = mid
+                } else {
+                    lo = mid
+                }
+            }
+            return candidateAt(hi)
         }
     }
 }
 
-// MARK: - Low-Saturation Anodized Mineral Subscription Badge (Linear / Apple Titanium Craft · WCAG >= 6.0:1)
-
-public struct PlanTierBadgePill: View {
-    public enum SizeStyle {
-        case regular
-        case compact
+enum TooltipReadoutFormatter {
+    static func clampedPercent(_ value: Double) -> Double {
+        guard value.isFinite else { return 0.0 }
+        return min(100.0, max(0.0, value))
     }
 
-    public let text: String
-    public let accentColor: NSColor
-    public var size: SizeStyle
-
-    public init(text: String, accentColor: NSColor, size: SizeStyle = .regular) {
-        self.text = text
-        self.accentColor = accentColor
-        self.size = size
+    static func barProgressFraction(_ value: Double) -> CGFloat {
+        CGFloat(clampedPercent(value) / 100.0)
     }
 
-    public var body: some View {
-        let palette = Self.mineralPalette(from: accentColor)
-        let isCompact = (size == .compact)
-
-        HStack(spacing: isCompact ? 0 : 4.2) {
-            if !isCompact {
-                Circle()
-                    .fill(palette.dot)
-                    .frame(width: 4.6, height: 4.6)
-            }
-
-            Text(text)
-                .font(.system(size: isCompact ? 8.6 : 9.6, weight: .semibold, design: .rounded))
-                .tracking(0.15)
-                .foregroundStyle(palette.text)
+    static func heroValueText<Credit: AdditiveArithmetic & Comparable>(
+        balanceDisplay: String?,
+        creditsRemaining: Credit?,
+        creditsTotal: Credit?,
+        remainingPercent: Double?,
+        showPercentageSign: Bool
+    ) -> String? {
+        if let bal = balanceDisplay?.trimmingCharacters(in: .whitespacesAndNewlines), !bal.isEmpty {
+            return bal
         }
-        .padding(.leading, isCompact ? 5.2 : 6.2)
-        .padding(.trailing, isCompact ? 5.2 : 7.0)
-        .padding(.vertical, isCompact ? 1.2 : 2.0)
-        .background(
-            LinearGradient(
-                colors: [palette.top, palette.bottom],
-                startPoint: .top,
-                endPoint: .bottom
-            ),
-            in: Capsule()
-        )
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [palette.rimTop, palette.rimBottom],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.75
-                )
-        )
-        .shadow(color: Color.black.opacity(0.12), radius: 1.5, x: 0, y: 0.8)
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
+        if let c = creditsRemaining {
+            if let tot = creditsTotal, tot > .zero {
+                return "\(c) / \(tot)"
+            }
+            return "\(c) 积分"
+        }
+        guard let rem = remainingPercent, rem.isFinite else { return nil }
+        return "\(QuotaSnapshot.displayPercentInt(rem))\(showPercentageSign ? "%" : "")"
     }
 
-    private struct MineralPalette {
-        let top: Color
-        let bottom: Color
-        let dot: Color
-        let text: Color
-        let rimTop: Color
-        let rimBottom: Color
-    }
-
-    private static func mineralPalette(from raw: NSColor) -> MineralPalette {
-        let fallback = NSColor.fromHex(MineralColorPreset.defaultUIAccentHex)?.usingColorSpace(.sRGB) ?? raw
-        let srgb = raw.usingColorSpace(.sRGB) ?? fallback
-        var h: CGFloat = 0
-        var s: CGFloat = 0
-        var b: CGFloat = 0
-        var a: CGFloat = 0
-        srgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-
-        // Tame any neon/high-chroma input into a calm anodized mineral slate (saturation strictly 20%..36%)
-        let isNeutral = (s < 0.08)
-        let hue = isNeutral ? 0.60 : h
-        let mineralSat = isNeutral ? 0.08 : min(0.36, max(0.22, s * 0.52))
-
-        // Smoked mineral charcoal-slate base (luminance ~0.09..0.13) -> effortless >6.2:1 contrast on light & dark glass
-        let topNS = NSColor(hue: hue, saturation: mineralSat * 0.92, brightness: 0.36, alpha: 0.90)
-        let botNS = NSColor(hue: hue, saturation: mineralSat, brightness: 0.27, alpha: 0.93)
-
-        // Luminous pastel-300 indicator micro-dot & off-white porcelain text
-        let dotNS = NSColor(hue: hue, saturation: isNeutral ? 0.06 : min(0.50, max(0.36, s * 0.72)), brightness: 0.92, alpha: 1.0)
-        let textNS = NSColor(hue: hue, saturation: isNeutral ? 0.02 : 0.06, brightness: 0.97, alpha: 1.0)
-        let rimTopNS = NSColor(hue: hue, saturation: mineralSat * 0.5, brightness: 0.88, alpha: 0.30)
-        let rimBotNS = NSColor(hue: hue, saturation: mineralSat * 0.6, brightness: 0.55, alpha: 0.14)
-
-        return MineralPalette(
-            top: Color(nsColor: topNS),
-            bottom: Color(nsColor: botNS),
-            dot: Color(nsColor: dotNS),
-            text: Color(nsColor: textNS),
-            rimTop: Color(nsColor: rimTopNS),
-            rimBottom: Color(nsColor: rimBotNS)
-        )
+    static func formattedPercent(_ value: Double, showPercentageSign: Bool) -> String {
+        let safe = value.isFinite ? value : 0.0
+        let num = QuotaSnapshot.displayPercentInt(safe)
+        return showPercentageSign ? "\(num)%" : "\(num)"
     }
 }

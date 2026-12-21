@@ -1,5 +1,6 @@
 import AgentGaugeCore
 import AppKit
+import Combine
 import SwiftUI
 
 struct MenuBarPopoverView: View {
@@ -7,6 +8,8 @@ struct MenuBarPopoverView: View {
         case quota = "额度"
         case spend = "花费"
     }
+
+    static let tabSize = CGSize(width: 104, height: 42)
 
     @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store = AgentGaugeStore.shared
@@ -18,12 +21,14 @@ struct MenuBarPopoverView: View {
     var onOpenTokenSpend: (() -> Void)? = nil
     var initialAgent: AgentID? = nil
     var initialTab: PopoverTab = .quota
+    let didClose = PassthroughSubject<Void, Never>()
     var offscreenSafeGlass: Bool = false
 
     @State private var selectedAgent: AgentID?
     @State private var activeTab: PopoverTab
     @Namespace private var sidebarNamespace
-    @Namespace private var tabNamespace
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     init(
@@ -64,7 +69,7 @@ struct MenuBarPopoverView: View {
             if hasUpdateBanner {
                 remoteUpdatePushBanner
                     .frame(height: 32)
-                Divider().opacity(0.38)
+                    .overlay(alignment: .bottom) { Divider().opacity(0.38).allowsHitTesting(false) }
             }
 
             if activeTab == .quota {
@@ -90,14 +95,30 @@ struct MenuBarPopoverView: View {
                 .frame(height: hasUpdateBanner ? 270 : 302)
             }
 
-            Divider().opacity(0.38)
-
             bottomActionBar
-                .frame(height: 42)
+                .frame(height: MenuBarPopoverView.tabSize.height)
+                .overlay(alignment: .top) { Divider().opacity(0.38).allowsHitTesting(false) }
         }
-        .frame(width: 448, height: 344)
+        .frame(width: MenuBarPanelPlacement.size.width, height: MenuBarPanelPlacement.size.height)
+        .background {
+            // The popover material blurs the desktop. Limit how much of its
+            // contrast and colour can bleed into the text and chart above.
+            let dark = colorScheme == .dark
+            LinearGradient(colors: [
+                Color(white: dark ? 0.18 : 0.995).opacity(reduceTransparency ? 1 : 0.72),
+                Color(white: dark ? 0.14 : 0.97).opacity(reduceTransparency ? 1 : 0.57)
+            ], startPoint: .top, endPoint: .bottom)
+            .allowsHitTesting(false)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(.white.opacity(colorScheme == .dark ? 0.16 : 0.54), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .onReceive(didClose) {
+            if activeTab != initialTab { activeTab = initialTab }
+        }
         .onAppear {
-            activeTab = initialTab
             if selectedAgent == nil {
                 if let initID = initialAgent, store.pinnedAgents.contains(initID) {
                     selectedAgent = initID
@@ -207,7 +228,7 @@ struct MenuBarPopoverView: View {
                         }
 
                         Text(id.shortName)
-                            .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                            .font(NousType.label(id.shortName, size: 12, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isEnabled ? .primary : .secondary)
                             .lineLimit(1)
 
@@ -238,13 +259,13 @@ struct MenuBarPopoverView: View {
                     .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .onHover { hovering in
                         if hovering && selectedAgent != id {
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                            withAnimation(GaugeMotion.selection(reduceMotion)) {
                                 selectedAgent = id
                             }
                         }
                     }
                     .onTapGesture {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                        withAnimation(GaugeMotion.selection(reduceMotion)) {
                             selectedAgent = id
                         }
                     }
@@ -287,7 +308,7 @@ struct MenuBarPopoverView: View {
                 let planBadge = snap?.compactPlanBadge
 
                 VStack(alignment: .leading, spacing: 10) {
-                    // Hero Header: App Squircle + Plan Pill + Account | Big Hero Metric + Refresh
+                    // Keep the name and reading independent of the account and tier widths.
                     HStack(alignment: .center, spacing: 9) {
                         ZStack(alignment: .bottomTrailing) {
                             if let icon = AppIconCache.icon(for: agentID) {
@@ -311,47 +332,40 @@ struct MenuBarPopoverView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5.5) {
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text(agentID.displayName)
-                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .font(NousType.label(agentID.displayName, size: 13.5, weight: .semibold))
                                     .lineLimit(1)
-
-                                if let planBadge {
-                                    if agentID.supportsPlanMultiplierBadge,
-                                       let email = snap?.accountEmail, !email.isEmpty {
-                                        let currentMult = store.planMultiplier(for: agentID, email: email)
-                                        InteractivePlanBadgeButton(
-                                            text: planBadge,
-                                            accentColor: waterNSColor,
-                                            choices: agentID.supportedMultiplierChoices,
-                                            currentChoice: currentMult
-                                        ) { mult in
-                                            store.setPlanMultiplier(mult, for: agentID, email: email)
-                                        }
-                                    } else {
-                                        PlanTierBadgePill(text: planBadge, accentColor: waterNSColor, size: .regular)
-                                    }
+                                    .minimumScaleFactor(0.88)
+                                    .help(agentID.displayName)
+                                Spacer(minLength: 0)
+                                if let s = snap, let hero = heroReadoutString(for: s) {
+                                    Text(hero)
+                                        .font(.system(size: s.isCreditsBased ? 12.5 : 15, weight: .bold, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(semanticColor(for: s.remainingPercent ?? 100, base: waterColor, textMode: true))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .contentTransition(.numericText())
                                 }
                             }
 
-                            if let acctLine = accountSubtitleLine(for: snap, badge: planBadge, fallback: agentID.themeColorName) {
-                                Text(acctLine)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
+                            HStack(spacing: 5) {
+                                if let account = accountSubtitleLine(for: snap, badge: planBadge, fallback: agentID.themeColorName) {
+                                    Text(account)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .help(account)
+                                }
+                                Spacer(minLength: 0)
+                                if let planBadge {
+                                    planBadgeView(planBadge, agentID: agentID, email: snap?.accountEmail, accent: waterNSColor)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .layoutPriority(1)
+                                }
                             }
-                        }
-
-                        Spacer(minLength: 4)
-
-                        if let s = snap, let hero = heroReadoutString(for: s) {
-                            Text(hero)
-                                .font(.system(size: s.isCreditsBased ? 12.5 : 15, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(semanticColor(for: s.remainingPercent ?? 100, base: waterColor, textMode: true))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .contentTransition(.numericText())
+                            .frame(height: 16)
                         }
 
                         popoverGlassIconButton(helpText: "刷新 \(agentID.shortName)") {
@@ -435,7 +449,7 @@ struct MenuBarPopoverView: View {
                                 multiAccountSpendShortcut(for: agentID, accent: waterColor)
                             }
                             .padding(.vertical, 2)
-                            .animation(.spring(response: 0.28, dampingFraction: 0.84), value: agentID)
+                            .animation(GaugeMotion.page(reduceMotion), value: agentID)
                         }
                     } else {
                         ScrollView(.vertical, showsIndicators: false) {
@@ -505,9 +519,7 @@ struct MenuBarPopoverView: View {
            let primaryClient = TokenSpendAccountRegistry.spendClients(for: agentID).first {
             Button {
                 spendStore.focusClientAccounts(primaryClient)
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                    activeTab = .spend
-                }
+                activeTab = .spend
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "person.2.fill")
@@ -554,11 +566,11 @@ struct MenuBarPopoverView: View {
 
     @ViewBuilder
     private func antigravityPoolSelector(accent: Color) -> some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 0) {
             ForEach(AntigravityPoolFocus.allCases) { mode in
                 let isSelected = (store.antigravityPoolFocus == mode)
                 Button {
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                    withAnimation(GaugeMotion.selection(reduceMotion)) {
                         store.antigravityPoolFocus = mode
                     }
                 } label: {
@@ -577,28 +589,39 @@ struct MenuBarPopoverView: View {
                             Capsule()
                                 .strokeBorder(isSelected ? accent.opacity(0.38) : Color.clear, lineWidth: 0.7)
                         )
-                        .contentShape(Capsule())
+                        .padding(.horizontal, 1.5)
+                        .padding(.vertical, 2.5)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help(mode.helpDescription)
             }
         }
-        .padding(2.5)
         .background(Color.primary.opacity(0.055), in: Capsule())
+    }
+
+    @ViewBuilder
+    private func planBadgeView(_ text: String, agentID: AgentID, email: String?, accent: NSColor) -> some View {
+        if agentID.supportsPlanMultiplierBadge, let email, !email.isEmpty {
+            InteractivePlanBadgeButton(
+                text: text,
+                accentColor: accent,
+                choices: agentID.supportedMultiplierChoices,
+                currentChoice: store.planMultiplier(for: agentID, email: email)
+            ) { mult in
+                store.setPlanMultiplier(mult, for: agentID, email: email)
+            }
+        } else {
+            PlanTierBadgePill(text: text, accentColor: accent, size: .compact)
+        }
     }
 
     private func accountSubtitleLine(for snap: QuotaSnapshot?, badge: String?, fallback: String) -> String? {
         guard let snap else { return fallback }
-        if let acct = snap.accountEmail ?? snap.accountHandle {
-            if let tier = snap.planTier, tier != badge {
-                return "\(acct) · \(tier)"
-            }
-            return acct
-        }
-        if let tier = snap.planTier, tier != badge {
-            return tier
-        }
+        // A compact plan like “AI Ultra · 20x” already represents “Google AI Ultra (20x)”.
+        if let account = snap.accountEmail ?? snap.accountHandle, !account.isEmpty { return account }
+        if badge == nil, let tier = snap.planTier, !tier.isEmpty { return tier }
         return snap.sourceDescription
     }
 
@@ -658,7 +681,7 @@ struct MenuBarPopoverView: View {
                             )
                         )
                         .frame(width: max(4.5, geo.size.width * CGFloat(max(0, min(100, win.remainingPercent)) / 100.0)))
-                        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: win.remainingPercent)
+                        .animation(GaugeMotion.value(reduceMotion), value: win.remainingPercent)
                 }
             }
             .frame(height: isFeatured ? 5.5 : 4.5)
@@ -683,15 +706,10 @@ struct MenuBarPopoverView: View {
                 }
 
                 if activeTab == .quota {
-                    popoverGlassCapsuleButton(prominent: false, disabled: store.isRefreshing) {
+                    FooterAction(offscreenSafeGlass: offscreenSafeGlass, disabled: store.isRefreshing) {
                         Task { await store.refreshAll(forceWebProbe: true) }
                     } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 10, weight: .medium))
-                            Text("刷新")
-                                .font(.system(size: 11, weight: .medium))
-                        }
+                        RefreshLabel(busy: store.isRefreshing)
                     }
                 } else {
                     SpendRefreshPillButton(spendStore: spendStore, offscreenSafeGlass: offscreenSafeGlass)
@@ -699,7 +717,7 @@ struct MenuBarPopoverView: View {
 
                 Spacer(minLength: 4)
 
-                popoverGlassCapsuleButton(prominent: false) {
+                FooterAction(offscreenSafeGlass: offscreenSafeGlass) {
                     onOpenSettings()
                 } label: {
                     HStack(spacing: 3.5) {
@@ -718,7 +736,7 @@ struct MenuBarPopoverView: View {
                     }
                 }
 
-                popoverGlassIconButton(helpText: "退出 AgentGauge") {
+                popoverGlassIconButton(helpText: "退出 \(AppIdentity.name)") {
                     onQuit()
                 } label: {
                     Image(systemName: "power")
@@ -727,41 +745,50 @@ struct MenuBarPopoverView: View {
                 }
             }
 
-            // Geometrically centered Dieter-Rams / Liquid Glass 2-Segment Mode Switcher (`额度 | 花费`)
-            HStack(spacing: 2) {
-                ForEach(PopoverTab.allCases, id: \.self) { tab in
-                    let isSelected = activeTab == tab
-                    Button {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                            activeTab = tab
-                        }
-                        if tab == .spend {
-                            spendStore.ensureLoaded()
-                        }
-                    } label: {
-                        Text(tab.rawValue)
-                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .primary : .secondary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 21)
-                            .background {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(colorScheme == .dark ? Color.white.opacity(0.15) : Color.white.opacity(0.92))
-                                        .shadow(color: Color.black.opacity(0.09), radius: 1.5, y: 0.5)
-                                        .matchedGeometryEffect(id: "popoverModeTab", in: tabNamespace)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                }
-            }
-            .padding(2)
-            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6))
+            tabSwitcher
         }
         .padding(.horizontal, 11)
+    }
+
+    private var tabSwitcher: some View {
+        HStack(spacing: 0) {
+            ForEach(PopoverTab.allCases, id: \.self) { tab in
+                let selected = activeTab == tab
+                Text(tab.rawValue)
+                    .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .frame(width: 44, height: 25)
+            }
+        }
+        .accessibilityHidden(true)
+        .background {
+            ZStack {
+                Capsule()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6))
+                Capsule()
+                    .fill(Color.white.opacity(colorScheme == .dark ? 0.15 : 0.92))
+                    .shadow(color: Color.black.opacity(0.09), radius: 1.5, y: 0.5)
+                    .frame(width: 41, height: 21)
+                    .offset(x: activeTab == .quota ? -21.5 : 21.5)
+                    .animation(GaugeMotion.selection(reduceMotion), value: activeTab)
+            }
+            .frame(height: 25)
+            .allowsHitTesting(false)
+        }
+        .frame(width: MenuBarPopoverView.tabSize.width, height: MenuBarPopoverView.tabSize.height)
+        .overlay {
+            if !offscreenSafeGlass {
+                PressSegments(titles: PopoverTab.allCases.map(\.rawValue), selected: activeTab.rawValue) { index in
+                    let tab = PopoverTab.allCases[index]
+                    if activeTab != tab {
+                        activeTab = tab
+                    } else if tab == .spend {
+                        spendStore.ensureLoaded()
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Native macOS 26 Liquid Glass Control Helpers
@@ -828,43 +855,64 @@ struct MenuBarPopoverView: View {
     }
 }
 
-/// Isolated refresh button for the `花费` tab so `MenuBarPopoverView` root never observes `TokenSpendStore`.
+/// Keep the small capsule and give refresh/settings the height of the bar.
+/// Power and pause deliberately keep their original, smaller targets.
+private struct FooterAction<Label: View>: View {
+    let offscreenSafeGlass: Bool
+    var disabled = false
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if #available(macOS 26.0, *), !offscreenSafeGlass {
+                    label().padding(.horizontal, 9).frame(height: 22)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                } else {
+                    label().padding(.horizontal, 9).frame(height: 24)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
+                }
+            }
+            .frame(height: MenuBarPopoverView.tabSize.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .disabled(disabled)
+    }
+}
+
+private struct RefreshLabel: View {
+    let busy: Bool
+
+    var body: some View {
+        HStack(spacing: 3.5) {
+            Group {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .medium))
+                }
+            }
+            .frame(width: 12, height: 12)
+            Text("刷新").font(.system(size: 11, weight: .medium))
+        }
+        .accessibilityLabel(busy ? "正在刷新" : "刷新")
+    }
+}
+
+/// Isolate spend progress from the rest of the popover.
 private struct SpendRefreshPillButton: View {
     @ObservedObject var spendStore: TokenSpendStore
     let offscreenSafeGlass: Bool
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let label = HStack(spacing: 3.5) {
-            Image(systemName: "arrow.clockwise")
-                .font(.system(size: 10, weight: .medium))
-            Text("刷新")
-                .font(.system(size: 11, weight: .medium))
-        }
-        if #available(macOS 26.0, *), !offscreenSafeGlass {
-            Button {
-                spendStore.rescan()
-            } label: {
-                label
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            .disabled(spendStore.isScanning)
-        } else {
-            Button {
-                spendStore.rescan()
-            } label: {
-                label
-                    .padding(.horizontal, 9)
-                    .frame(height: 24)
-                    .background(Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.065), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5))
-                    .foregroundStyle(Color.primary)
-            }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .disabled(spendStore.isScanning)
+        FooterAction(offscreenSafeGlass: offscreenSafeGlass, disabled: spendStore.isScanning) {
+            spendStore.rescan()
+        } label: {
+            RefreshLabel(busy: spendStore.isScanning)
         }
     }
 }
@@ -879,17 +927,21 @@ private struct InteractivePlanBadgeButton: View {
     let currentChoice: PlanMultiplierChoice
     let onSelect: (PlanMultiplierChoice) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
     @State private var anchorView: NSView?
 
     var body: some View {
+        let hovering = isHovering && isEnabled
         Button {
             popNativeMenu()
         } label: {
-            PlanTierBadgePill(text: text, accentColor: accentColor, size: .regular)
-                .brightness(isHovering ? 0.05 : 0)
-                .scaleEffect(isHovering ? 1.02 : 1.0)
-                .animation(.easeOut(duration: 0.14), value: isHovering)
+            PlanTierBadgePill(text: text, accentColor: accentColor, size: .compact)
+                .contentShape(Rectangle().inset(by: -2))
+                .brightness(hovering ? 0.05 : 0)
+                .scaleEffect(hovering && !reduceMotion ? 1.02 : 1.0)
+                .animation(GaugeMotion.hover(reduceMotion), value: hovering)
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()

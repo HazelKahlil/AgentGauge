@@ -1,13 +1,16 @@
 <div align="center">
-  <img src="Website/assets/icons/agentgauge.png" width="116" height="116" alt="AgentGauge Icon" />
-  <h1>AgentGauge</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Website/assets/icons/agentgauge-dark.png" />
+    <img src="Website/assets/icons/agentgauge.png" width="116" height="116" alt="Nous Icon" />
+  </picture>
+  <h1>Nous</h1>
   <p>
     <strong>Your AI quota, as clear as water.</strong><br />
     Turns every AI app and coding agent in your Mac's Dock into a living Metal liquid gauge — with 120Hz hover cards and a unified menu bar dashboard.
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v2.2.1-141413?style=flat-square" alt="Release v2.2.1" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v3.0.0-141413?style=flat-square" alt="Release v3.0.0" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/engine-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/supported-90%20AI%20Services%20%26%20Gateways-478577?style=flat-square" alt="90 AI Services & Gateways" />
@@ -20,15 +23,15 @@
 
   <br />
   <a href="https://usage.komorebi.date">
-    <img src="docs/assets/hero-dock.jpg" width="100%" alt="AgentGauge live Dock liquid gauge and gliding hover card on macOS" />
+    <img src="docs/assets/hero-dock.jpg" width="100%" alt="Nous live Dock liquid gauge and gliding hover card on macOS" />
   </a>
 </div>
 
 <br />
 
-## Why AgentGauge?
+## Why Nous?
 
-Stop opening five different apps and settings pages just to discover you are out of credits mid-session. **AgentGauge** places your remaining quota right where your eyes already rest — **the macOS Dock and the menu bar**.
+Stop opening five different apps and settings pages just to discover you are out of credits mid-session. **Nous** places your remaining quota right where your eyes already rest — **the macOS Dock and the menu bar**.
 
 Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Metal water surface: waves sway with cursor inertia, micro-bubbles refract underneath, the percentage badge cuts its own optical contrast across the waterline, and a native Liquid Glass card glides smoothly alongside your pointer with per-model windows, subscription tier, and reset countdowns. Move your cursor away, and AgentGauge goes completely still (`0%` idle CPU/GPU).
 
@@ -61,7 +64,18 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ---
 
-## What's New in v2.2.1 (See [CHANGELOG.md](./CHANGELOG.md))
+## What's New in v3.0.0 (See [CHANGELOG.md](./CHANGELOG.md))
+
+**AgentGauge is now Nous.** Look for the lyre on your Mac. Upgrade in place to keep your monitored apps, accounts, usage history, balances and preferences.
+
+- **Read plans at a glance.** Plan badges line up in Overview. In the menu bar, app names and accounts have separate lines so long addresses leave room for tiers and multipliers.
+- **Navigate across the top.** Overview, Appearance, Token Spend, Alerts and General now sit above the content. Switch to the sidebar in General. Nous remembers your choice.
+- **Choose a Dock icon.** Click the icon name in General to see 23 designs. This release defaults to the Christmas edition. A personal pick stays in place across updates.
+- **Follow the numbers.** Click the menu bar icon to open or close the panel. Quota, spend and date range changes now transition in place.
+- **Update on your schedule.** With automatic checks enabled, a small card in Overview reminds you about an available update after three days, at most once a week per release.
+
+<details>
+<summary>Earlier releases</summary>
 
 - **Multi-Account Switch Preservation, Official Codex Reconciliation, 100% Cost Coverage & Ultra-Fast `O(1)` Engine (`v2.2.1`)**: Instant `< 0.05 ms` local account-switch recognition across ChatGPT / Codex, Antigravity, Claude Code, Gemini CLI, Grok, and WorkBuddy (retaining previous accounts' cumulative spend & paid tiers permanently while tracking newly switched unused accounts), official Codex profile daily-usage reconciliation to the exact token, 100% model & historical spend pricing across all 16 clients (Codex, Hermes `cache_read_tokens`, Grok, Kimi `config.toml`, Antigravity internal aliases, WorkBuddy `MiMo` / `Hunyuan`) with side-by-side token + cost readouts per account, plus `0.001 ms` `O(1)` memoized span switching, zero-spinner startup hydration, `35 ms` pure POSIX `opendir/readdir` warm scans, zero-allocation global mouse monitoring, and `0600` ledger permissions.
 - **60 Curated Vector Menu Bar Icons, Side-Expanding AppKit Switcher, Zero-Lag Rendering & Unmistakable Updates (`v2.2.0`)**: Ships 60 curated lightweight monochrome SVG menu bar icons (plus the Default Liquid Vessel, arbitrary custom icon import, and live `Small / Standard / Large` scaling), a pure AppKit right-click visual switcher (`6×2` quick grid + live scale bar + side-expanding `8×8` zero-scroll submenu with single-click live preview & double-click close) paired with a unified trailing Settings popover, a native top-left macOS `AgentGauge` menu + clickable version pill + prominent update banners & coral status-bar dot, and zero-lag post-mutation switching (`< 0.2ms` repaint) with `@2x` pre-tinted `CGImage` dirty-rect blitting (`< 0.1ms` hover, 3.1× faster full redraw).
@@ -86,16 +100,18 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 - **Authentic 30+ Model & Coding-Plan Purification + API Balances**: Focused on real metered models & plans; added direct currency balance rendering (`DeepSeek` / `Kimi` `¥` / `$` API balances), GitHub Copilot (`gh api /copilot_internal/user`), Windsurf local Protobuf state, and cached Antigravity `AI Ultra` plan tier detection.
 - **Zero-Power Sleep & Self-Healing IPC**: Automatic `NSWorkspace` sleep/screen-lock suspension, 5s Mach Dock-tile circuit breaker, and deterministic subprocess reaping.
 
+</details>
+
 ---
 
 ## Installation
 
 ### Download Installer (`.dmg`)
 
-- **Official OTA download**: [**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg) (`v2.2.1`, Apple Silicon)
+- **Official OTA download**: [**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg) (`v3.0.0`, Apple Silicon)
 - [Previous GitHub releases](https://github.com/HazelKahlil/AgentGauge/releases)
 
-1. Open `AgentGauge-macOS.dmg` and drag **AgentGauge** into `/Applications` (or double-click `双击一键覆盖旧版.command` when upgrading from `v1.1–v1.2.1`; `v1.3.0+` supports one-click in-app OTA updates).
+1. Open `AgentGauge-macOS.dmg` and drag **Nous** (`AgentGauge.app`) into `/Applications` (or double-click `双击一键覆盖旧版.command` when upgrading from `v1.1–v1.2.1`; `v1.3.0+` supports one-click in-app OTA updates).
 2. Launch **AgentGauge** and grant **Accessibility** permission when macOS prompts once (used solely to detect which Dock icon sits under your cursor).
 3. *(Optional)* If macOS Gatekeeper displays an unverified developer prompt on first launch, run the following command in Terminal or click **Open Anyway** in **System Settings → Privacy & Security**:
    ```bash

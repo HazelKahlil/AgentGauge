@@ -5,9 +5,10 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reduceMotion = motionPreference.matches;
   const I18N = window.AG_I18N;
-  const ASSET_V = "2.2.1-r2";
+  const ASSET_V = window.AG_CONFIG.version;
   const ICON = (id) => `assets/icons/${id}.png?v=${ASSET_V}`;
   const DEFAULT_LIQUID_SVG = `<svg viewBox="0 0 18 18" fill="none"><defs><clipPath id="mbc_d"><rect x="2.95" y="2.95" width="12.1" height="12.1" rx="2.5"/></clipPath></defs><rect x="1.8" y="1.8" width="14.4" height="14.4" rx="3.6" stroke="currentColor" stroke-width="1.4"/><g clip-path="url(#mbc_d)"><path d="M2.2 8.2C6.2 6.2 11.2 10.2 15.8 8.4" stroke="currentColor" stroke-opacity=".5" stroke-width="1.05"/><path fill-rule="evenodd" fill="currentColor" d="M2 16V9.8c4.4 1.8 9.4-2.4 14-.4V16zM5.5 12.75a1.15 1.15 0 102.3 0 1.15 1.15 0 10-2.3 0z"/></g></svg>`;
   const renderMbGlyph = (id) => {
@@ -391,11 +392,62 @@
     }
     return { h: Math.round(hue), s: Math.round(sat * 100), l: Math.round(l * 100) };
   }
-  function mineralStyle(hex) {
-    const { h, s } = hexToHsl(hex || "#587BA3");
-    const ms = clamp(Math.round(s * 0.48), 18, 34);
-    const ds = clamp(Math.round(s * 0.85), 36, 62);
-    return `--ptb-top:hsla(${h},${ms}%,30%,0.92);--ptb-bot:hsla(${h},${ms}%,21%,0.95);--ptb-dot:hsl(${h},${ds}%,76%)`;
+  const PTB_SVGS = {
+    pro: '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 .9L6.3 3.7 9.1 5 6.3 6.3 5 9.1 3.7 6.3.9 5 3.7 3.7Z" fill="currentColor"/><path d="M5 .9L6.3 3.7 5 5 3.7 3.7Z" fill="#fff6df" fill-opacity=".42"/></svg>',
+    max: '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 6.55L1.95 2.95 3.85 4.7 5 1.75 6.15 4.7 8.05 2.95 8.5 6.55Z" fill="currentColor"/><rect x="1.7" y="7.2" width="6.6" height="1.15" rx=".55" fill="currentColor"/></svg>',
+    ultra: '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2.05L5.8 4.2 7.95 5 5.8 5.8 5 7.95 4.2 5.8 2.05 5 4.2 4.2Z" fill="currentColor" fill-opacity=".6" transform="rotate(45 5 5)"/><path d="M5 .75L6.05 3.95 9.25 5 6.05 6.05 5 9.25 3.95 6.05.75 5 3.95 3.95Z" fill="currentColor"/><circle cx="5" cy="5" r=".9" fill="#fff7e2" fill-opacity=".65"/></svg>',
+    team: '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1L8.35 2.25V4.95C8.35 7.02 6.92 8.52 5 9.15 3.08 8.52 1.65 7.02 1.65 4.95V2.25Z" fill="currentColor"/><path d="M5 1.85V8.28C6.42 7.7 7.5 6.5 7.5 4.9V2.78Z" fill="#6b4e1e" fill-opacity=".34"/></svg>'
+  };
+  function escBadge(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+  function planBadgeInner(rawBadge) {
+    const raw = String(rawBadge ? bi(rawBadge) || "" : "").trim();
+    if (!raw) return "";
+    let tier = raw, mult = "";
+    const mEnd = tier.match(/(?:^|[\s·•・|/,–—(（-]+)(\d+(?:\.\d+)?)\s*[xX×]\s*[)）]?\s*$/);
+    if (mEnd) {
+      mult = mEnd[1];
+      tier = tier.slice(0, mEnd.index);
+    } else {
+      const mAny = tier.match(/(?:^|[\s·•・|/,–—(（-]+)(\d+(?:\.\d+)?)\s*[xX×][)）]?(?=$|[\s·•・|/,–—-]+)/);
+      if (mAny) {
+        mult = mAny[1];
+        tier = tier.slice(0, mAny.index) + " " + tier.slice(mAny.index + mAny[0].length);
+      }
+    }
+    tier = tier.replace(/^[\s·•・|/,–—-]+|[\s·•・|/,–—-]+$/g, "").trim();
+    const probe = rawBadge && typeof rawBadge === "object" ? `${tier} ${Object.values(rawBadge).join(" ")}` : tier;
+    let kind = "soft", key = "free";
+    if (/(?:^|[^a-z0-9])(trial|hobby)(?:$|[^a-z0-9])|体验|试用/i.test(probe)) {
+      key = "trial";
+    } else if (/(?:^|[^a-z0-9])ultra(?:$|[^a-z0-9])|至尊/i.test(probe)) {
+      kind = "enamel"; key = "ultra";
+    } else if (/(?:^|[^a-z0-9])max(?:$|[^a-z0-9])/i.test(probe)) {
+      kind = "enamel"; key = "max";
+    } else if (/(?:^|[^a-z0-9])(team|enterprise|business)(?:$|[^a-z0-9])|团队|企业/i.test(probe)) {
+      kind = "enamel"; key = "team";
+    } else if (/(?:^|[^a-z0-9])(pro(?:\s*lite|[+])?|premium[+]?)(?:$|[^a-z0-9])|专业|高级|尊享/i.test(probe)) {
+      kind = "enamel"; key = "pro";
+    } else if (/(?:^|[^a-z0-9])plus(?:$|[^a-z0-9])/i.test(probe)) {
+      key = "plus";
+    } else if (/(?:^|[^a-z0-9])(api|payg)(?:$|[^a-z0-9])|按量|密钥/i.test(probe)) {
+      key = "api";
+    }
+    const multEl = mult ? `<span class="ptb-mult">${escBadge(mult)}<i class="ptb-x">×</i></span>` : "";
+    const pill = tier
+      ? `<span class="ptb ptb--${kind} ptb--${key}">${kind === "enamel" ? `<span class="ptb-emb" aria-hidden="true">${PTB_SVGS[key]}</span>` : ""}<span class="ptb-lbl">${escBadge(tier)}</span>${multEl}</span>`
+      : "";
+    return pill || multEl;
+  }
+  function planBadgeHTML(rawBadge) {
+    const inner = planBadgeInner(rawBadge);
+    return inner ? `<span class="ptb-wrap">${inner}</span>` : "";
   }
   function barStyle(pct, hex) {
     if (pct <= 15) return `--bar-lo:#d9382e;--bar-hi:#ff453a`;
@@ -425,7 +477,7 @@
         <div class="mbp-hmeta">
           <div class="mbp-htitle">
             <b>${s.title}</b>
-            ${s.badge ? `<span class="ptb" style="${mineralStyle(hex)}">${bi(s.badge)}</span>` : ""}
+            ${planBadgeHTML(s.badge)}
           </div>
           <div class="mbp-hsub">${bi(s.sub)}</div>
         </div>
@@ -758,10 +810,9 @@
             <div class="mbp-head">
               <div class="mbp-hico"><img src="" alt="" draggable="false" /><span class="mbp-work" hidden></span></div>
               <div class="mbp-hmeta">
-                <div class="mbp-htitle"><b></b><span class="ptb"></span></div>
-                <div class="mbp-hsub"></div>
+                <div class="mbp-htitle"><b></b><span class="mbp-hhero"></span></div>
+                <div class="mbp-account"><span class="mbp-hsub"></span><span class="ptb-wrap" hidden></span></div>
               </div>
-              <span class="mbp-hhero"></span>
               <button type="button" class="mbp-ibtn" data-mbp-refresh-one aria-label="Refresh">${ICON_REFRESH}</button>
             </div>
             <div class="mbp-div"></div>
@@ -858,7 +909,7 @@
         <div class="mbp-sp-head">
           <div class="mbp-sp-row1">
             <div class="mbp-sp-money">
-              <b>${fmtMoney(v.usd, state.cur)}</b>
+              <button type="button" data-sp-detail><b>${fmtMoney(v.usd, state.cur)}</b></button>
               <button type="button" class="mbp-cur" data-sp-cur title="${zh ? "切换 USD / CNY（1 USD = 7.25 CNY）" : "Toggle USD / CNY (1 USD = 7.25 CNY)"}">${state.cur.toUpperCase()}</button>
               ${savTxt ? `<span class="mbp-sp-sav">${savTxt}</span>` : ""}
             </div>
@@ -867,7 +918,7 @@
             </div>
           </div>
           <div class="mbp-sp-row2">
-            <span class="mbp-sp-tokline">${tokMain}</span>
+            <button type="button" class="mbp-sp-tokline" data-sp-detail>${tokMain}</button>
             ${!v.hasFilter ? `<span class="mbp-sp-sep">·</span><span class="mbp-sp-hit">${zh ? `命中 ${v.base.cacheHit}%` : `${v.base.cacheHit}% cache`}</span>` : ""}
             ${state.clientFilter ? `<button type="button" class="mbp-sp-chip" data-sp-clear="client"><i style="background:${SPEND_CLIENTS[state.clientFilter].hex}"></i><span>${SPEND_CLIENTS[state.clientFilter].short}</span><em>×</em></button>` : ""}
             ${v.accObj ? `<button type="button" class="mbp-sp-chip" data-sp-clear="account"><span>${v.accObj.label}</span><em>×</em></button>` : ""}
@@ -875,21 +926,21 @@
           </div>
         </div>
 
-        <div class="mbp-sp-chart">
-          <div class="mbp-sp-cap">
+        <button type="button" class="mbp-sp-chart" data-sp-detail aria-label="${zh ? "查看花费趋势与明细" : "View spend details"}">
+          <span class="mbp-sp-cap">
             <span class="mbp-sp-capl${state.hoveredBar !== null ? " hi" : ""}" data-sp-capl>${buildChartCaption(v)}</span>
             <span class="mbp-sp-capr">${peakTxt}</span>
-          </div>
-          <div class="mbp-sp-bars${state.span === "today" ? " hourly" : ""}" style="--sp-bar:${barHex}">
+          </span>
+          <span class="mbp-sp-bars${state.span === "today" ? " hourly" : ""}" style="--sp-bar:${barHex}">
             ${v.bars.map((b, idx) => {
               const val = state.span === "today" ? b[0] : b[1];
               const hPct = val > 0 ? Math.max(12, Math.round((val / maxBar) * 100)) : 5;
               const isLast = idx === v.bars.length - 1 && state.span !== "today";
               return `<span class="mbp-sp-barcol${val <= 0 ? " zero" : ""}${isLast ? " last" : ""}${state.hoveredBar === idx ? " on" : ""}" data-sp-bar="${idx}"><i style="height:${hPct}%"></i></span>`;
             }).join("")}
-          </div>
-          <div class="mbp-sp-axis">${axisTicks.map((x) => `<span>${x}</span>`).join("")}</div>
-        </div>
+          </span>
+          <span class="mbp-sp-axis">${axisTicks.map((x) => `<span>${x}</span>`).join("")}</span>
+        </button>
 
         <div class="mbp-sp-split">
           <div class="mbp-sp-col-l">
@@ -968,10 +1019,10 @@
           </div>
         </div>
 
-        <div class="mbp-sp-foot">
+        <button type="button" class="mbp-sp-foot" data-sp-detail>
           <span class="mbp-sp-honest">${ICON_SHIELD}<span>${zh ? "API 牌价折算 · 全库日志已去重 18,420 条" : "API list-price equiv · 18,420 dupes removed"}</span></span>
-          <button type="button" class="mbp-sp-detail" data-sp-detail>${zh ? "详表与校验 ↗" : "Audit Sheet ↗"}</button>
-        </div>`;
+          <span class="mbp-sp-detail">${zh ? "详表与校验 ↗" : "Audit Sheet ↗"}</span>
+        </button>`;
     }
 
     spendPane.addEventListener("pointermove", (e) => {
@@ -1035,6 +1086,11 @@
       }
       if (e.target.closest("[data-sp-detail]")) {
         if (opts.onInteract) opts.onInteract();
+        Object.assign(ledgerState, {
+          span: state.span, cur: state.cur, clientFilter: state.clientFilter,
+          accountFilter: state.accountFilter, hoveredCell: null,
+        });
+        renderBentoLedger();
         const lc = $("#ledgerCard");
         if (lc) lc.scrollIntoView({ behavior: "smooth", block: "center" });
       }
@@ -1083,10 +1139,14 @@
       hImg.style.opacity = isPaused ? "0.5" : "1";
       $(".mbp-hico .mbp-work", root).hidden = isPaused || !s.working;
       $(".mbp-htitle b", root).textContent = s.title;
-      const ptb = $(".mbp-htitle .ptb", root);
-      ptb.textContent = bi(s.badge);
-      ptb.setAttribute("style", mineralStyle(hex));
-      $(".mbp-hsub", root).textContent = bi(s.sub);
+      const ptbWrap = $(".mbp-account .ptb-wrap", root);
+      const ptbInner = planBadgeInner(s.badge);
+      ptbWrap.innerHTML = ptbInner;
+      ptbWrap.hidden = !ptbInner;
+      const account = $(".mbp-hsub", root);
+      const subtitle = bi(s.sub);
+      account.textContent = ptbInner && subtitle.includes("@") ? subtitle.split(" · ")[0] : subtitle;
+      account.title = subtitle;
 
       const heroEl = $(".mbp-hhero", root);
       if (isPaused) {
@@ -1498,7 +1558,8 @@
   const gauge = $("#mbGauge");
   const ctxMenu = $("#ctxMenu");
   let mbSelectedIcon = "default";
-  let mbSelectedScale = 18;
+  const MB_HERO_ICON_PX = 19.5;
+  if (gauge) gauge.style.setProperty("--mb-ico-sz", `${MB_HERO_ICON_PX}px`);
   let ctxSubOpen = false;
   let lastTouch = -1e9;
   function userTouched() { lastTouch = performance.now(); }
@@ -1512,12 +1573,12 @@
     if (open) renderCtxMenu();
   }
 
-  function applyMenuBarIcon(id, scalePx) {
+  function applyMenuBarIcon(id) {
     if (id) mbSelectedIcon = id;
-    if (scalePx) mbSelectedScale = scalePx;
-    const heroSz = mbSelectedScale === 16 ? 15.5 : mbSelectedScale === 20 ? 19.5 : 17.5;
-    gauge.style.setProperty("--mb-ico-sz", `${heroSz}px`);
-    gauge.innerHTML = renderMbGlyph(mbSelectedIcon);
+    if (gauge) {
+      gauge.style.setProperty("--mb-ico-sz", `${MB_HERO_ICON_PX}px`);
+      gauge.innerHTML = renderMbGlyph(mbSelectedIcon);
+    }
     syncMbiSection();
     if (ctxMenu && ctxMenu.classList.contains("open")) renderCtxMenu();
   }
@@ -1526,22 +1587,15 @@
 
   function renderCtxMenu() {
     if (!ctxMenu) return;
-    const sLbls = lang === "zh" ? { 16: "小", 18: "标准", 20: "大" } : { 16: "S", 18: "Std", 20: "L" };
     ctxMenu.innerHTML = `
       <div class="ctx-panel">
         <div class="ctx-head">
-          <span class="ctx-brand"><b>AgentGauge</b><em>v2.2.1</em></span>
+          <span class="ctx-brand"><b>Nous</b><em>v${window.AG_CONFIG.version}</em></span>
           <button type="button" class="ctx-status${ctxRunning ? " on" : ""}" data-ctx-run><i></i>${ctxRunning ? (lang === "zh" ? "运行中" : "Running") : (lang === "zh" ? "已暂停" : "Paused")}</button>
         </div>
         <div class="ctx-sec-lbl"><span>${lang === "zh" ? "快捷图标" : "Quick Icons"}</span><span>6×2</span></div>
         <div class="ctx-qgrid">
           ${MB_QUICK_FAVS.map((id) => `<button type="button" class="ctx-tile${id === mbSelectedIcon ? " on" : ""}" data-ctx-ico="${id}" title="${bi(MB_ICONS.find((x) => x[0] === id)[1])}">${renderMbGlyph(id)}</button>`).join("")}
-        </div>
-        <div class="ctx-scale-row">
-          <span>${lang === "zh" ? "图标比例" : "Proportion"}</span>
-          <div class="ctx-sseg">
-            ${[16, 18, 20].map((sz) => `<button type="button" data-ctx-sz="${sz}" class="${sz === mbSelectedScale ? "on" : ""}">${sLbls[sz]}</button>`).join("")}
-          </div>
         </div>
         <button type="button" class="ctx-item${ctxSubOpen ? " on" : ""}" data-ctx-all>
           <span>${lang === "zh" ? "全部 60 款图标" : "All 60 Icons"}</span><span>▸</span>
@@ -1564,9 +1618,7 @@
       userTouched();
       if (e.target.closest("[data-ctx-run]")) { ctxRunning = !ctxRunning; renderCtxMenu(); return; }
       const ico = e.target.closest("[data-ctx-ico]");
-      if (ico) { applyMenuBarIcon(ico.dataset.ctxIco, null); return; }
-      const sz = e.target.closest("[data-ctx-sz]");
-      if (sz) { applyMenuBarIcon(null, Number(sz.dataset.ctxSz)); return; }
+      if (ico) { applyMenuBarIcon(ico.dataset.ctxIco); return; }
       if (e.target.closest("[data-ctx-all]")) { ctxSubOpen = !ctxSubOpen; renderCtxMenu(); return; }
       if (e.target.closest("[data-ctx-jump-icons]")) {
         setCtx(false);
@@ -1807,7 +1859,7 @@
 
   // Card 2B: Interactive 1:1 TokenSpendDetailSheet (4 KPI tiles + 16-week Braun Quantile Heatmap + Multi-Account Grid + Audit)
   const ledgerMount = $("#bentoLedgerMount");
-  const ledgerState = { span: "ytd", cur: "usd", accountFilter: null, hoveredCell: null };
+  const ledgerState = { span: "ytd", cur: "usd", clientFilter: null, accountFilter: null, hoveredCell: null };
 
   // 16 weeks × 7 days = 112 days (column-major: week 0..15, day 0..6) matching BraunHeatmapSection
   const HEAT_16W = [
@@ -1829,7 +1881,7 @@
   function renderBentoLedger() {
     if (!ledgerMount) return;
     const zh = lang === "zh";
-    const v = computeSpendView(ledgerState.span, null, ledgerState.accountFilter);
+    const v = computeSpendView(ledgerState.span, ledgerState.clientFilter, ledgerState.accountFilter);
     const spanDefs = [
       ["today", ["Today", "今日"]],
       ["7d", ["7d", "7天"]],
@@ -1842,8 +1894,10 @@
     const tokSub = zh
       ? `${yi ? `${yi} · ` : ""}${v.events.toLocaleString("en-US")} 次去重请求`
       : `${v.events.toLocaleString("en-US")} deduped turns`;
-    const maxAccTok = Math.max(...v.base.accounts.map((a) => a.tokens), 1);
+    const accounts = v.base.accounts.filter(a => !ledgerState.clientFilter || a.client === ledgerState.clientFilter);
+    const maxAccTok = Math.max(...accounts.map((a) => a.tokens), 1);
 
+    const selectedDays = { today: 1, "7d": 7, "30d": 30 }[ledgerState.span] ?? 112;
     let heatRightHTML = "";
     if (ledgerState.hoveredCell) {
       const m = heatDayMeta(ledgerState.hoveredCell[0], ledgerState.hoveredCell[1]);
@@ -1875,12 +1929,12 @@
           </div>
         </div>
 
-        ${v.accObj ? `
+        ${v.activeClient ? `
           <div class="ldg-fbanner">
             <span class="ldg-fbl">${zh ? "已筛选视图：" : "Filtered:"}</span>
             <button type="button" class="ldg-fchip" data-ldg-clear>
-              <i style="background:${SPEND_CLIENTS[v.accObj.client].hex}"></i>
-              <span>${v.accObj.label}</span><em>×</em>
+              <i style="background:${SPEND_CLIENTS[v.activeClient].hex}"></i>
+              <span>${v.accObj?.label ?? SPEND_CLIENTS[v.activeClient].short}</span><em>×</em>
             </button>
             <span class="ldg-fbtot">${zh ? `全部账号${spanLbl}总账：${fmtMoney(v.unfilteredUsd, ledgerState.cur)}（${fmtCompactTok(v.unfilteredTokens)}）` : `All-account ${spanLbl} total: ${fmtMoney(v.unfilteredUsd, ledgerState.cur)} (${fmtCompactTok(v.unfilteredTokens)})`}</span>
             <button type="button" class="ldg-fball" data-ldg-clear>${zh ? "查看全部" : "Show all"}</button>
@@ -1917,7 +1971,7 @@
           <div class="ldg-heat16">
             ${HEAT_16W.map((week, w) => `
               <div class="ldg-hcol">
-                ${week.map((lv, d) => `<i class="l${v.tokens > 0 ? lv : 0}" data-ldg-cell="${w},${d}"></i>`).join("")}
+                ${week.map((lv, d) => `<i class="l${v.tokens > 0 ? lv : 0}${w * 7 + d < 112 - selectedDays ? " outside" : ""}" data-ldg-cell="${w},${d}"></i>`).join("")}
               </div>`).join("")}
           </div>
           <div class="ldg-haxis">
@@ -1933,10 +1987,10 @@
               <b>${zh ? "多账号分类统计" : "Multi-Account Ledger"}</b>
               <span>${zh ? "同号去重 · 跨号累计 · 切换不丢" : "Per-account dedup · Preserved on switch"}</span>
             </div>
-            <span class="ldg-ch-r">${zh ? `${v.base.accounts.length} 个账号` : `${v.base.accounts.length} accounts`}</span>
+            <span class="ldg-ch-r">${zh ? `${accounts.length} 个账号` : `${accounts.length} accounts`}</span>
           </div>
           <div class="ldg-accts">
-            ${v.base.accounts.slice(0, 4).map((acc) => {
+            ${accounts.slice(0, 4).map((acc) => {
               const meta = SPEND_CLIENTS[acc.client];
               const sel = ledgerState.accountFilter === acc.key;
               const shareW = acc.tokens > 0 ? Math.max(4, Math.round((acc.tokens / maxAccTok) * 100)) : 0;
@@ -2010,7 +2064,11 @@
         renderBentoLedger();
         return;
       }
-      if (e.target.closest("[data-ldg-clear]")) { ledgerState.accountFilter = null; renderBentoLedger(); }
+      if (e.target.closest("[data-ldg-clear]")) {
+        ledgerState.clientFilter = null;
+        ledgerState.accountFilter = null;
+        renderBentoLedger();
+      }
     });
     ledgerMount.addEventListener("pointermove", (e) => {
       const cell = e.target.closest("[data-ldg-cell]");
@@ -2020,7 +2078,7 @@
       ledgerState.hoveredCell = [w, d];
       const hr = $("[data-ldg-hright]", ledgerMount);
       if (hr) {
-        const v = computeSpendView(ledgerState.span, null, ledgerState.accountFilter);
+        const v = computeSpendView(ledgerState.span, ledgerState.clientFilter, ledgerState.accountFilter);
         const m = heatDayMeta(w, d);
         hr.innerHTML = `<span class="ldg-hread">${m.ymd} · ${fmtMoney(m.cost * v.ratio, ledgerState.cur)} · ${fmtCompactTok(Math.round(m.tok * v.ratio))}</span>`;
       }
@@ -2180,6 +2238,7 @@
   }
   function frame(now) {
     rafId = 0;
+    if (reduceMotion) return;
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
     let busy = false;
@@ -2270,6 +2329,14 @@
   drainBtn.addEventListener("click", () => {
     userTouched();
     const to = lab.level > 40 ? 12 : 100;
+    if (reduceMotion) {
+      lab.tween = null;
+      lab.target = lab.level = to;
+      syncDrainBtn();
+      syncLevelUI();
+      if (labRenderer && lab.motion) drawLab();
+      return;
+    }
     lab.tween = { from: lab.level, to, t0: performance.now(), dur: 3600 * Math.abs(to - lab.level) / 88 + 400 };
     lab.target = to;
     syncDrainBtn();
@@ -2319,13 +2386,39 @@
   })();
 
   /* ================================================================== STYLES GRID */
+  motionPreference.addEventListener("change", (event) => {
+    reduceMotion = event.matches;
+    if (reduceMotion) {
+      if (lab.tween) lab.target = lab.tween.to;
+      lab.tween = null;
+      lab.level = lab.target;
+      syncLevelUI();
+      syncDrainBtn();
+      if (lab.motion && dodge.motion) {
+        lab.motion.hover = dodge.motion.hover = 1;
+        drawLab();
+        drawDodge();
+      }
+    } else {
+      ensureLoop();
+    }
+    $$("#styleGrid video").forEach(updateStylePlayback);
+  });
+
+  function updateStylePlayback(video) {
+    if (!reduceMotion && video.dataset.visible === "true") video.play().catch(() => {});
+    else video.pause();
+  }
+
   function renderStyles() {
     const labels = t("styles.labels");
     const grid = $("#styleGrid");
     if (!grid.children.length) {
       grid.innerHTML = labels.map((_, i) => {
         const n = String(i).padStart(2, "0");
-        return `<figure class="style-cell reveal"><video src="assets/styles/style_${n}.mp4?v=${ASSET_V}" muted loop playsinline webkit-playsinline preload="metadata" aria-hidden="true"></video><span class="n">${n}</span><span data-style-label="${i}"></span></figure>`;
+        // Settings order. Clip 11 demonstrates low-water avoidance, not another style.
+        const asset = String(i < 5 ? i + 12 : i - 5).padStart(2, "0");
+        return `<figure class="style-cell reveal"><video src="assets/styles/style_${asset}.mp4?v=${ASSET_V}" muted loop playsinline webkit-playsinline preload="metadata" aria-hidden="true"></video><span class="n">${n}</span><span data-style-label="${i}"></span></figure>`;
       }).join("");
       $$("video", grid).forEach((v) => {
         v.defaultMuted = true;
@@ -2337,12 +2430,8 @@
           }
         }, { once: true });
         watchVisible(v, (vis) => {
-          if (vis && !reduceMotion) {
-            v.muted = true;
-            v.play().catch(() => {});
-          } else {
-            v.pause();
-          }
+          v.dataset.visible = String(vis);
+          updateStylePlayback(v);
         });
       });
       observeReveals(grid);
@@ -2352,21 +2441,18 @@
   langListeners.push(renderStyles);
 
   /* ================================================================== MENU BAR ICONS GALLERY (61 Vector Icons + Live Preview) */
-  let mbiCat = "all";
   let mbiTheme = "dark";
   const mbiPreviewBar = $("#mbiPreviewBar");
   const mbiStatusGlyph = $("#mbiStatusGlyph");
   const mbiCurName = $("#mbiCurName");
-  const mbiFiltersEl = $("#mbiFilters");
   const mbiGridEl = $("#mbiGrid");
-  const mbiScaleSeg = $("#mbiScaleSeg");
   const mbiThemeSeg = $("#mbiThemeSeg");
 
   function syncMbiSection() {
     if (!mbiGridEl) return;
     if (!mbiGridEl.children.length) {
-      mbiGridEl.innerHTML = MB_ICONS.map(([id, , cat]) => `
-        <button type="button" class="mbi-tile" data-mbi-id="${id}" data-mbi-cat="${cat}" role="option">
+      mbiGridEl.innerHTML = MB_ICONS.map(([id]) => `
+        <button type="button" class="mbi-tile" data-mbi-id="${id}" role="option">
           <span class="mbi-tile-ico">${renderMbGlyph(id)}</span>
           <span class="mbi-tile-lbl"></span>
         </button>`).join("");
@@ -2374,25 +2460,11 @@
     const curEntry = MB_ICONS.find((x) => x[0] === mbSelectedIcon) || MB_ICONS[0];
     if (mbiCurName) mbiCurName.textContent = bi(curEntry[1]);
     if (mbiStatusGlyph) {
-      mbiStatusGlyph.style.setProperty("--mbi-sz", `${mbSelectedScale}px`);
       mbiStatusGlyph.innerHTML = renderMbGlyph(mbSelectedIcon);
     }
     if (mbiPreviewBar) mbiPreviewBar.dataset.theme = mbiTheme;
-    if (mbiScaleSeg) {
-      $$("[data-mbi-scale]", mbiScaleSeg).forEach((b) => b.classList.toggle("on", Number(b.dataset.mbiScale) === mbSelectedScale));
-    }
     if (mbiThemeSeg) {
       $$("[data-mbi-theme]", mbiThemeSeg).forEach((b) => b.classList.toggle("on", b.dataset.mbiTheme === mbiTheme));
-    }
-
-    const catCounts = { all: MB_ICONS.length, gauges: 0, compute: 0, agents: 0, focus: 0, mascot: 0 };
-    MB_ICONS.forEach(([, , c]) => { catCounts[c] = (catCounts[c] || 0) + 1; });
-    const fDefs = [
-      ["all", "mbi.all"], ["gauges", "mbi.gauges"], ["compute", "mbi.compute"],
-      ["agents", "mbi.agents"], ["focus", "mbi.focus"], ["mascot", "mbi.mascot"],
-    ];
-    if (mbiFiltersEl) {
-      mbiFiltersEl.innerHTML = fDefs.map(([k, key]) => `<button type="button" class="filter${k === mbiCat ? " on" : ""}" data-mbi-f="${k}">${t(key)}<sup>${catCounts[k]}</sup></button>`).join("");
     }
     $$(".mbi-tile", mbiGridEl).forEach((tile) => {
       const id = tile.dataset.mbiId;
@@ -2400,27 +2472,12 @@
       $(".mbi-tile-lbl", tile).textContent = bi(entry[1]);
       tile.classList.toggle("on", id === mbSelectedIcon);
       tile.setAttribute("aria-selected", String(id === mbSelectedIcon));
-      tile.hidden = mbiCat !== "all" && tile.dataset.mbiCat !== mbiCat;
     });
   }
   if (mbiGridEl) {
     mbiGridEl.addEventListener("click", (e) => {
       const tile = e.target.closest("[data-mbi-id]");
-      if (tile) applyMenuBarIcon(tile.dataset.mbiId, null);
-    });
-  }
-  if (mbiFiltersEl) {
-    mbiFiltersEl.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-mbi-f]");
-      if (!b) return;
-      mbiCat = b.dataset.mbiF;
-      syncMbiSection();
-    });
-  }
-  if (mbiScaleSeg) {
-    mbiScaleSeg.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-mbi-scale]");
-      if (b) applyMenuBarIcon(null, Number(b.dataset.mbiScale));
+      if (tile) applyMenuBarIcon(tile.dataset.mbiId);
     });
   }
   if (mbiThemeSeg) {
@@ -2479,7 +2536,28 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v2.2.1", id: "v2-2-1", date: "2026-12-12", latest: true,
+      ver: "v3.0.0", id: "v3-0-0", date: "2026-12-21", latest: true,
+      title: ["Meet Nous", "你好，Nous"],
+      summary: [
+        "AgentGauge is now Nous. Look for the lyre on your Mac. Upgrade in place to keep your accounts, monitored apps, usage, balances and preferences.",
+        "AgentGauge 现在叫 Nous。你会在 Mac 上看到一枚新的竖琴标志。升级后，原来的账号、监控应用、用量、余额和偏好都会保留。"
+      ],
+      groups: [
+        ["added", [
+          ["Click the Dock icon name in General to choose from 23 designs. This release defaults to the Christmas edition. Your own selection stays in place across updates.", "在「通用」点开 Dock 图标名称，可以从 23 款图标中挑选。本版默认使用圣诞款，自己选过的图标会一直保留。"],
+          ["With automatic checks enabled, Overview can remind you about an available release after three days, at most once a week per version.", "开启自动检查后，发现新版满三天仍未安装时，设置概览会显示一张可关闭的提醒卡。同一版本每周最多提醒一次。"]
+        ]],
+        ["improved", [
+          ["Settings defaults to five tabs across the top. Choose the sidebar in General or keep your existing layout.", "设置默认使用顶部导航，依次为概览、外观、Token 花费、监控预警和通用。在「通用 → 设置导航」可以换回侧边栏，已有选择会保留。"],
+          ["Click the menu bar icon to open or close the panel. Quota, spend and date ranges transition in place.", "点菜单栏图标，面板从下方展开，再点一次收起。切换额度、花费和统计时段时，数字随内容过渡。"]
+        ]],
+        ["fixed", [
+          ["Plan badges line up in Overview. Long email addresses in the menu bar leave room for tiers and multipliers.", "概览里的套餐名牌纵向对齐。菜单栏给应用名留出独立一行，长邮箱也不会挤掉套餐和倍率。"]
+        ]]
+      ],
+    },
+    {
+      ver: "v2.2.1", id: "v2-2-1", date: "2026-12-12", latest: false,
       title: [
         "Multi-account switch preservation, official Codex reconciliation, 100% cost coverage & O(1) instant engine",
         "多账号切换无损保留、Codex 官方主页对齐、全模型 100% 计费覆盖与 O(1) 极速引擎",

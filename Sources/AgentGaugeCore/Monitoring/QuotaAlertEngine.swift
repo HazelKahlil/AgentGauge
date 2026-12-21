@@ -216,7 +216,7 @@ public enum QuotaNotificationDispatcher {
             agentID: .codex,
             kind: .lowQuota,
             dedupKey: "agentgauge.test.\(UUID().uuidString)",
-            title: "AgentGauge 通知测试",
+            title: "\(AppIdentity.name) 通知测试",
             body: "额度预警与官方故障通知已就绪。"
         )])
     }

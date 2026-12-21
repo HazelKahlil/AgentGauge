@@ -4,14 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=../VERSION
 source "${ROOT_DIR}/VERSION"
+# Keep the on-disk name stable for existing CLI shortcuts and signed OTA archives.
 APP_NAME="AgentGauge"
+DISPLAY_NAME="Nous"
 BUNDLE_ID="com.kahlil.AgentGauge"
-INSTALL_DIR="/Applications"
+INSTALL_DIR="${AGENTGAUGE_STAGE_DIR:-/Applications}"
 APP_BUNDLE="${INSTALL_DIR}/${APP_NAME}.app"
 
 cd "${ROOT_DIR}"
-export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
-ACTIVE_SDK_VER="$(xcrun --show-sdk-version)"
+export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+ACTIVE_SDK_VER="$(xcrun --sdk macosx --show-sdk-version)"
 echo "Building ${APP_NAME} & AgentGaugeCleanup (release, macOS SDK ${ACTIVE_SDK_VER})..."
 swift build -c release --product AgentGaugeApp -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
 swift build -c release --product AgentGaugeCleanup -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
@@ -25,23 +27,51 @@ if [ ! -f "${BIN_PATH}" ] || [ ! -f "${CLEANUP_PATH}" ]; then
   exit 1
 fi
 
-pkill -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" || true
-sleep 0.4
-pkill -9 -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" || true
-sleep 0.2
+# Compile the catalog's current default before touching the installed app.
+ICON_ROOT="$(mktemp -d "${BIN_DIR}/NousIcons.XXXXXX")"
+trap 'rm -rf "${ICON_ROOT}"' EXIT
+xcrun swift Scripts/build_nous_icons.swift "${ICON_ROOT}"
+test -s "${ICON_ROOT}/AppIcon.icns"
+ICON_INFO=""
+if [[ "${ACTIVE_SDK_VER%%.*}" -ge 26 ]] && xcrun --find actool >/dev/null 2>&1; then
+  ICON_OUTPUT="${ICON_ROOT}/compiled"
+  mkdir -p "${ICON_OUTPUT}"
+  xcrun actool "${ICON_ROOT}/AppIcon.icon" --compile "${ICON_OUTPUT}" \
+    --app-icon AppIcon --platform macosx --target-device mac --minimum-deployment-target 14.0 \
+    --output-format human-readable-text --output-partial-info-plist "${ICON_OUTPUT}/Info.plist"
+  test -s "${ICON_OUTPUT}/Assets.car"
+  ICON_INFO="<key>CFBundleIconName</key><string>AppIcon</string>"
+fi
 
+# Packaging a release in a fresh directory must not stop the running app.
+if [[ -n "${AGENTGAUGE_STAGE_DIR:-}" ]]; then
+  [[ -d "$INSTALL_DIR" && ! -e "$APP_BUNDLE" && ! -L "$APP_BUNDLE" ]] || exit 1
+else
+  pkill -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" || true
+  sleep 0.4
+  pkill -9 -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" || true
+  sleep 0.2
+  rm -rf "${APP_BUNDLE}"
+fi
 echo "Packaging ${APP_BUNDLE}..."
-rm -rf "${APP_BUNDLE}"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Resources"
 
 cp "${BIN_PATH}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 cp "${CLEANUP_PATH}" "${APP_BUNDLE}/Contents/MacOS/AgentGaugeCleanup"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" "${APP_BUNDLE}/Contents/MacOS/AgentGaugeCleanup"
-if [ -f "${ROOT_DIR}/Resources/AppIcon.icns" ]; then
-  cp "${ROOT_DIR}/Resources/AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
+cp "${ICON_ROOT}/AppIcon.icns" "${ROOT_DIR}/Resources/"{AppIcon.svg,AppIconDark.svg} "${APP_BUNDLE}/Contents/Resources/"
+cp -R "${ICON_ROOT}/NousIcons" "${APP_BUNDLE}/Contents/Resources/"
+if [[ -n "${NOUS_LOCAL_CABINET_FONT:-}" ]]; then
+  if [[ ! -f "${NOUS_LOCAL_CABINET_FONT}" ]]; then
+    echo "ERROR: NOUS_LOCAL_CABINET_FONT not found: ${NOUS_LOCAL_CABINET_FONT}" >&2
+    exit 1
+  fi
+  cp "${NOUS_LOCAL_CABINET_FONT}" "${APP_BUNDLE}/Contents/Resources/CabinetGrotesk-Variable.ttf"
+else
+  rm -f "${APP_BUNDLE}/Contents/Resources/CabinetGrotesk-Variable.ttf"
 fi
-if [ -f "${ROOT_DIR}/Resources/AppIcon.svg" ]; then
-  cp "${ROOT_DIR}/Resources/AppIcon.svg" "${APP_BUNDLE}/Contents/Resources/AppIcon.svg"
+if [[ -n "${ICON_INFO}" ]]; then
+  cp "${ICON_OUTPUT}/Assets.car" "${APP_BUNDLE}/Contents/Resources/"
 fi
 if [ -d "${ROOT_DIR}/Resources/AgentIcons" ]; then
   cp -R "${ROOT_DIR}/Resources/AgentIcons" "${APP_BUNDLE}/Contents/Resources/AgentIcons"
@@ -58,17 +88,18 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>AgentGauge</string>
+    <string>${APP_NAME}</string>
     <key>CFBundleExecutable</key>
-    <string>AgentGauge</string>
+    <string>${APP_NAME}</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    ${ICON_INFO}
     <key>CFBundleIdentifier</key>
     <string>${BUNDLE_ID}</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>AgentGauge</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -86,6 +117,19 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
+
+# Finder localizes the name only when the unlocalized display name matches the filename.
+for locale in zh_CN zh-Hans zh-Hant en; do
+  localization="${APP_BUNDLE}/Contents/Resources/${locale}.lproj"
+  mkdir -p "${localization}"
+  cat > "${localization}/InfoPlist.strings" <<EOF
+"CFBundleDisplayName" = "${DISPLAY_NAME}";
+"CFBundleName" = "${DISPLAY_NAME}";
+EOF
+done
+
+# The public feed is generated only after the app is signed.
+plutil -extract notes json -o "${APP_BUNDLE}/Contents/Resources/ReleaseNotes.json" "${ROOT_DIR}/Resources/ReleaseNotes.json"
 
 # Prefer Apple Development cert so macOS TCC Accessibility permission persists across rebuilds
 SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 "Apple Development:" | sed -E 's/.*"([^"]+)".*/\1/' || true)

@@ -78,7 +78,7 @@ public final class QuotaResponseLog: @unchecked Sendable {
         public var redactedReportText: String {
             let iso = ISO8601DateFormatter()
             var lines: [String] = [
-                "AgentGauge 连接诊断报告（已自动脱敏，不含 Cookie / Token / Header）",
+                "\(AppIdentity.name) 连接诊断报告（已自动脱敏，不含 Cookie / Token / Header）",
                 "服务: \(agentID.displayName) (\(agentID.rawValue))",
                 "时间: \(iso.string(from: capturedAt))",
                 "请求记录: \(entries.count) 条"

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd">
+  <title>监控预警 · 铜铃</title>
+  <style>
+    :root {color:#191919}
+    @media (prefers-color-scheme:dark) {:root {color:#f5f5f5}}
+    :root:hover {color:#007aff}
+    @media (prefers-reduced-motion:no-preference) {
+      :root:hover path {transform-origin: 12px 3px;animation: ring 440ms 48ms ease-in-out}
+      :root:hover #clapper {animation-delay: 94ms}
+      @keyframes ring {34% {transform: rotate(10deg)} 68% {transform: rotate(-2.4deg)}}
+    }
+  </style>
+  <path id="bell" d="M 9.3 4.83 C 9.13 0.19 14.87 0.19 14.7 4.83 C 20.05 6.86 17.11 12.11 21.03 16.25 C 21.99 17.26 21.32 18.46 20.04 18.46 L 3.96 18.46 C 2.68 18.46 2.01 17.26 2.97 16.25 C 6.89 12.11 3.95 6.86 9.3 4.83 Z
+    M 10.95 4.48 L 13.05 4.48 C 13.14 2.42 10.86 2.42 10.95 4.48 Z
+    M 5.74 14.56 Q 12 13.41 18.26 14.56 L 18.94 16.16 Q 12 15.03 5.06 16.16 Z"/>
+  <path id="clapper" d="M 9.23 19.96 L 14.77 19.96 C 14.51 23.35 9.49 23.35 9.23 19.96 Z"/>
+</svg>

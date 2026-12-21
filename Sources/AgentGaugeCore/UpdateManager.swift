@@ -111,14 +111,14 @@ public final class UpdateManager: ObservableObject {
     private var checkGeneration: UInt64 = 0
 
     public var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.2.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
     }
 
     public var currentBuild: Int {
         if let raw = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, let n = Int(raw) {
             return n
         }
-        return 221
+        return 300
     }
 
     private init() {
@@ -213,7 +213,7 @@ public final class UpdateManager: ObservableObject {
         }
 
         isPerformingInstall = true
-        AppLogger.shared.log("Update", "检测到磁盘上的 AgentGauge.app 已更新，正在自动无缝重启至新版本…")
+        AppLogger.shared.log("Update", "检测到新版本，正在重启…")
         AgentGaugeStore.shared.shutdown()
 
         let proc = Process()
@@ -363,7 +363,7 @@ public final class UpdateManager: ObservableObject {
 
                 let appURL = extractDir.appendingPathComponent("AgentGauge.app", isDirectory: true)
                 guard FileManager.default.fileExists(atPath: appURL.path) else {
-                    throw NSError(domain: "UpdateManager", code: 3, userInfo: [NSLocalizedDescriptionKey: "更新包内未找到 AgentGauge.app"])
+                    throw NSError(domain: "UpdateManager", code: 3, userInfo: [NSLocalizedDescriptionKey: "更新包缺少应用程序"])
                 }
 
                 // Clear any extended quarantine attributes so relaunch is 100% seamless without Gatekeeper prompts

@@ -15,7 +15,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var statusUpdateBadgeLayer: CALayer?
     private var checkUpdatesMenuItem: NSMenuItem?
-    private var popover: NSPopover!
+    private var menuPanel: MenuBarPanelController!
     private var settingsWindow: NSWindow?
     private var tokenSpendWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
@@ -80,10 +80,13 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.updateWindowActivation() }
             .store(in: &cancellables)
 
+        if NousAppIcon.shared.pinnedID != nil { NousAppIcon.shared.apply(to: NSApp) }
         setupMainMenu()
-        setupPopover()
         setupStatusItem()
         setupSignalHandlers()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.menuPanel.prepare()
+        }
 
         // Pre-warm installed macOS app discovery, 90 brand icons & 60 curated menu bar SVGs off-main-thread so first open is 0ms instant.
         AgentID.prewarmInstalledAppsAsync()
@@ -104,9 +107,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         if promoPopoverAgent != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
                 guard let self, let btn = self.statusItem.button else { return }
-                self.popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
-                self.popover.contentViewController?.view.window?.makeKey()
-                self.popover.contentViewController?.view.window?.makeFirstResponder(nil)
+                self.menuPanel.show(from: btn, preview: true)
             }
         } else if !store.accessibilityTrusted
             || CommandLine.arguments.contains("--open-settings")
@@ -126,50 +127,44 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    private func setupPopover() {
-        let pop = NSPopover()
-        pop.contentSize = NSSize(width: 448, height: 344)
-        pop.behavior = (promoPopoverAgent != nil) ? .applicationDefined : .transient
-        pop.animates = (promoPopoverAgent == nil)
-
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let rootView = MenuBarPopoverView(
             onOpenSettings: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.menuPanel.dismiss()
                 self?.openSettingsWindow()
             },
             onOpenLogin: { [weak self] agentID in
-                self?.popover.performClose(nil)
+                self?.menuPanel.dismiss()
                 AgentGaugeStore.shared.openWebLogin(for: agentID)
             },
             onQuit: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.menuPanel.dismiss()
                 self?.quitApp()
             },
             onOpenTokenSpend: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.menuPanel.dismiss()
                 self?.openTokenSpendWindow()
             },
             initialAgent: promoPopoverAgent
         )
-        pop.contentViewController = NSHostingController(rootView: rootView)
-        self.popover = pop
-    }
-
-    private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        menuPanel = MenuBarPanelController(statusItem: statusItem, content: rootView)
         if let button = statusItem.button {
+            button.setAccessibilityExpanded(false)
             button.target = self
             button.action = #selector(statusItemClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = "AgentGauge（左键查看额度与花费 · 右键快捷切换图标与检查更新）"
+            // One primary toggle per press, before mouse-up tracking or focus changes.
+            button.sendAction(on: [.leftMouseDown, .rightMouseUp])
+            button.toolTip = "\(AppIdentity.name)（左键查看额度与花费 · 右键快捷切换图标与检查更新）"
         }
         refreshStatusItemAppearance()
 
         // Pass explicit emitted `newState` from `@Published` (avoids willSet stale-read!),
-        // and use post-mutation `MenuBarIconStore.didChange` so clicking an icon or scale
+        // and use post-mutation `MenuBarIconStore.didChange` so clicking an icon
         // updates the live top macOS status bar synchronously in <0.2ms even while NSMenu is open!
         UpdateManager.shared.$state
             .sink { [weak self] newState in
+                UpdateReminder.observe(newState)
                 self?.refreshStatusItemAppearance(overrideHasUpdate: newState.hasUnreadUpdate)
                 self?.refreshCheckUpdatesMenuItem(state: newState)
             }
@@ -188,7 +183,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         let img = MenuBarIconStore.shared.image()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        btn.image = img
+        menuPanel.updateIcon(img)
         btn.wantsLayer = true
 
         if hasUpdate {
@@ -197,6 +192,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
                 dot = existing
             } else {
                 let d = CALayer()
+                d.zPosition = 1 // Keep the update badge above the expanded status-item material.
                 d.cornerRadius = 3.0
                 d.backgroundColor = NSColor.systemRed.cgColor
                 d.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
@@ -219,10 +215,10 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
                 height: dotSize
             )
             dot.isHidden = false
-            btn.toolTip = "AgentGauge · 发现新版本可更新（左键查看 · 右键快捷菜单）"
+            btn.toolTip = "\(AppIdentity.name) · 发现新版本可更新（左键查看 · 右键快捷菜单）"
         } else {
             statusUpdateBadgeLayer?.isHidden = true
-            btn.toolTip = "AgentGauge（左键查看额度与花费 · 右键快捷切换图标与检查更新）"
+            btn.toolTip = "\(AppIdentity.name)（左键查看额度与花费 · 右键快捷切换图标与检查更新）"
         }
 
         // Force synchronous WindowServer repaint during NSMenu NSEventTrackingRunLoopMode!
@@ -238,9 +234,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             || (event?.modifierFlags.contains(.control) == true)
 
         if isRightClick {
-            if popover.isShown {
-                popover.performClose(sender)
-            }
+            menuPanel.dismiss()
             showStatusItemContextMenu(from: sender)
         } else {
             togglePopover(sender)
@@ -255,7 +249,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildStatusItemContextMenu() -> NSMenu {
-        let menu = NSMenu(title: "AgentGauge")
+        let menu = NSMenu(title: AppIdentity.name)
         let updater = UpdateManager.shared
 
         // 0. Compact Status / Update Header (live Run/Pause toggle or vivid accent Update banner)
@@ -277,7 +271,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(headerItem)
         menu.addItem(NSMenuItem.separator())
 
-        // 1. Pure AppKit 6×2 Visual Quick-Pick Grid + Live `小 | 标准 | 大` Scale Control (14pt native rail)
+        // 1. Pure AppKit 6×2 Visual Quick-Pick Grid (14pt native rail)
         let visualGridItem = NSMenuItem()
         let quickGridView = StatusBarQuickIconNSView(
             iconStore: .shared,
@@ -286,9 +280,6 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
                 if shouldClose {
                     menu?.cancelTracking()
                 }
-            },
-            onSelectScale: { scale in
-                MenuBarIconStore.shared.setScale(scale)
             }
         )
         visualGridItem.view = quickGridView
@@ -345,7 +336,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        let quitItem = NSMenuItem(title: "退出 AgentGauge", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 \(AppIdentity.name)", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -386,14 +377,14 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let updater = UpdateManager.shared
         let credits = NSAttributedString(
-            string: "原生 macOS 26 Tahoe AI 算力水位监控与本地 Token 花费统计\n官网：https://usage.komorebi.date",
+            string: "https://usage.komorebi.date",
             attributes: [
                 .font: NSFont.systemFont(ofSize: 11),
                 .foregroundColor: NSColor.secondaryLabelColor
             ]
         )
         NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "AgentGauge",
+            .applicationName: AppIdentity.name,
             .applicationVersion: "v\(updater.currentVersion)",
             .version: "",
             .credits: credits
@@ -417,14 +408,13 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePopover(_ sender: NSStatusBarButton) {
-        if popover.isShown {
-            popover.performClose(sender)
+        if menuPanel.isExpanded {
+            menuPanel.dismiss()
         } else {
-            AgentGaugeStore.shared.syncFastLocalStateOnUIWake()
-            NSApp.activate(ignoringOtherApps: true)
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-            popover.contentViewController?.view.window?.makeFirstResponder(nil)
+            menuPanel.show(from: sender)
+            Task { @MainActor in
+                AgentGaugeStore.shared.syncFastLocalStateOnUIWake()
+            }
         }
     }
 
@@ -443,6 +433,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         TokenSpendStore.shared.ensureLoaded()
 
         if let window = tokenSpendWindow {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             centerWindowOnActiveScreen(window)
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(nil)
@@ -475,7 +466,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak window] in
             window?.close()
         }
-        let hosting = NSHostingView(rootView: rootView)
+        let hosting = FirstMouseHostingView(rootView: rootView)
         hosting.sizingOptions = []
         hosting.safeAreaRegions = []
         window.contentView = hosting
@@ -499,6 +490,7 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
 
         if let window = settingsWindow {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             centerWindowOnActiveScreen(window)
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(nil)
@@ -507,17 +499,13 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let initialHeight = SettingsWindowMetrics.height(
-            accessibilityTrusted: AgentGaugeStore.shared.accessibilityTrusted,
-            hasUpdateBanner: UpdateManager.shared.state.hasUnreadUpdate
-        )
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: SettingsWindowMetrics.width, height: initialHeight),
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            contentRect: NSRect(x: 0, y: 0, width: SettingsWindowMetrics.width, height: SettingsWindowMetrics.height),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.title = "AgentGauge"
+        window.title = AppIdentity.name
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
@@ -527,23 +515,9 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .managed]
         window.isReleasedWhenClosed = false
 
-        let rootView = SettingsWindowView(
-            onHeightChange: { [weak window] newHeight in
-                guard let window else { return }
-                let currentHeight = window.frame.height
-                guard abs(currentHeight - newHeight) > 0.5 else { return }
-                var frame = window.frame
-                let delta = newHeight - currentHeight
-                frame.size.height = newHeight
-                frame.origin.y -= delta
-                frame.size.width = SettingsWindowMetrics.width
-                window.setFrame(frame, display: true, animate: false)
-            },
-            onOpenTokenSpend: { [weak self] in
-                self?.openTokenSpendWindow()
-            }
-        )
-        let hosting = NSHostingView(rootView: rootView)
+        window.minSize = NSSize(width: SettingsWindowMetrics.width, height: SettingsWindowMetrics.height)
+        let rootView = SettingsWindowView()
+        let hosting = FirstMouseHostingView(rootView: rootView)
         hosting.sizingOptions = []
         hosting.safeAreaRegions = []
         window.contentView = hosting
@@ -590,9 +564,9 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         // 1. Application Menu (Native macOS Apple-adjacent menu: About, Check for Updates, Settings, Icon Picker, Quit)
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu(title: "AgentGauge")
+        let appMenu = NSMenu(title: AppIdentity.name)
 
-        let aboutItem = NSMenuItem(title: "关于 AgentGauge", action: #selector(showAboutPanelAction), keyEquivalent: "")
+        let aboutItem = NSMenuItem(title: "关于 \(AppIdentity.name)", action: #selector(showAboutPanelAction), keyEquivalent: "")
         aboutItem.target = self
         appMenu.addItem(aboutItem)
 
@@ -616,13 +590,13 @@ final class AgentGaugeAppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(spendMenuItem)
 
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "隐藏 AgentGauge", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "隐藏 \(AppIdentity.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(hideOthers)
         appMenu.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
-        let quitItem = NSMenuItem(title: "退出 AgentGauge", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 \(AppIdentity.name)", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu

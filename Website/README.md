@@ -1,4 +1,4 @@
-# AgentGauge 官网 · Website
+# Nous 官网 · Website
 
 A zero-build static site (HTML + CSS + vanilla JS). It's bilingual (中文 / English) and includes a live WebGL port of the app's Metal liquid shader.
 

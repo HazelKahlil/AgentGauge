@@ -250,7 +250,7 @@ enum PromoExport {
         }
         print("PROMO drain done", String(format: "%.1fs", Date().timeIntervalSince(t0)))
 
-        // Style showcase grid (12 cells)
+        // Keep old asset indices stable. Index 11 is the separate low-water example.
         let cells: [(DockBadgeStyle, NumberColorMode, AgentID, Double)] = [
             (.refTopTimerScrim, .smartInvert, .codex, 37),
             (.pureSplitText, .smartInvert, .claude, 54),
@@ -263,7 +263,12 @@ enum PromoExport {
             (.bottomPrismCells, .smartInvert, .cursor, 64),
             (.topDynamicIsland, .smartInvert, .claude, 77),
             (.topEnergyBrow, .smartInvert, .antigravity, 70),
-            (.concentricAutoDodge, .adaptiveInk, .antigravity, 22)
+            (.concentricAutoDodge, .adaptiveInk, .antigravity, 22),
+            (.solidBottomPill, .smartInvert, .antigravity, 44),
+            (.slimBarCorner, .smartInvert, .antigravity, 76),
+            (.sideRuleGauge, .smartInvert, .antigravity, 31),
+            (.compactRingTag, .smartInvert, .antigravity, 63),
+            (.dualLineReset, .smartInvert, .antigravity, 82)
         ]
         for (i, cell) in cells.enumerated() {
             guard let url = cell.2.installedAppURL else { continue }

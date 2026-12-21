@@ -42,6 +42,10 @@ let package = Package(
             path: "Sources/AgentGaugeProbe"
         ),
         .testTarget(
+            name: "AgentGaugeAppTests",
+            dependencies: ["AgentGaugeApp"]
+        ),
+        .testTarget(
             name: "AgentGaugeCoreTests",
             dependencies: ["AgentGaugeCore"],
             path: "Tests/AgentGaugeCoreTests",
