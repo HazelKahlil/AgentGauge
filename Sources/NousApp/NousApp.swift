@@ -107,6 +107,13 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
         store.start()
         if !CommandLine.arguments.contains("--promo-demo-data") {
             UpdateManager.shared.start()
+            LegacyInstallMigration.schedule { [weak self] in
+                guard let self, !menuPanel.isExpanded, NSApp.modalWindow == nil else { return false }
+                switch UpdateManager.shared.state {
+                case .downloading, .installing: return false
+                default: return true
+                }
+            }
             // Immediately hydrate last verified Token Spend snapshot (<0.5ms off-main-thread) for 0ms instant first open,
             // then quietly warm incremental file scan after UI settles.
             TokenSpendStore.shared.prehydrateStartupSnapshotAsync()

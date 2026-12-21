@@ -14,7 +14,7 @@ window.AG_I18N = {
     "nav.download": "Download",
     "lang.switch": "中文",
 
-    "hero.eyebrow": "<b>v3.0.1</b> · macOS Tahoe · Open Source",
+    "hero.eyebrow": "<b>v3.0.2</b> · macOS Tahoe · Open Source",
     "hero.title": "<em>Hello,</em> Nous",
     "hero.formerName": "Formerly Agent Gauge",
     "hero.sub": "Nous turns every AI tool in your Dock into a living liquid gauge — paired with a 100% local multi-account Token Spend ledger across 16 client families and 60 curated vector menu bar icons. Supports Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek and 90 mainstream AI services &amp; gateways.",
@@ -83,7 +83,7 @@ window.AG_I18N = {
     "mbi.dark": "Dark",
     "mbi.light": "Light",
 
-    "film.eyebrow": "The film · v3.0.1",
+    "film.eyebrow": "The film · v3.0.2",
     "film.title": "Nous in <em>62 seconds.</em>",
     "film.desc": "Every frame was rendered by the app itself — real Metal tiles, real windows.",
 
@@ -140,7 +140,7 @@ window.AG_I18N = {
 
     "cta.title": "Put your AI quota<br><em>in the Dock.</em>",
     "cta.sub": "Free your attention for the work that matters.",
-    "cta.btn": "Download for macOS · v3.0.1",
+    "cta.btn": "Download for macOS · v3.0.2",
     "cta.gh": "Star on GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe or later · 100% Free & Open Source",
 
@@ -167,7 +167,7 @@ window.AG_I18N = {
     "nav.download": "下载",
     "lang.switch": "EN",
 
-    "hero.eyebrow": "<b>v3.0.1</b> · macOS Tahoe · 开源项目",
+    "hero.eyebrow": "<b>v3.0.2</b> · macOS Tahoe · 开源项目",
     "hero.title": "<em>你好，</em>Nous",
     "hero.formerName": "原名 Agent Gauge",
     "hero.sub": "Nous 把 Dock 里的每个 AI 工具变成流动的液态仪表，同时内置覆盖 16 类客户端的 100% 本地多账号 Token 花费账本与 60 款精选矢量菜单栏图标。Claude、Codex、Grok Build (Cursor)、Antigravity、DeepSeek 等 90 款主流服务与自建网关，一目了然。",
@@ -236,7 +236,7 @@ window.AG_I18N = {
     "mbi.dark": "深色",
     "mbi.light": "浅色",
 
-    "film.eyebrow": "宣传片 · v3.0.1",
+    "film.eyebrow": "宣传片 · v3.0.2",
     "film.title": "<em>62 秒</em>，看懂 Nous。",
     "film.desc": "每一帧都由应用自身渲染——真实的 Metal 图块，真实的系统窗口。",
 
@@ -293,7 +293,7 @@ window.AG_I18N = {
 
     "cta.title": "把 AI 额度，<br><em>装进你的 Dock。</em>",
     "cta.sub": "把注意力，留给真正重要的工作。",
-    "cta.btn": "下载 macOS 版 · v3.0.1",
+    "cta.btn": "下载 macOS 版 · v3.0.2",
     "cta.gh": "GitHub 开源仓库 · MIT",
     "cta.meta": "需要 macOS 26 Tahoe 或更新版本 · 完全免费开源",
 

@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v3.0.1-141413?style=flat-square" alt="Release v3.0.1" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v3.0.2-141413?style=flat-square" alt="Release v3.0.2" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/engine-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/supported-90%20AI%20Services%20%26%20Gateways-478577?style=flat-square" alt="90 AI Services & Gateways" />
@@ -64,15 +64,21 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ---
 
-## What's New in v3.0.1 (See [CHANGELOG.md](./CHANGELOG.md))
+## What's New in v3.0.2 (See [CHANGELOG.md](./CHANGELOG.md))
+
+**Upgrades from AgentGauge now show Nous in the Dock and Finder.** The app renames itself in Applications when idle and reopens with your accounts, usage history, balances and icon choice intact.
+
+The JSON command follows the installed app. If your scripts use the old path, copy the command again after the rename.
+
+<details>
+<summary>Earlier releases</summary>
+
+**v3.0.1**
 
 **Your Dock icon returns when you open Settings after an update.** Opening Token Spend or a sign-in window also restores it. Select the same design again to refresh it.
 
 - **Screenshot privacy.** Email addresses stay visible during normal use. When Nous detects a system screenshot, it temporarily shows changing codes in the menu bar, Dock cards, Settings and Token Spend. Addresses return when you finish or cancel. Instant screenshots and some third-party tools may capture the screen before masking takes effect. Check the image before sharing.
 - **Four Christmas designs in one row.** Find the three new designs in General → Dock Icon. If you haven’t pinned a design, the icon follows the release default.
-
-<details>
-<summary>Earlier releases</summary>
 
 **v3.0.0**
 
@@ -115,10 +121,10 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ### Download Installer (`.dmg`)
 
-- **Official OTA download**: [**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg) (`v3.0.1`, Apple Silicon)
+- **Official OTA download**: [**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg) (`v3.0.2`, Apple Silicon)
 - [Previous GitHub releases](https://github.com/HazelKahlil/AgentGauge/releases)
 
-Existing installations update in place. If you installed AgentGauge before the rename, the bundle may still be at `/Applications/AgentGauge.app`. Nous keeps the original bundle identifier, data directory and signed ZIP structure so older versions can upgrade and retain account history.
+The standard installation path is `/Applications/Nous.app`. Older installations at `/Applications/AgentGauge.app` keep the same identifier and data directory during migration. Custom locations, read-only folders and installations with a name conflict keep their current paths.
 
 1. Open `Nous-macOS.dmg` and drag **Nous** (`Nous.app`) into `/Applications` (or double-click `双击一键覆盖旧版.command` when upgrading from `v1.1–v1.2.1`; `v1.3.0+` supports one-click in-app OTA updates).
 2. Launch **Nous** and grant **Accessibility** permission when macOS prompts once for Dock hover detection.

@@ -2536,7 +2536,21 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v3.0.1", id: "v3-0-1", date: "2026-12-22", latest: true,
+      ver: "v3.0.2", id: "v3-0-2", date: "2026-12-22", latest: true,
+      title: ["Nous in the Dock and Finder", "Dock 与访达统一显示 Nous"],
+      summary: [
+        "The app now uses its new name after an upgrade from AgentGauge. Your accounts, usage history, balances and icon choice stay in place.",
+        "修复部分老用户升级后仍看到 AgentGauge 的问题。账号、用量记录、余额和图标选择均会保留。"
+      ],
+      groups: [
+        ["fixed", [
+          ["When idle, the old app in Applications renames itself to Nous and reopens. It leaves custom locations and existing apps named Nous untouched.", "位于「应用程序」的旧版会在空闲时自动改名并重新打开。自定义安装位置保持不变，已有同名应用时不会覆盖。"],
+          ["Copy Command uses the current app location, including paths with spaces or quotes. Copy it again if your script still uses the old path.", "「监控预警」里的「复制命令」会使用实际安装位置，支持空格和引号。外部脚本如果写死了旧路径，请在改名后重新复制。"]
+        ]]
+      ],
+    },
+    {
+      ver: "v3.0.1", id: "v3-0-1", date: "2026-12-22", latest: false,
       title: ["Dock icons and email privacy", "Dock 图标与邮箱隐私"],
       summary: [
         "Your Dock icon returns after an update. Plan badges have more room, and email addresses stay visible until Nous detects a screenshot.",

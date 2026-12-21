@@ -543,6 +543,7 @@ struct MonitoringPreferencesView: View {
             .padding(.vertical, 14)
 
             // Scriptable `--json` CLI card
+            let jsonCommand = NousCLICommand.json()
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Label("脚本 / 状态栏 `--json` 接口", systemImage: "terminal")
@@ -550,13 +551,13 @@ struct MonitoringPreferencesView: View {
                     Spacer()
                     Button(copiedCLI ? "已复制命令" : "复制命令") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("/Applications/AgentGauge.app/Contents/MacOS/AgentGauge --json", forType: .string)
+                        NSPasteboard.general.setString(jsonCommand, forType: .string)
                         copiedCLI = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedCLI = false }
                     }
                     .buttonStyle(SettingsCapsuleButtonStyle(compact: true))
                 }
-                Text("/Applications/AgentGauge.app/Contents/MacOS/AgentGauge --json [--agent codex]")
+                Text(verbatim: jsonCommand + " [--agent codex]")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)

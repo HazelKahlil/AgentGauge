@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v3.0.1-141413?style=flat-square" alt="Release v3.0.1" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v3.0.2-141413?style=flat-square" alt="Release v3.0.2" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
@@ -64,15 +64,21 @@
 
 ---
 
-## v3.0.1 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v3.0.2 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+
+**旧版升级后，Dock 和访达都显示 Nous。** 标准位置的旧版会在空闲时自动改名并重新打开。账号、用量记录、余额和图标选择保持不变。
+
+「监控预警」里的命令会跟随安装位置。如果你的脚本里写了旧路径，请在改名后重新复制命令。
+
+<details>
+<summary>往期更新</summary>
+
+**v3.0.1**
 
 **更新后打开设置，Dock 自动恢复你选的图标。** 打开 Token 花费、登录窗口或重新点选同一款时，也会重新应用图标。
 
 - **截图隐私。** 平时直接显示邮箱。检测到系统截图时，菜单栏、Dock 看板、设置和花费明细会临时显示动态编号，截图结束或取消后恢复。即时截屏和部分第三方工具可能来不及触发打码，分享前请检查截图。
 - **四款圣诞图标排在一起。** 在「通用 → Dock 图标」里可以找到圣诞、星铃、暖绒和冰晶。没有固定图标的用户继续跟随版本。
-
-<details>
-<summary>往期更新</summary>
 
 **v3.0.0**
 
@@ -115,14 +121,14 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg)（`v3.0.1`，Apple Silicon）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg)（`v3.0.2`，Apple Silicon）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash
   curl -fsSL https://usage.komorebi.date/install.sh | bash
   ```
 
-旧版会在原位置升级，安装路径可能仍为 `/Applications/AgentGauge.app`。Nous 沿用原应用标识、数据目录和签名更新包结构，保留账号、用量与设置。
+默认安装路径为 `/Applications/Nous.app`。旧版从 `/Applications/AgentGauge.app` 迁移时，会保留应用标识和数据目录。遇到同名应用、目录不可写或自定义路径时，保留原安装。
 
 1. 打开 `Nous-macOS.dmg`，将 **Nous**（`Nous.app`） 拖入 `/Applications`（若从 `v1.1–v1.2.1` 旧版升级，也可直接双击镜像内的 `双击一键覆盖旧版.command`；升至 `v1.3.0+` 后均支持菜单栏一键远程推送更新）。
 2. 首次启动时按系统提示授予一次 **辅助功能（Accessibility）** 权限，以便识别 Dock 悬停。

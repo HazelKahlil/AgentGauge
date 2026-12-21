@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.0.2] - 2026-12-22
+
+**Dock 与访达统一显示 Nous · Nous in the Dock and Finder**
+
+- 标准路径下的旧版应用会在空闲时从 `/Applications/AgentGauge.app` 改名为 `/Applications/Nous.app` 并重新打开。已有同名应用或使用自定义安装位置时保留原路径。账号、用量记录、余额和图标选择保持不变。
+- 「监控预警」显示和复制的命令都用实际安装路径，支持空格、引号等特殊字符。外部脚本若写死了旧路径，请在应用改名后更新。
+- Older installations in Applications now switch to the Nous name when idle. The app reopens with its existing data. Custom locations and existing apps named Nous are left alone.
+- The displayed and copied JSON command follows the installed app, including paths with spaces or quotes. Copy the command again if your scripts still use the old path.
+
 ## [3.0.1] - 2026-12-22
 
 **Dock 图标与邮箱隐私 · Dock icons and email privacy**
