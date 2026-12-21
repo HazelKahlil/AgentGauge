@@ -15,7 +15,8 @@ window.AG_I18N = {
     "lang.switch": "中文",
 
     "hero.eyebrow": "<b>v3.0.0</b> · macOS Tahoe · Open Source",
-    "hero.title": "Your AI quota,<br><em>as clear as water.</em>",
+    "hero.title": "<em>Hello,</em> Nous",
+    "hero.formerName": "Formerly Agent Gauge",
     "hero.sub": "Nous turns every AI tool in your Dock into a living liquid gauge — paired with a 100% local multi-account Token Spend ledger across 16 client families and 60 curated vector menu bar icons. Supports Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek and 90 mainstream AI services &amp; gateways.",
     "hero.cta": "Download for macOS",
     "hero.film": "Watch the film",
@@ -167,7 +168,8 @@ window.AG_I18N = {
     "lang.switch": "EN",
 
     "hero.eyebrow": "<b>v3.0.0</b> · macOS Tahoe · 开源项目",
-    "hero.title": "AI 额度，<br><em>清澈如水。</em>",
+    "hero.title": "<em>你好，</em>Nous",
+    "hero.formerName": "原名 Agent Gauge",
     "hero.sub": "Nous 把 Dock 里的每个 AI 工具变成流动的液态仪表，同时内置覆盖 16 类客户端的 100% 本地多账号 Token 花费账本与 60 款精选矢量菜单栏图标。Claude、Codex、Grok Build (Cursor)、Antigravity、DeepSeek 等 90 款主流服务与自建网关，一目了然。",
     "hero.cta": "下载 macOS 版",
     "hero.film": "观看宣传片",
