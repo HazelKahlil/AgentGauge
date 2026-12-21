@@ -1,12 +1,12 @@
 import React from "react";
 import { Composition } from "remotion";
-import { AgentGaugePromo, TOTAL_SECONDS } from "./Promo";
+import { NousPromo, TOTAL_SECONDS } from "./Promo";
 
 export const RemotionRoot: React.FC = () => {
   return (
     <Composition
-      id="AgentGaugePromo"
-      component={AgentGaugePromo}
+      id="NousPromo"
+      component={NousPromo}
       durationInFrames={TOTAL_SECONDS * 30}
       fps={30}
       width={1920}

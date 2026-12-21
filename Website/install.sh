@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AgentGauge One-Line Install & Atomic Verified Upgrader
+# Nous One-Line Install & Atomic Verified Upgrader
 # Usage: curl -fsSL https://usage.komorebi.date/install.sh | bash
 set -euo pipefail
 
@@ -8,7 +8,19 @@ MANIFEST_URL="https://usage.komorebi.date/updates/latest.json"
 FALLBACK_MANIFEST_URL="https://github.com/HazelKahlil/AgentGauge/releases/latest/download/latest.json"
 ZIP_URL="https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 FALLBACK_ZIP_URL="https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip"
-TARGET_APP="/Applications/AgentGauge.app"
+EXPECTED_BID="com.kahlil.AgentGauge"
+if [ -e "/Applications/AgentGauge.app" ] || [ -L "/Applications/AgentGauge.app" ]; then
+  TARGET_APP="/Applications/AgentGauge.app"
+else
+  TARGET_APP="/Applications/Nous.app"
+fi
+if [ -e "${TARGET_APP}" ] || [ -L "${TARGET_APP}" ]; then
+  EXISTING_BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${TARGET_APP}/Contents/Info.plist" 2>/dev/null || true)
+  if [ -L "${TARGET_APP}" ] || [ "${EXISTING_BID}" != "${EXPECTED_BID}" ]; then
+    echo "Refusing to overwrite foreign app at ${TARGET_APP} (${EXISTING_BID:-symlink/unknown})" >&2
+    exit 1
+  fi
+fi
 SAME_VOL_STAGE="/Applications/.AgentGauge.install-stage.$$.app"
 
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agentgauge-install.XXXXXX")"
@@ -195,7 +207,7 @@ rm -rf "${SAME_VOL_STAGE}" 2>/dev/null || true
 mv "${CANDIDATE_APP}" "${SAME_VOL_STAGE}"
 
 echo "🔄 正在关闭旧版进程并原子替换安装 v${LATEST_VER}..."
-pkill -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" 2>/dev/null || true
+pkill -f "${TARGET_APP}/Contents/MacOS/AgentGauge" 2>/dev/null || true
 sleep 0.4
 
 SWAPPED=0

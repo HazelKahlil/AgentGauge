@@ -1,4 +1,4 @@
-/* AgentGauge website · native macOS 26 Tahoe interactive experience */
+/* Nous website · native macOS 26 Tahoe interactive experience */
 (function () {
   "use strict";
 
@@ -1918,7 +1918,7 @@
             <span class="ldg-dots"><i></i><i></i><i></i></span>
             <div class="ldg-title-text">
               <b>${zh ? "本地 Token 花费与统计校验" : "Local Token Spend & Dedup Audit"}</b>
-              <span>${zh ? "本机直读日志 · 按公开 API 牌价折算（非实付账单）" : "100% local logs · public API list-price equivalent"}</span>
+              <span>${zh ? "本机直读日志 · 按公开 API 牌价折算" : "100% local logs · public API list-price equivalent"}</span>
             </div>
           </div>
           <div class="ldg-ctrls">
@@ -2123,7 +2123,7 @@
         </div>
       </div>
       <div class="ops-cli">
-        <div class="ops-cli-top"><span>$ AgentGauge --json</span><span>0.4 ms · offline</span></div>
+        <div class="ops-cli-top"><span>$ Nous --json</span><span>0.4 ms · offline</span></div>
         <code>{ <span class="k">"claude"</span>: { <span class="k">"pct"</span>: <span class="n">83</span>, <span class="k">"tier"</span>: <span class="s">"Max 20x"</span>,
     <span class="k">"eta"</span>: <span class="s">"1h 45m"</span>, <span class="k">"status"</span>: <span class="s">"ok"</span> },
   <span class="k">"codex"</span>:  { <span class="k">"pct"</span>: <span class="n">82</span>, <span class="k">"reset"</span>: <span class="s">"3h 12m"</span> } }</code>
@@ -2176,7 +2176,7 @@
       }
       ensureLoop();
     } catch (err) {
-      console.warn("[AgentGauge] WebGL unavailable, falling back to static icons.", err);
+      console.warn("[Nous] WebGL unavailable, falling back to static icons.", err);
       const fb = $("#labFallback");
       fb.src = ICON(lab.id); fb.hidden = false; lab.canvas.hidden = true;
     }
@@ -2536,7 +2536,24 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v3.0.0", id: "v3-0-0", date: "2026-12-21", latest: true,
+      ver: "v3.0.1", id: "v3-0-1", date: "2026-12-22", latest: true,
+      title: ["Dock icons and email privacy", "Dock 图标与邮箱隐私"],
+      summary: [
+        "Your Dock icon returns after an update. Plan badges have more room, and email addresses stay visible until Nous detects a screenshot.",
+        "更新后 Dock 会恢复你选的图标，悬浮看板完整显示套餐名和倍数。平时能直接看到邮箱，检测到系统截图时才临时打码。"
+      ],
+      groups: [
+        ["fixed", [
+          ["The Dock restores your choice when Settings, Token Spend or a sign-in window opens. Selecting the same design refreshes it.", "打开设置、Token 花费或登录窗口时，Dock 会恢复你选的图标。再点一次同一款也能刷新，无需来回切换。"]
+        ]],
+        ["added", [
+          ["Email addresses stay visible during normal use. When Nous detects a system screenshot, it temporarily shows changing codes in the menu bar, Dock cards, Settings and Token Spend. Addresses return when you finish or cancel. Instant screenshots and some third-party tools may capture the screen before masking takes effect. Check the image before sharing.", "平时直接显示邮箱。检测到系统截图时，菜单栏、Dock 看板、设置和花费明细会临时显示动态编号，截图结束或取消后恢复。即时截屏和部分第三方工具可能来不及触发打码，分享前请检查截图。"],
+          ["Find three new Christmas designs together with the original under General → Dock Icon.", "「通用 → Dock 图标」新增星铃、暖绒和冰晶，与圣诞款排在同一行。"]
+        ]]
+      ],
+    },
+    {
+      ver: "v3.0.0", id: "v3-0-0", date: "2026-12-21", latest: false,
       title: ["Meet Nous", "你好，Nous"],
       summary: [
         "AgentGauge is now Nous. Look for the lyre on your Mac. Upgrade in place to keep your accounts, monitored apps, usage, balances and preferences.",

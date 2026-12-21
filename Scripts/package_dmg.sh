@@ -4,12 +4,19 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=../VERSION
 source "${ROOT_DIR}/VERSION"
-APP_PATH="${AGENTGAUGE_STAGE_DIR:-/Applications}/AgentGauge.app"
+STAGE_DIR_ENV="${NOUS_STAGE_DIR:-${AGENTGAUGE_STAGE_DIR:-}}"
+if [[ -n "${STAGE_DIR_ENV}" ]]; then
+  [[ -d "${STAGE_DIR_ENV}/Nous.app" ]] && APP_PATH="${STAGE_DIR_ENV}/Nous.app" || APP_PATH="${STAGE_DIR_ENV}/AgentGauge.app"
+elif [[ -d "/Applications/AgentGauge.app" ]]; then
+  APP_PATH="/Applications/AgentGauge.app"
+else
+  APP_PATH="/Applications/Nous.app"
+fi
 OUT_DIR="${ROOT_DIR}/Website/downloads"
 UPDATES_DIR="${ROOT_DIR}/Website/updates"
 
-if [ ! -d "${APP_PATH}" ]; then
-  echo "Error: ${APP_PATH} not found. Run Scripts/build_app.sh first." >&2
+if [ ! -d "${APP_PATH}" ] || [ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${APP_PATH}/Contents/Info.plist" 2>/dev/null || true)" != "com.kahlil.AgentGauge" ]; then
+  echo "Error: valid Nous bundle not found at ${APP_PATH}. Run Scripts/build_app.sh first." >&2
   exit 1
 fi
 
@@ -20,22 +27,23 @@ fi
 
 SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${APP_PATH}/Contents/Info.plist" 2>/dev/null || echo "${VERSION}")
 BUILD_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${APP_PATH}/Contents/Info.plist" 2>/dev/null || echo "${BUILD}")
-DMG_NAME="AgentGauge-v${SHORT_VERSION}-macOS.dmg"
+DMG_NAME="Nous-v${SHORT_VERSION}-macOS.dmg"
 DMG_PATH="${OUT_DIR}/${DMG_NAME}"
-EVERGREEN_DMG_PATH="${OUT_DIR}/AgentGauge-macOS.dmg"
+EVERGREEN_DMG_PATH="${OUT_DIR}/Nous-macOS.dmg"
 OTA_ZIP_PATH="${OUT_DIR}/AgentGauge-macOS.zip"
 VOL_NAME="Nous v${SHORT_VERSION}"
 
 echo "Packaging ${APP_PATH} (version=${SHORT_VERSION}, build=${BUILD_VERSION})..."
 codesign --verify --deep --strict "${APP_PATH}"
 
-STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agentgauge-dmg-stage.XXXXXX")"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nous-dmg-stage.XXXXXX")"
+OTA_STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nous-ota-stage.XXXXXX")"
 cleanup() {
-  rm -rf "${STAGE_DIR}"
+  rm -rf "${STAGE_DIR}" "${OTA_STAGE_DIR}"
 }
 trap cleanup EXIT
 
-cp -R "${APP_PATH}" "${STAGE_DIR}/AgentGauge.app"
+cp -R "${APP_PATH}" "${STAGE_DIR}/Nous.app"
 ln -s /Applications "${STAGE_DIR}/Applications"
 
 # One-click atomic helper inside DMG so legacy v1.1.0–v1.2.1 users can safely upgrade with rollback protection
@@ -43,19 +51,31 @@ cat > "${STAGE_DIR}/双击一键覆盖旧版.command" <<'HELPER'
 #!/usr/bin/env bash
 set -euo pipefail
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
-TARGET_APP="/Applications/AgentGauge.app"
-STAGE_APP="/Applications/.AgentGauge.dmg-stage.$$.app"
+EXPECTED_BID="com.kahlil.AgentGauge"
+if [ -e "/Applications/AgentGauge.app" ] || [ -L "/Applications/AgentGauge.app" ]; then
+  TARGET_APP="/Applications/AgentGauge.app"
+else
+  TARGET_APP="/Applications/Nous.app"
+fi
+if [ -e "${TARGET_APP}" ] || [ -L "${TARGET_APP}" ]; then
+  EXISTING_BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "${TARGET_APP}/Contents/Info.plist" 2>/dev/null || true)
+  if [ -L "${TARGET_APP}" ] || [ "${EXISTING_BID}" != "${EXPECTED_BID}" ]; then
+    echo "Refusing to overwrite foreign app at ${TARGET_APP} (${EXISTING_BID:-symlink/unknown})" >&2
+    exit 1
+  fi
+fi
+STAGE_APP="/Applications/.Nous.dmg-stage.$$.app"
 cleanup() { rm -rf "${STAGE_APP}" 2>/dev/null || true; }
 trap cleanup EXIT
 
 echo "正在准备并校验新版 Nous..."
 rm -rf "${STAGE_APP}" 2>/dev/null || true
-cp -R "${SRC_DIR}/AgentGauge.app" "${STAGE_APP}"
+cp -R "${SRC_DIR}/Nous.app" "${STAGE_APP}"
 /usr/bin/xattr -cr "${STAGE_APP}" 2>/dev/null || true
 codesign --verify --deep --strict "${STAGE_APP}"
 
 echo "正在关闭旧版进程并原子替换安装..."
-pkill -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" 2>/dev/null || true
+pkill -f "${TARGET_APP}/Contents/MacOS/AgentGauge" 2>/dev/null || true
 sleep 0.4
 
 SWAPPED=0
@@ -117,9 +137,9 @@ chmod +x "${STAGE_DIR}/双击一键覆盖旧版.command"
 mkdir -p "${OUT_DIR}" "${UPDATES_DIR}"
 hdiutil detach "/Volumes/${VOL_NAME}" -force >/dev/null 2>&1 || true
 
-# Remove stale versioned DMGs so repo/CDN stays lean while _redirects routes legacy filenames to AgentGauge-macOS.dmg
-find "${OUT_DIR}" -maxdepth 1 -name "AgentGauge-v*-macOS.dmg" ! -name "${DMG_NAME}" -delete 2>/dev/null || true
-rm -f "${DMG_PATH}" "${EVERGREEN_DMG_PATH}" "${OTA_ZIP_PATH}"
+# Remove stale versioned DMGs so repo/CDN stays lean while _redirects routes legacy filenames to Nous-macOS.dmg
+find "${OUT_DIR}" -maxdepth 1 \( -name "Nous-v*-macOS.dmg" -o -name "AgentGauge-v*-macOS.dmg" \) ! -name "${DMG_NAME}" -delete 2>/dev/null || true
+rm -f "${DMG_PATH}" "${EVERGREEN_DMG_PATH}" "${OTA_ZIP_PATH}" "${OUT_DIR}/AgentGauge-macOS.dmg"
 
 # 1. Build verified UDZO Installer DMG + Evergreen alias copy
 hdiutil create \
@@ -133,7 +153,8 @@ hdiutil verify "${DMG_PATH}"
 cp -f "${DMG_PATH}" "${EVERGREEN_DMG_PATH}"
 
 # 2. Build OTA Auto-Update Archive (.zip preserving macOS symlinks & code signature)
-ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OTA_ZIP_PATH}"
+cp -R "${APP_PATH}" "${OTA_STAGE_DIR}/AgentGauge.app"
+ditto -c -k --sequesterRsrc --keepParent "${OTA_STAGE_DIR}/AgentGauge.app" "${OTA_ZIP_PATH}"
 ZIP_SHA256=$(shasum -a 256 "${OTA_ZIP_PATH}" | awk '{print $1}')
 
 # 3. Cryptographically sign OTA Manifest (`Website/updates/latest.json`) with Ed25519 Private Key
@@ -180,7 +201,7 @@ let manifest: [String: Any] = [
     "notes": notes,
     "zipUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip",
     "fallbackZipUrl": "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
-    "dmgUrl": "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
+    "dmgUrl": "https://usage.komorebi.date/downloads/Nous-macOS.dmg",
     "sha256": sha256,
     "signature": sigB64
 ]

@@ -8,19 +8,33 @@ source "${ROOT_DIR}/VERSION"
 APP_NAME="AgentGauge"
 DISPLAY_NAME="Nous"
 BUNDLE_ID="com.kahlil.AgentGauge"
-INSTALL_DIR="${AGENTGAUGE_STAGE_DIR:-/Applications}"
-APP_BUNDLE="${INSTALL_DIR}/${APP_NAME}.app"
+STAGE_DIR_ENV="${NOUS_STAGE_DIR:-${AGENTGAUGE_STAGE_DIR:-}}"
+AGENTGAUGE_STAGE_DIR="${STAGE_DIR_ENV}"
+INSTALL_DIR="${STAGE_DIR_ENV:-/Applications}"
+if [[ -n "${STAGE_DIR_ENV}" ]]; then
+  APP_BUNDLE="${INSTALL_DIR}/Nous.app"
+elif [[ -e "/Applications/AgentGauge.app" || -L "/Applications/AgentGauge.app" ]]; then
+  EXISTING_BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "/Applications/AgentGauge.app/Contents/Info.plist" 2>/dev/null || true)
+  [[ ! -L "/Applications/AgentGauge.app" && "${EXISTING_BID}" == "${BUNDLE_ID}" ]] || { echo "Error: /Applications/AgentGauge.app bundle ID mismatch (${EXISTING_BID})" >&2; exit 1; }
+  APP_BUNDLE="/Applications/AgentGauge.app"
+else
+  if [[ -e "/Applications/Nous.app" || -L "/Applications/Nous.app" ]]; then
+    EXISTING_BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "/Applications/Nous.app/Contents/Info.plist" 2>/dev/null || true)
+    [[ ! -L "/Applications/Nous.app" && "${EXISTING_BID}" == "${BUNDLE_ID}" ]] || { echo "Error: /Applications/Nous.app belongs to another product (${EXISTING_BID})" >&2; exit 1; }
+  fi
+  APP_BUNDLE="/Applications/Nous.app"
+fi
 
 cd "${ROOT_DIR}"
 export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
 ACTIVE_SDK_VER="$(xcrun --sdk macosx --show-sdk-version)"
-echo "Building ${APP_NAME} & AgentGaugeCleanup (release, macOS SDK ${ACTIVE_SDK_VER})..."
-swift build -c release --product AgentGaugeApp -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
-swift build -c release --product AgentGaugeCleanup -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
+echo "Building NousApp & NousCleanup (release, macOS SDK ${ACTIVE_SDK_VER})..."
+swift build -c release --product NousApp -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
+swift build -c release --product NousCleanup -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}"
 
 BIN_DIR="$(swift build -c release --show-bin-path -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "${ACTIVE_SDK_VER}")"
-BIN_PATH="${BIN_DIR}/AgentGaugeApp"
-CLEANUP_PATH="${BIN_DIR}/AgentGaugeCleanup"
+BIN_PATH="${BIN_DIR}/NousApp"
+CLEANUP_PATH="${BIN_DIR}/NousCleanup"
 
 if [ ! -f "${BIN_PATH}" ] || [ ! -f "${CLEANUP_PATH}" ]; then
   echo "Error: Build outputs missing in ${BIN_DIR}"
@@ -47,9 +61,9 @@ fi
 if [[ -n "${AGENTGAUGE_STAGE_DIR:-}" ]]; then
   [[ -d "$INSTALL_DIR" && ! -e "$APP_BUNDLE" && ! -L "$APP_BUNDLE" ]] || exit 1
 else
-  pkill -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" || true
+  pkill -f "${APP_BUNDLE}/Contents/MacOS/AgentGauge" || true
   sleep 0.4
-  pkill -9 -f "/Applications/AgentGauge.app/Contents/MacOS/AgentGauge" || true
+  pkill -9 -f "${APP_BUNDLE}/Contents/MacOS/AgentGauge" || true
   sleep 0.2
   rm -rf "${APP_BUNDLE}"
 fi
@@ -59,6 +73,7 @@ mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Resources"
 cp "${BIN_PATH}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 cp "${CLEANUP_PATH}" "${APP_BUNDLE}/Contents/MacOS/AgentGaugeCleanup"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" "${APP_BUNDLE}/Contents/MacOS/AgentGaugeCleanup"
+ln -sfn "${APP_NAME}" "${APP_BUNDLE}/Contents/MacOS/Nous"
 cp "${ICON_ROOT}/AppIcon.icns" "${ROOT_DIR}/Resources/"{AppIcon.svg,AppIconDark.svg} "${APP_BUNDLE}/Contents/Resources/"
 cp -R "${ICON_ROOT}/NousIcons" "${APP_BUNDLE}/Contents/Resources/"
 if [[ -n "${NOUS_LOCAL_CABINET_FONT:-}" ]]; then
@@ -88,7 +103,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>${APP_NAME}</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundleExecutable</key>
     <string>${APP_NAME}</string>
     <key>CFBundleIconFile</key>
@@ -118,7 +133,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# Finder localizes the name only when the unlocalized display name matches the filename.
+# Keep the product name consistent for new and upgraded installations.
 for locale in zh_CN zh-Hans zh-Hant en; do
   localization="${APP_BUNDLE}/Contents/Resources/${locale}.lproj"
   mkdir -p "${localization}"

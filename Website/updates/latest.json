@@ -1,19 +1,18 @@
 {
-  "build" : 300,
-  "dmgUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg",
+  "build" : 301,
+  "dmgUrl" : "https://usage.komorebi.date/downloads/Nous-macOS.dmg",
   "fallbackZipUrl" : "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
   "notes" : [
-    "AgentGauge 现在叫 Nous。新名字和竖琴图标会出现在 Mac 上，原来的监控应用、账号、用量、余额和偏好继续保留。",
-    "设置默认使用顶部导航。「通用 → 设置导航」可以切换到侧边栏。选过侧边栏的用户会保留原布局。",
-    "概览里的套餐名牌排成一列。菜单栏把应用名称和套餐分成两行，长邮箱也能看清 Pro、Ultra 和倍率。",
-    "在「通用」点开 Dock 图标，可以选择喜欢的款式，或让它随版本更新。已选的图标不会被替换。",
-    "菜单栏开合与额度、花费切换更连贯。以后有新版时，Nous 会在打开设置时轻声提醒，由你决定何时安装。"
+    "更新后第一次打开设置、Token 花费或登录窗口时，Dock 会自动恢复你选的图标。再点一次已选款也能刷新，无需来回切换。",
+    "Dock 看板为套餐名称和倍数留出完整空间，不再把「AI Ultra 20×」挤成「… 20×」。",
+    "平时直接显示邮箱。检测到系统截图时，菜单栏、Dock 看板、设置和花费明细会临时显示动态编号，截图结束或取消后恢复。即时截屏和部分第三方工具可能来不及触发打码，分享前请检查截图。",
+    "「通用 → Dock 图标」新增星铃、暖绒和冰晶，与圣诞款排在一起。未固定图标时继续跟随版本，原来选的款式如果暂时下架，会保留选择并显示本版默认图标。"
   ],
-  "publishedAt" : "2026-12-21T12:48:06Z",
-  "sha256" : "ae5cb1f5518f747d6a06879e08c12ef95b88ded21f0e789baabbf120f6b0d215",
-  "signature" : "B7YKZEDP1Ko9zjlbBpgJ87qI1+4aBYVWfcLrbODs15/xcGGW2OiORX4Q5sKq9ghReuPkbO52OEovP3LNTNGSCQ==",
-  "title" : "v3.0.0 · 你好，Nous",
+  "publishedAt" : "2026-12-21T23:03:15Z",
+  "sha256" : "cc0419fb349a65e3dc6ec2b8bc20f32bbd0cacb3b2160ef5418732ff915dd0e0",
+  "signature" : "0O3qlGGxvmlgBNiNYAMcs2xSBfG3lD4/foML2aDHQxeXIuX10uMGSH7ru7FMRL/uYCiTfHWT+e+qyk8YUbanBQ==",
+  "title" : "v3.0.1 · Dock 图标、套餐名牌与截图隐私",
   "urgency" : "recommended",
-  "version" : "3.0.0",
+  "version" : "3.0.1",
   "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 }

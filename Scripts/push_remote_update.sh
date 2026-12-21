@@ -11,12 +11,20 @@ cd "${ROOT_DIR}"
 ./Scripts/build_app.sh
 ./Scripts/package_dmg.sh
 
-SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${AGENTGAUGE_STAGE_DIR:-/Applications}/AgentGauge.app/Contents/Info.plist")
+STAGE_DIR_ENV="${NOUS_STAGE_DIR:-${AGENTGAUGE_STAGE_DIR:-}}"
+if [[ -n "${STAGE_DIR_ENV}" ]]; then
+  [[ -d "${STAGE_DIR_ENV}/Nous.app" ]] && APP_PATH="${STAGE_DIR_ENV}/Nous.app" || APP_PATH="${STAGE_DIR_ENV}/AgentGauge.app"
+elif [[ -d "/Applications/AgentGauge.app" ]]; then
+  APP_PATH="/Applications/AgentGauge.app"
+else
+  APP_PATH="/Applications/Nous.app"
+fi
+SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${APP_PATH}/Contents/Info.plist")
 echo ""
 echo "✅ 本地构建与 Ed25519 远程推送清单已就绪: v${SHORT_VERSION}"
 echo "   • OTA 清单: Website/updates/latest.json"
 echo "   • OTA 更新包: Website/downloads/AgentGauge-macOS.zip"
-echo "   • 安装镜像: Website/downloads/AgentGauge-v${SHORT_VERSION}-macOS.dmg & AgentGauge-macOS.dmg"
+echo "   • 安装镜像: Website/downloads/Nous-v${SHORT_VERSION}-macOS.dmg & Nous-macOS.dmg"
 
 if [[ "${1:-}" == "--publish" ]]; then
   echo "🛡️  正在执行发布前强制门禁（未通过将中止上传与部署）..."
@@ -26,15 +34,15 @@ if [[ "${1:-}" == "--publish" ]]; then
   echo "🚀 正在发布 GitHub Release (${TAG})..."
   if gh release view "${TAG}" >/dev/null 2>&1; then
     gh release upload "${TAG}" \
-      "Website/downloads/AgentGauge-v${SHORT_VERSION}-macOS.dmg" \
-      "Website/downloads/AgentGauge-macOS.dmg" \
+      "Website/downloads/Nous-v${SHORT_VERSION}-macOS.dmg" \
+      "Website/downloads/Nous-macOS.dmg" \
       "Website/downloads/AgentGauge-macOS.zip" \
       "Website/updates/latest.json" \
       --clobber
   else
     gh release create "${TAG}" \
-      "Website/downloads/AgentGauge-v${SHORT_VERSION}-macOS.dmg" \
-      "Website/downloads/AgentGauge-macOS.dmg" \
+      "Website/downloads/Nous-v${SHORT_VERSION}-macOS.dmg" \
+      "Website/downloads/Nous-macOS.dmg" \
       "Website/downloads/AgentGauge-macOS.zip" \
       "Website/updates/latest.json" \
       --title "Nous ${TAG}" \

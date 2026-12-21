@@ -203,7 +203,52 @@ func prepareArtwork(from file: URL, entry: Catalog.Entry) -> PreparedArtwork {
     )
 }
 
-func raster(_ artwork: PreparedArtwork, size: Int, tile: Bool) throws -> Data {
+// Reuse the original holly as an independently scaled layer. The clip is in
+// the Christmas master's 2048-unit, top-left coordinate system.
+func drawHolly(from image: NSImage, in frame: NSRect) {
+    let context = NSGraphicsContext.current!.cgContext
+    context.saveGState()
+    defer { context.restoreGState() }
+    let scale: CGFloat = 1.9
+    let anchor = CGPoint(x: 1187, y: 1519)
+    let unit = frame.width / 2048
+    context.translateBy(x: frame.minX + anchor.x * unit, y: frame.maxY - anchor.y * unit)
+    context.scaleBy(x: unit * scale, y: -unit * scale)
+    // Follow the slope of the lyre and keep the left leaf below the strings.
+    context.rotate(by: -.pi / 30)
+    context.translateBy(x: -anchor.x, y: -anchor.y)
+
+    let sprig = CGMutablePath()
+    func curve(_ cx: CGFloat, _ cy: CGFloat, _ x: CGFloat, _ y: CGFloat) {
+        sprig.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
+    }
+    sprig.move(to: CGPoint(x: 1064, y: 1424))
+    curve(1104, 1442, 1126, 1423)
+    curve(1141, 1462, 1174, 1454)
+    curve(1193, 1453, 1203, 1436)
+    curve(1242, 1446, 1258, 1393)
+    curve(1289, 1416, 1330, 1389)
+    curve(1309, 1431, 1328, 1465)
+    curve(1277, 1474, 1284, 1521)
+    curve(1244, 1509, 1217, 1531)
+    sprig.addArc(center: CGPoint(x: 1210, y: 1553), radius: 23, startAngle: -1.28, endAngle: 3.42, clockwise: false)
+    sprig.addArc(center: CGPoint(x: 1163, y: 1541), radius: 23, startAngle: 0.24, endAngle: 3.88, clockwise: false)
+    curve(1128, 1522, 1110, 1529)
+    curve(1106, 1492, 1071, 1486)
+    curve(1084, 1458, 1064, 1424)
+    sprig.closeSubpath()
+
+    context.setShadow(offset: CGSize(width: 4 * unit, height: -10 * unit), blur: 14 * unit)
+    context.beginTransparencyLayer(auxiliaryInfo: nil)
+    context.addPath(sprig)
+    context.clip()
+    context.translateBy(x: 0, y: 2048)
+    context.scaleBy(x: 1, y: -1)
+    image.draw(in: NSRect(x: 0, y: 0, width: 2048, height: 2048))
+    context.endTransparencyLayer()
+}
+
+func raster(_ artwork: PreparedArtwork, size: Int, tile: Bool, holly: Bool) throws -> Data {
     let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil,
         pixelsWide: size,
@@ -227,19 +272,24 @@ func raster(_ artwork: PreparedArtwork, size: Int, tile: Bool) throws -> Data {
         let radius = rect.width * 0.225
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
     }
+    let image: NSImage
+    let drawRect: NSRect
     switch artwork {
-    case .original(let image):
-        image.draw(in: rect)
-    case .transformed(let image, let canvasWidth, let canvasHeight, let cropX, let cropYBottomUp, let cropSize):
+    case .original(let source):
+        image = source
+        drawRect = rect
+    case .transformed(let source, let canvasWidth, let canvasHeight, let cropX, let cropYBottomUp, let cropSize):
+        image = source
         let factor = rect.width / CGFloat(cropSize)
-        let drawRect = NSRect(
+        drawRect = NSRect(
             x: rect.minX - CGFloat(cropX) * factor,
             y: rect.minY - CGFloat(cropYBottomUp) * factor,
             width: CGFloat(canvasWidth) * factor,
             height: CGFloat(canvasHeight) * factor
         )
-        image.draw(in: drawRect)
     }
+    image.draw(in: drawRect)
+    if holly { drawHolly(from: image, in: drawRect) }
     return rep.representation(using: .png, properties: [:])!
 }
 
@@ -265,12 +315,15 @@ for entry in catalog.icons where entry.id != "classic" {
         let id = entry.id
         let file = source.appendingPathComponent(id + ".jpg")
         let artwork = prepareArtwork(from: file, entry: entry)
-        try raster(artwork, size: 512, tile: true).write(to: icons.appendingPathComponent(id + ".png"))
-        try raster(artwork, size: 128, tile: true).write(to: thumbnails.appendingPathComponent(id + ".png"))
+        func render(_ size: Int, tile: Bool = true) throws -> Data {
+            try raster(artwork, size: size, tile: tile, holly: id == "christmas")
+        }
+        try render(512).write(to: icons.appendingPathComponent(id + ".png"))
+        try render(128).write(to: thumbnails.appendingPathComponent(id + ".png"))
         guard id == catalog.defaultIcon else { return }
 
         // Icon Composer applies its own continuous corner mask and inset. Do not apply either twice.
-        try raster(artwork, size: 1024, tile: false).write(to: composer.appendingPathComponent("Assets/Artwork.png"))
+        try render(1024, tile: false).write(to: composer.appendingPathComponent("Assets/Artwork.png"))
         let definition = """
         {
           "fill": {"solid": "srgb:0,0,0,1"},
@@ -286,7 +339,7 @@ for entry in catalog.icons where entry.id != "classic" {
         for size in [16, 32, 128, 256, 512] {
             for scale in [1, 2] {
                 let name = "icon_\(size)x\(size)\(scale == 2 ? "@2x" : "").png"
-                try raster(artwork, size: size * scale, tile: true).write(to: iconSet.appendingPathComponent(name))
+                try render(size * scale).write(to: iconSet.appendingPathComponent(name))
             }
         }
     }

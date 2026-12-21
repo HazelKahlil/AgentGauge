@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Atomic single-source-of-truth version synchronizer & parity checker for AgentGauge.
+# Atomic single-source-of-truth version synchronizer & parity checker for Nous.
 # Validates ALL target files in memory before writing a single byte (and writes VERSION last!).
 # Usage:
 #   ./Scripts/sync_version.sh --check          # Read-only parity check against ./VERSION
@@ -62,7 +62,7 @@ RULES: list[tuple[str, list[tuple[str, str, int]]]] = [
         (r'(data-i18n="hero\.eyebrow"><b>v)[0-9]+\.[0-9]+\.[0-9]+(</b>)', rf'\g<1>{ver}\g<2>', 1),
         (r'(assets/shots/settings\.png\?v=)[0-9]+\.[0-9]+\.[0-9]+', rf'\g<1>{ver}', 1),
         (r'(alt="Nous v)[0-9]+\.[0-9]+\.[0-9]+( settings window")', rf'\g<1>{ver}\g<2>', 1),
-        (r'(fileName:\s*"AgentGauge-v)[0-9]+\.[0-9]+\.[0-9]+(-macOS\.dmg")', rf'\g<1>{ver}\g<2>', 1),
+        (r'(fileName:\s*"Nous-v)[0-9]+\.[0-9]+\.[0-9]+(-macOS\.dmg")', rf'\g<1>{ver}\g<2>', 1),
         (r'(version:\s*")[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 1),
         (r'(js/(?:i18n|liquid|app)\.js\?v=)[0-9]+\.[0-9]+\.[0-9]+', rf'\g<1>{ver}', 3),
     ]),
@@ -75,15 +75,15 @@ RULES: list[tuple[str, list[tuple[str, str, int]]]] = [
         (r'(img\.shields\.io/badge/release-v)[0-9]+\.[0-9]+\.[0-9]+(-)', rf'\g<1>{ver}\g<2>', 1),
         (r'(alt="Release v)[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 1),
         (r"(## What's New in v)[0-9]+\.[0-9]+\.[0-9]+", rf'\g<1>{ver}', 1),
-        (r'(AgentGauge-macOS\.dmg\)\s*\(`v)[0-9]+\.[0-9]+\.[0-9]+(`)', rf'\g<1>{ver}\g<2>', 1),
+        (r'(Nous-macOS\.dmg\)\s*\(`v)[0-9]+\.[0-9]+\.[0-9]+(`)', rf'\g<1>{ver}\g<2>', 1),
     ]),
     ("README.zh-CN.md", [
         (r'(img\.shields\.io/badge/版本-v)[0-9]+\.[0-9]+\.[0-9]+(-)', rf'\g<1>{ver}\g<2>', 1),
         (r'(alt="Release v)[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 1),
         (r'(## v)[0-9]+\.[0-9]+\.[0-9]+( 更新亮点)', rf'\g<1>{ver}\g<2>', 1),
-        (r'(AgentGauge-macOS\.dmg\)\s*（`v)[0-9]+\.[0-9]+\.[0-9]+(`)', rf'\g<1>{ver}\g<2>', 1),
+        (r'(Nous-macOS\.dmg\)\s*（`v)[0-9]+\.[0-9]+\.[0-9]+(`)', rf'\g<1>{ver}\g<2>', 1),
     ]),
-    ("Sources/AgentGaugeCore/UpdateManager.swift", [
+    ("Sources/NousCore/UpdateManager.swift", [
         (r'(\["CFBundleShortVersionString"\]\s+as\?\s+String\)\s*\?\?\s*")[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 1),
         (r'(if let raw = Bundle\.main\.infoDictionary\?\["CFBundleVersion"\] as\? String, let n = Int\(raw\) \{\s*return n\s*\}\s*return\s+)[0-9]+', rf'\g<1>{build}', 1),
     ]),
@@ -123,7 +123,7 @@ if check_only:
     raise SystemExit(0)
 
 # Phase 2: Atomic write (targets first, VERSION committed LAST so an interrupted run never leaves VERSION ahead!)
-print(f"Syncing AgentGauge repository metadata to v{ver} (build {build})...")
+print(f"Syncing Nous repository metadata to v{ver} (build {build})...")
 for p, rel_path, original, updated in planned:
     if updated != original:
         tmp = p.with_suffix(p.suffix + ".tmp")

@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Website/assets/icons/agentgauge-dark.png" />
-    <img src="Website/assets/icons/agentgauge.png" width="116" height="116" alt="Nous 图标" />
+    <source media="(prefers-color-scheme: dark)" srcset="Website/assets/icons/nous-dark.png" />
+    <img src="Website/assets/icons/nous.png" width="116" height="116" alt="Nous 图标" />
   </picture>
   <h1>Nous</h1>
   <p>
@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v3.0.0-141413?style=flat-square" alt="Release v3.0.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v3.0.1-141413?style=flat-square" alt="Release v3.0.1" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://usage.komorebi.date/?lang=zh">产品官网</a> · <a href="https://usage.komorebi.date/?lang=zh#changelog">更新日志</a> · <a href="https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg">下载安装包</a>
+    <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://usage.komorebi.date/?lang=zh">产品官网</a> · <a href="https://usage.komorebi.date/?lang=zh#changelog">更新日志</a> · <a href="https://usage.komorebi.date/downloads/Nous-macOS.dmg">下载安装包</a>
   </p>
 
   <br />
@@ -64,7 +64,17 @@
 
 ---
 
-## v3.0.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v3.0.1 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+
+**更新后打开设置，Dock 自动恢复你选的图标。** 打开 Token 花费、登录窗口或重新点选同一款时，也会重新应用图标。
+
+- **截图隐私。** 平时直接显示邮箱。检测到系统截图时，菜单栏、Dock 看板、设置和花费明细会临时显示动态编号，截图结束或取消后恢复。即时截屏和部分第三方工具可能来不及触发打码，分享前请检查截图。
+- **四款圣诞图标排在一起。** 在「通用 → Dock 图标」里可以找到圣诞、星铃、暖绒和冰晶。没有固定图标的用户继续跟随版本。
+
+<details>
+<summary>往期更新</summary>
+
+**v3.0.0**
 
 **AgentGauge 现在叫 Nous。** 竖琴是它的新标志。升级后，原来的监控应用、账号、用量、余额和偏好都会保留，无需重新配置。
 
@@ -73,9 +83,6 @@
 - **换一枚 Dock 图标。** 在「通用」里点开图标名称，预览并选择 23 款图标。这一版默认用圣诞款。选定一款后，后续更新会保留你的选择。
 - **切换更连贯。** 菜单栏面板从图标下方展开，再次点击即可收起。切换额度、花费和统计时段时，内容与数字一起过渡。
 - **自己决定何时更新。** 开启自动检查后，如发现新版满三天仍未安装，打开设置概览时会看到一张提醒卡。可以稍后再看，同一版本一周最多提醒一次。
-
-<details>
-<summary>往期更新</summary>
 
 - **多账号切换无损保留、Codex 官方主页对齐、全模型 100% 计费覆盖与 `O(1)` 极速引擎（`v2.2.1`）**：毫秒级识别 ChatGPT / Codex、Antigravity、Claude Code、Gemini CLI、Grok 与 WorkBuddy 账号切换（切至未消耗新号即刻识别置顶，旧号历史花费与付费套餐等级永久保留累加）；新增 Codex 官方个人主页每日/累计用量对齐，找回轮转与跨端历史消耗且零重算；补齐全部 16 类客户端与新模型牌价折算（Codex 历史按日模型拆解、Hermes `cache_read_tokens` 完整找回、Grok 轮次折算、Kimi `config.toml` 默认模型关联、Antigravity 内部模型别名与 WorkBuddy MiMo/混元模型），菜单栏「按账号」同步并列展示 Token 与金额；引入启动快照预热（零转圈秒开）、后台五档时间跨度预构建（`0.001 ms` `O(1)` 切换）、纯 POSIX `opendir/readdir` `35 ms` 极速热扫、零分配全局鼠标监听与全账本 `0600` 权限保护。
 - **60 款精选轻量矢量菜单栏图标、纯 AppKit 侧边快选、零延迟切换与全入口醒目更新提示（`v2.2.0`）**：内置 60 款手工精选单色矢量 SVG 模板图标（含专属冒热气咖啡壶）与默认液态量规，支持任意导入自定义图标及「小 / 标准 / 大」实时比例切换；右键顶部图标展开纯 AppKit 视觉面板（6×2 常用快选 + 实时比例条 + 侧边展开 8×8 零滚动矩阵，单击即时预览、双击关闭），设置页统一改为右侧锚定弹窗；补全左上角原生 `AgentGauge` 应用菜单（含动态「检查更新…」）、版本号旁交互状态胶囊、设置与菜单栏高亮更新横幅及顶部珊瑚红更新点；彻底根治 `@Published` `willSet` 点击不换与悬停卡顿，采用赋值后同步 `didChange` + `@2x` 预着色 `CGImage` 脏矩形局部重绘（悬停 `< 0.1ms`，全量绘制提速 3.1 倍）。
@@ -108,18 +115,20 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg)（`v3.0.0`，Apple Silicon）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg)（`v3.0.1`，Apple Silicon）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash
   curl -fsSL https://usage.komorebi.date/install.sh | bash
   ```
 
-1. 打开 `AgentGauge-macOS.dmg`，将 **Nous**（`AgentGauge.app`） 拖入 `/Applications`（若从 `v1.1–v1.2.1` 旧版升级，也可直接双击镜像内的 `双击一键覆盖旧版.command`；升至 `v1.3.0+` 后均支持菜单栏一键远程推送更新）。
-2. 首次启动时按系统提示授予一次 **辅助功能（Accessibility）** 权限（仅用于判断鼠标当前悬停在哪个 Dock 图标上）。
+旧版会在原位置升级，安装路径可能仍为 `/Applications/AgentGauge.app`。Nous 沿用原应用标识、数据目录和签名更新包结构，保留账号、用量与设置。
+
+1. 打开 `Nous-macOS.dmg`，将 **Nous**（`Nous.app`） 拖入 `/Applications`（若从 `v1.1–v1.2.1` 旧版升级，也可直接双击镜像内的 `双击一键覆盖旧版.command`；升至 `v1.3.0+` 后均支持菜单栏一键远程推送更新）。
+2. 首次启动时按系统提示授予一次 **辅助功能（Accessibility）** 权限，以便识别 Dock 悬停。
 3. *(可选)* 若首次打开时遇到 macOS Gatekeeper 开发者验证提示，可在「系统设置 → 隐私与安全性」中点击**仍要打开**，或在终端执行：
    ```bash
-   xattr -cr /Applications/AgentGauge.app
+   xattr -cr /Applications/Nous.app
    ```
 
 ### 方式二：从源码编译
@@ -127,10 +136,10 @@
 环境要求：**macOS 26 Tahoe 或更新版本**，已安装 **Swift 6.0 / Xcode Command Line Tools**：
 
 ```bash
-git clone https://github.com/HazelKahlil/AgentGauge.git
-cd AgentGauge
+git clone https://github.com/HazelKahlil/AgentGauge.git Nous
+cd Nous
 
-# 编译 Release 版本并安装至 /Applications/AgentGauge.app
+# 编译 Release 版本并安装至 /Applications/Nous.app
 ./Scripts/build_app.sh
 
 # 打包可分发的 DMG 安装镜像（输出至 Website/downloads/）
@@ -153,33 +162,33 @@ cd AgentGauge
 - **耗尽速率预测（Burn-Rate Forecast）**：针对报告真实周期长度的限额窗口自动估算预计耗尽剩余时间，在菜单栏、悬停卡片与详情页提前预警。
 - **按需本地通知预警（默认关闭）**：支持低额度阈值、额度满血重置恢复、连续探测失败与官方服务故障四类去重提醒。
 - **零泄密凭据保险箱与脱敏连接诊断**：API Key / 网关地址 / 会话 Cookie 独立保存于 `0600` 本地文件；详情页可一键复制自动抹除 Token、Authorization 与邮箱的诊断报告。
-- **脚本友好 CLI 输出**：`AgentGauge --json [--agent <id>]` 或 `AgentGaugeProbe --json [--agent <id>]` 零网络秒级输出最新非敏感额度快照，方便接入 tmux、SketchyBar 与终端状态栏。
+- **脚本友好 CLI 输出**：`/Applications/Nous.app/Contents/MacOS/Nous --json [--agent <id>]` 或 `NousProbe --json [--agent <id>]` 零网络秒级输出最新非敏感额度快照，方便接入 tmux、SketchyBar 与终端状态栏。
 
 ---
 
 ## 隐私边界与架构审计
 
-AgentGauge 从底层设计上坚持 **100% 本地运行、源码完全可审计**：
+Nous 从底层设计上坚持 **100% 本地运行、源码完全可审计**：
 
-| 安全关切 | AgentGauge 的实现边界 | 对应源码路径 |
+| 安全关切 | Nous 的实现边界 | 对应源码路径 |
 | :--- | :--- | :--- |
-| **零云端同步 · 零遥测上报** | 无需注册 AgentGauge 账号，不接入任何第三方统计 SDK，不向任何外部服务器上传配额或凭证。 | `Sources/AgentGaugeCore/Providers/` |
-| **为什么需要辅助功能权限？** | 仅通过 `AXUIElement` 检测鼠标当前悬停在哪个 Dock 图标上；绝不读取屏幕画面、键盘输入或其他窗口内容。 | `Sources/AgentGaugeCore/AgentGaugeStore.swift` |
-| **绝不永久修改应用图标** | 液态水位为实时 GPU 图块叠加层（Metal 单帧约 `1.7 ms`），不改动原 `.app` 包内资源；退出即刻复原，并内置 `AgentGaugeCleanup` 守护进程防止异常退出残留。 | `Sources/CNativeDockTile/` · `Sources/AgentGaugeCleanup/` |
-| **离开视线即零占用** | 仅在指针悬停 Dock 时运行渲染循环；鼠标移开后立即挂起休眠。 | `Sources/AgentGaugeCore/` |
+| **零云端同步 · 零遥测上报** | 无需注册 Nous 账号，不接入任何第三方统计 SDK，不向任何外部服务器上传配额或凭证。 | `Sources/NousCore/Providers/` |
+| **为什么需要辅助功能权限？** | Nous 用辅助功能判断指针悬停在哪个 Dock 图标上。在系统允许时，Nous 还会识别截图快捷键，以便临时隐藏邮箱。不会保存按键内容或截取屏幕图像。 | `Sources/NousCore/NousStore.swift` |
+| **绝不永久修改应用图标** | 液态水位为实时 GPU 图块叠加层（Metal 单帧约 `1.7 ms`），不改动原 `.app` 包内资源；退出即刻复原，并内置 `NousCleanup` 守护进程防止异常退出残留。 | `Sources/CNativeDockTile/` · `Sources/NousCleanup/` |
+| **离开视线即零占用** | 仅在指针悬停 Dock 时运行渲染循环；鼠标移开后立即挂起休眠。 | `Sources/NousCore/` |
 
 ---
 
 ## 目录结构
 
 ```text
-AgentGauge/
+Nous/
 ├── Sources/
 │   ├── CNativeDockTile/      # macOS 原生 Dock 图块底层桥接
-│   ├── AgentGaugeCore/       # 16-bit 半精度 Metal 液态着色器、状态存储与 90 款服务 Provider / 监控引擎
-│   ├── AgentGaugeApp/        # 菜单栏全局看板 (MenuBarPopoverView)、悬停卡片与设置工作台
-│   ├── AgentGaugeCleanup/    # 崩溃安全的原生 Dock 图标自动还原守护进程
-│   └── AgentGaugeProbe/      # 命令行诊断与图块渲染校验工具
+│   ├── NousCore/       # 16-bit 半精度 Metal 液态着色器、状态存储与 90 款服务 Provider / 监控引擎
+│   ├── NousApp/        # 菜单栏全局看板 (MenuBarPopoverView)、悬停卡片与设置工作台
+│   ├── NousCleanup/    # 崩溃安全的原生 Dock 图标自动还原守护进程
+│   └── NousProbe/      # 命令行诊断与图块渲染校验工具
 ├── Website/                  # 中英双语产品官网与 WebGL 实时液态着色器移植版 (usage.komorebi.date)
 ├── Promo/                    # Remotion 62 秒 1080p 产品宣传片工程
 └── Scripts/                  # Release 构建脚本 (build_app.sh) 与 DMG 打包脚本 (package_dmg.sh)

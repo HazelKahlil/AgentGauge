@@ -1,6 +1,6 @@
 /*
  * AgentGauge · Liquid Glass tile renderer (WebGL port of the native Metal shader)
- * Mirrors Sources/AgentGaugeCore/Rendering/NativeIconRenderer.swift:
+ * Mirrors Sources/NousCore/Rendering/NativeIconRenderer.swift:
  *  - dual wave surface + inertial tilt + ripple
  *  - refraction / chromatic dispersion / caustics / crest highlight
  *  - 24 refracting bubbles

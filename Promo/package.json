@@ -1,10 +1,10 @@
 {
-  "name": "agentgauge-promo",
+  "name": "nous-promo",
   "version": "1.0.0",
   "private": true,
   "scripts": {
     "studio": "remotion studio",
-    "render": "remotion render AgentGaugePromo out/AgentGauge-Promo.mp4"
+    "render": "remotion render NousPromo out/Nous-Promo.mp4"
   },
   "dependencies": {
     "@remotion/cli": "4.0.545",

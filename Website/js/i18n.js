@@ -1,4 +1,4 @@
-/* AgentGauge website · bilingual copy (zh / en) */
+/* Nous website · bilingual copy (zh / en) */
 window.AG_I18N = {
   en: {
     "meta.title": "Nous — Your AI quota & token spend, as clear as water",
@@ -14,7 +14,7 @@ window.AG_I18N = {
     "nav.download": "Download",
     "lang.switch": "中文",
 
-    "hero.eyebrow": "<b>v3.0.0</b> · macOS Tahoe · Open Source",
+    "hero.eyebrow": "<b>v3.0.1</b> · macOS Tahoe · Open Source",
     "hero.title": "<em>Hello,</em> Nous",
     "hero.formerName": "Formerly Agent Gauge",
     "hero.sub": "Nous turns every AI tool in your Dock into a living liquid gauge — paired with a 100% local multi-account Token Spend ledger across 16 client families and 60 curated vector menu bar icons. Supports Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek and 90 mainstream AI services &amp; gateways.",
@@ -59,7 +59,7 @@ window.AG_I18N = {
     "feat.ledger.t": "Multi-account persistent spend ledger (16 clients)",
     "feat.ledger.d": "Scans rotated Codex SQLite backups, closed Antigravity WAL DBs, Claude Code, Gemini CLI, Grok, WorkBuddy & 10 more families — preserving history across account switches with 100% model pricing, strict zero double-counting, and a 16-week Braun quantile heatmap & audit sheet.",
     "feat.ops.t": "44 status feeds, alerts & --json CLI",
-    "feat.ops.d": "Live outage aggregation across 44 official feeds, burn-rate exhaustion alerts, and zero-network AgentGauge --json output for tmux & SketchyBar.",
+    "feat.ops.d": "Live outage aggregation across 44 official feeds, burn-rate exhaustion alerts, and zero-network Nous --json output for tmux & SketchyBar.",
     "feat.dodge.t": "The number gets out of the way",
     "feat.dodge.d": "When water runs low, the badge glides to the top corner so it never hides the icon.",
     "feat.settings.t": "Five tabs, one place to check your apps",
@@ -83,7 +83,7 @@ window.AG_I18N = {
     "mbi.dark": "Dark",
     "mbi.light": "Light",
 
-    "film.eyebrow": "The film · v3.0.0",
+    "film.eyebrow": "The film · v3.0.1",
     "film.title": "Nous in <em>62 seconds.</em>",
     "film.desc": "Every frame was rendered by the app itself — real Metal tiles, real windows.",
 
@@ -99,7 +99,7 @@ window.AG_I18N = {
     "how.eyebrow": "Get started",
     "how.title": "Three steps. <em>Then forget about it.</em>",
     "how.1.t": "Install & allow Accessibility",
-    "how.1.d": "macOS asks once. Nous uses it only to know which Dock icon is under your cursor.",
+    "how.1.d": "Allow Nous to identify the Dock icon under your pointer.",
     "how.2.t": "Choose your apps",
     "how.2.d": "Toggle the AI tools you use. Signed-in apps are detected automatically.",
     "how.3.t": "Just hover",
@@ -124,7 +124,7 @@ window.AG_I18N = {
     "faq.q2": "Do I need to sign in again?",
     "faq.a2": "Usually not. Nous reads the sign-in state your apps already keep on your Mac. A few services need a one-time web connection, and the app will tell you which.",
     "faq.q3": "Why does it ask for Accessibility permission?",
-    "faq.a3": "To detect which Dock icon your cursor is hovering. It doesn’t read your screen, type for you or watch other apps.",
+    "faq.a3": "Nous identifies the Dock icon under your pointer. When permitted, it also detects screenshot shortcuts to temporarily hide your email. It does not record keystrokes or capture your screen.",
     "faq.q4": "Will it slow my Mac down?",
     "faq.a4": "No. Tiles render on the GPU in about 1.7 ms per frame, and only while you hover. Otherwise Nous stays idle.",
     "faq.q5": "Does it change my app icons permanently?",
@@ -136,11 +136,11 @@ window.AG_I18N = {
     "faq.q8": "Can I customize the top menu bar icon and its size?",
     "faq.a8": "Yes. Right-click the Nous icon in the menu bar or open Settings → Appearance → Menu Bar to choose from the Default Liquid Vessel, 60 preset icons, or imported local icons (SVG / PNG / JPG / ICNS), all displayed at a fixed 20pt size.",
     "faq.q9": "Can I pipe quota data into tmux, SketchyBar, or terminal scripts?",
-    "faq.a9": "Yes. Run /Applications/AgentGauge.app/Contents/MacOS/AgentGauge --json (optionally with --agent=claude) to print a zero-network cached JSON snapshot in milliseconds — alongside 44 official service status feeds, burn-rate exhaustion projections, and optional local macOS alert notifications.",
+    "faq.a9": "Yes. Run /Applications/Nous.app/Contents/MacOS/Nous --json (optionally with --agent=claude) to print a zero-network cached JSON snapshot in milliseconds — alongside 44 official service status feeds, burn-rate exhaustion projections, and optional local macOS alert notifications.",
 
     "cta.title": "Put your AI quota<br><em>in the Dock.</em>",
     "cta.sub": "Free your attention for the work that matters.",
-    "cta.btn": "Download for macOS · v3.0.0",
+    "cta.btn": "Download for macOS · v3.0.1",
     "cta.gh": "Star on GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe or later · 100% Free & Open Source",
 
@@ -167,7 +167,7 @@ window.AG_I18N = {
     "nav.download": "下载",
     "lang.switch": "EN",
 
-    "hero.eyebrow": "<b>v3.0.0</b> · macOS Tahoe · 开源项目",
+    "hero.eyebrow": "<b>v3.0.1</b> · macOS Tahoe · 开源项目",
     "hero.title": "<em>你好，</em>Nous",
     "hero.formerName": "原名 Agent Gauge",
     "hero.sub": "Nous 把 Dock 里的每个 AI 工具变成流动的液态仪表，同时内置覆盖 16 类客户端的 100% 本地多账号 Token 花费账本与 60 款精选矢量菜单栏图标。Claude、Codex、Grok Build (Cursor)、Antigravity、DeepSeek 等 90 款主流服务与自建网关，一目了然。",
@@ -212,7 +212,7 @@ window.AG_I18N = {
     "feat.ledger.t": "多账号持久化计费账本与透明审计窗（16 类客户端）",
     "feat.ledger.d": "无遗漏回补 Codex 历史 SQLite 备份库与关闭态 Antigravity WAL 数据库，覆盖 Claude Code、Gemini CLI、Grok、WorkBuddy 等 16 类客户端；切换账号永不丢历史、全模型 100% 计费且零重算，附近 16 周 Braun 分位热力图与透明审计窗。",
     "feat.ops.t": "44 官方状态源、本地预警与 --json CLI",
-    "feat.ops.d": "实时聚合 44 个官方状态页故障通报、低额度与恢复本地提醒（默认关闭），并提供零网络毫秒级 AgentGauge --json 输出接入 tmux 与 SketchyBar。",
+    "feat.ops.d": "实时聚合 44 个官方状态页故障通报、低额度与恢复本地提醒（默认关闭），并提供零网络毫秒级 Nous --json 输出接入 tmux 与 SketchyBar。",
     "feat.dodge.t": "低水位，数字自动避让",
     "feat.dodge.d": "余量越少，徽标越会滑向顶部角落，永远不遮挡图标本身。",
     "feat.settings.t": "五个分区，一眼看清用量",
@@ -236,7 +236,7 @@ window.AG_I18N = {
     "mbi.dark": "深色",
     "mbi.light": "浅色",
 
-    "film.eyebrow": "宣传片 · v3.0.0",
+    "film.eyebrow": "宣传片 · v3.0.1",
     "film.title": "<em>62 秒</em>，看懂 Nous。",
     "film.desc": "每一帧都由应用自身渲染——真实的 Metal 图块，真实的系统窗口。",
 
@@ -252,7 +252,7 @@ window.AG_I18N = {
     "how.eyebrow": "开始使用",
     "how.title": "三步上手，<em>然后忘掉它。</em>",
     "how.1.t": "安装并授权辅助功能",
-    "how.1.d": "系统只会询问一次。Nous 仅用它判断鼠标悬停在哪个 Dock 图标上。",
+    "how.1.d": "允许 Nous 识别鼠标悬停的 Dock 图标。",
     "how.2.t": "勾选你的应用",
     "how.2.d": "打开你常用的 AI 工具，已登录的应用会被自动识别。",
     "how.3.t": "悬停即可",
@@ -277,7 +277,7 @@ window.AG_I18N = {
     "faq.q2": "需要重新登录账号吗？",
     "faq.a2": "通常不需要。Nous 读取各应用在本机已保存的登录状态；少数服务需要一次性网页连接，应用内会明确提示。",
     "faq.q3": "为什么需要辅助功能权限？",
-    "faq.a3": "仅用于判断鼠标悬停在哪个 Dock 图标上。它不会读取屏幕内容、代替你输入，也不会监视其他应用。",
+    "faq.a3": "Nous 用辅助功能判断指针悬停在哪个 Dock 图标上。在系统允许时，Nous 还会识别截图快捷键，以便临时隐藏邮箱。不会保存按键内容或截取屏幕图像。",
     "faq.q4": "会拖慢我的 Mac 吗？",
     "faq.a4": "不会。图块在 GPU 上每帧约 1.7 毫秒完成渲染，且只在悬停时运行，其余时间完全静止。",
     "faq.q5": "会永久修改应用图标吗？",
@@ -289,11 +289,11 @@ window.AG_I18N = {
     "faq.q8": "顶部菜单栏图标和大小可以自定义吗？",
     "faq.a8": "可以。右键点击顶部菜单栏中的 Nous 图标，或前往「设置 → 外观 → 菜单栏」，即可选择默认液态量规、60 款预设图标或导入本地图标（SVG / PNG / JPG / ICNS），图标尺寸固定为 20pt。",
     "faq.q9": "支持接入 tmux、SketchyBar 或命令行脚本吗？",
-    "faq.a9": "支持。在终端运行 /Applications/AgentGauge.app/Contents/MacOS/AgentGauge --json（可加 --agent=claude 过滤）即可零网络毫秒级输出本地缓存的 JSON 配额快照；同时应用内置 44 个官方状态页故障监控、耗尽速率预测与可选本地通知提醒。",
+    "faq.a9": "支持。在终端运行 /Applications/Nous.app/Contents/MacOS/Nous --json（可加 --agent=claude 过滤）即可零网络毫秒级输出本地缓存的 JSON 配额快照；同时应用内置 44 个官方状态页故障监控、耗尽速率预测与可选本地通知提醒。",
 
     "cta.title": "把 AI 额度，<br><em>装进你的 Dock。</em>",
     "cta.sub": "把注意力，留给真正重要的工作。",
-    "cta.btn": "下载 macOS 版 · v3.0.0",
+    "cta.btn": "下载 macOS 版 · v3.0.1",
     "cta.gh": "GitHub 开源仓库 · MIT",
     "cta.meta": "需要 macOS 26 Tahoe 或更新版本 · 完全免费开源",
 

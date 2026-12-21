@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Automated fail-closed pre-release verification gate for AgentGauge.
+# Automated fail-closed pre-release verification gate for Nous.
 # Usage:
 #   ./Scripts/verify_release.sh               # Full gate: parity + invariants + swift test + probe + delivered ZIP inspection
 #   ./Scripts/verify_release.sh --live        # Also runs live local quota smoke check (--verify-quotas)
@@ -27,7 +27,7 @@ fi
 
 # shellcheck source=../VERSION
 source "${ROOT_DIR}/VERSION"
-echo "=== AgentGauge Release Gate (v${VERSION}, build ${BUILD}) ==="
+echo "=== Nous Release Gate (v${VERSION}, build ${BUILD}) ==="
 
 # 1. Single-source version parity via sync_version.sh --check
 ./Scripts/sync_version.sh --check
@@ -56,7 +56,7 @@ expect_contains("CHANGELOG.md", f"## [{ver}]", "CHANGELOG heading")
 expect_contains("Website/js/app.js", f'ver: "v{ver}"', "Website changelog entry")
 
 # Static anti-regression invariants (AGENTS.md)
-overlay_src = (root / "Sources/AgentGaugeCore/Dock/OverlayManager.swift").read_text(encoding="utf-8")
+overlay_src = (root / "Sources/NousCore/Dock/OverlayManager.swift").read_text(encoding="utf-8")
 draw_calls = list(re.finditer(r"nativeChannel\.draw\((.*?)\)", overlay_src, flags=re.S))
 if not draw_calls:
     failures.append("No nativeChannel.draw calls found in OverlayManager.swift")
@@ -64,7 +64,7 @@ for idx, m in enumerate(draw_calls, 1):
     if "preferredBundleID:" not in m.group(1):
         failures.append(f"OverlayManager.swift nativeChannel.draw call #{idx} omits preferredBundleID:")
 
-renderer_src = (root / "Sources/AgentGaugeCore/Rendering/NativeIconRenderer.swift").read_text(encoding="utf-8")
+renderer_src = (root / "Sources/NousCore/Rendering/NativeIconRenderer.swift").read_text(encoding="utf-8")
 if re.search(r"effectiveLevel\s*<=\s*0\.30|effectiveLevel\s*<=\s*0\.15", renderer_src):
     failures.append("NativeIconRenderer.swift reintroduces low-quota water tint override (violates WYSIWYG color rule)")
 
@@ -86,23 +86,23 @@ else:
     if sum(budget_vals) > 24:
         failures.append(f"NativeDockTile.c worst-case release timeout sum {sum(budget_vals)}ms exceeds 24ms budget")
 
-tile_channel_src = (root / "Sources/AgentGaugeCore/Dock/NativeTileChannel.swift").read_text(encoding="utf-8")
+tile_channel_src = (root / "Sources/NousCore/Dock/NativeTileChannel.swift").read_text(encoding="utf-8")
 if "ipcQueue" not in tile_channel_src or "pendingReleases" not in tile_channel_src:
     failures.append("NativeTileChannel.swift missing off-main-thread ipcQueue or pendingReleases compensation")
 
-dock_locator_src = (root / "Sources/AgentGaugeCore/Dock/DockLocator.swift").read_text(encoding="utf-8")
+dock_locator_src = (root / "Sources/NousCore/Dock/DockLocator.swift").read_text(encoding="utf-8")
 if "cachedOrientation" not in dock_locator_src:
     failures.append("DockLocator.swift currentOrientation() appears uncached")
 
-ag_src = (root / "Sources/AgentGaugeCore/Providers/AntigravityProvider.swift").read_text(encoding="utf-8")
+ag_src = (root / "Sources/NousCore/Providers/AntigravityProvider.swift").read_text(encoding="utf-8")
 if re.search(r'label:\s*"Anthropic', ag_src):
     failures.append('AntigravityProvider.swift uses vendor label "Anthropic" instead of real model family "Claude / GPT"')
 
-updater_src = (root / "Sources/AgentGaugeCore/UpdateManager.swift").read_text(encoding="utf-8")
+updater_src = (root / "Sources/NousCore/UpdateManager.swift").read_text(encoding="utf-8")
 if "isFromSignedFeed: false" in updater_src:
     failures.append("UpdateManager.swift allows unsigned update fallback (`isFromSignedFeed: false`)")
 
-popover_src = (root / "Sources/AgentGaugeApp/MenuBarPopoverView.swift").read_text(encoding="utf-8")
+popover_src = (root / "Sources/NousApp/MenuBarPopoverView.swift").read_text(encoding="utf-8")
 if ".menuStyle(.borderlessButton)" in popover_src:
     failures.append("MenuBarPopoverView.swift uses .menuStyle(.borderlessButton) which strips PlanTierBadgePill dark mineral background on macOS")
 
@@ -116,8 +116,8 @@ if require_artifacts:
     required_paths = [
         root / "Website/updates/latest.json",
         root / "Website/downloads/AgentGauge-macOS.zip",
-        root / "Website/downloads/AgentGauge-macOS.dmg",
-        root / f"Website/downloads/AgentGauge-v{ver}-macOS.dmg",
+        root / "Website/downloads/Nous-macOS.dmg",
+        root / f"Website/downloads/Nous-v{ver}-macOS.dmg",
     ]
     for rp in required_paths:
         if not rp.is_file():
@@ -155,7 +155,7 @@ if require_artifacts:
                         failures.append(f"Delivered ZIP bundle ID mismatch: {bid}")
                     if iver != ver or ibuild != build:
                         failures.append(f"Delivered ZIP app version mismatch: v{iver} ({ibuild}) != v{ver} ({build})")
-                    for exe in ("Contents/MacOS/AgentGauge", "Contents/MacOS/AgentGaugeCleanup"):
+                    for exe in ("Contents/MacOS/AgentGauge", "Contents/MacOS/AgentGaugeCleanup", "Contents/MacOS/Nous"):
                         if not os.access(inner_app / exe, os.X_OK):
                             failures.append(f"Delivered ZIP missing executable: {exe}")
                     cs = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(inner_app)], capture_output=True, text=True)
@@ -174,18 +174,18 @@ echo "--- Running swift test ---"
 python3 -c 'import subprocess, sys; sys.exit(subprocess.call(["swift", "test"], start_new_session=True))'
 
 # 4. Compiled Probe Checks (Schmitt-trigger hysteresis + Ed25519/SHA-256 OTA verification)
-echo "--- Running AgentGaugeProbe --verify-hysteresis ---"
-swift run AgentGaugeProbe --verify-hysteresis
+echo "--- Running NousProbe --verify-hysteresis ---"
+swift run NousProbe --verify-hysteresis
 
 if [ "${REQUIRE_ARTIFACTS}" -eq 1 ]; then
-  echo "--- Running AgentGaugeProbe --verify-updater ---"
-  swift run AgentGaugeProbe --verify-updater
+  echo "--- Running NousProbe --verify-updater ---"
+  swift run NousProbe --verify-updater
 fi
 
 # 5. Optional Live Local Quota Smoke Verification
 if [ "${LIVE_MODE}" -eq 1 ]; then
-  echo "--- Running AgentGaugeProbe --verify-quotas (live) ---"
-  swift run AgentGaugeProbe --verify-quotas
+  echo "--- Running NousProbe --verify-quotas (live) ---"
+  swift run NousProbe --verify-quotas
 fi
 
 echo "=== ALL RELEASE GATES PASSED (v${VERSION}, build ${BUILD}) ==="

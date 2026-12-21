@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Website/assets/icons/agentgauge-dark.png" />
-    <img src="Website/assets/icons/agentgauge.png" width="116" height="116" alt="Nous Icon" />
+    <source media="(prefers-color-scheme: dark)" srcset="Website/assets/icons/nous-dark.png" />
+    <img src="Website/assets/icons/nous.png" width="116" height="116" alt="Nous Icon" />
   </picture>
   <h1>Nous</h1>
   <p>
@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v3.0.0-141413?style=flat-square" alt="Release v3.0.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v3.0.1-141413?style=flat-square" alt="Release v3.0.1" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/engine-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/supported-90%20AI%20Services%20%26%20Gateways-478577?style=flat-square" alt="90 AI Services & Gateways" />
@@ -64,7 +64,17 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ---
 
-## What's New in v3.0.0 (See [CHANGELOG.md](./CHANGELOG.md))
+## What's New in v3.0.1 (See [CHANGELOG.md](./CHANGELOG.md))
+
+**Your Dock icon returns when you open Settings after an update.** Opening Token Spend or a sign-in window also restores it. Select the same design again to refresh it.
+
+- **Screenshot privacy.** Email addresses stay visible during normal use. When Nous detects a system screenshot, it temporarily shows changing codes in the menu bar, Dock cards, Settings and Token Spend. Addresses return when you finish or cancel. Instant screenshots and some third-party tools may capture the screen before masking takes effect. Check the image before sharing.
+- **Four Christmas designs in one row.** Find the three new designs in General → Dock Icon. If you haven’t pinned a design, the icon follows the release default.
+
+<details>
+<summary>Earlier releases</summary>
+
+**v3.0.0**
 
 **AgentGauge is now Nous.** Look for the lyre on your Mac. Upgrade in place to keep your monitored apps, accounts, usage history, balances and preferences.
 
@@ -73,9 +83,6 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 - **Choose a Dock icon.** Click the icon name in General to see 23 designs. This release defaults to the Christmas edition. A personal pick stays in place across updates.
 - **Follow the numbers.** Click the menu bar icon to open or close the panel. Quota, spend and date range changes now transition in place.
 - **Update on your schedule.** With automatic checks enabled, a small card in Overview reminds you about an available update after three days, at most once a week per release.
-
-<details>
-<summary>Earlier releases</summary>
 
 - **Multi-Account Switch Preservation, Official Codex Reconciliation, 100% Cost Coverage & Ultra-Fast `O(1)` Engine (`v2.2.1`)**: Instant `< 0.05 ms` local account-switch recognition across ChatGPT / Codex, Antigravity, Claude Code, Gemini CLI, Grok, and WorkBuddy (retaining previous accounts' cumulative spend & paid tiers permanently while tracking newly switched unused accounts), official Codex profile daily-usage reconciliation to the exact token, 100% model & historical spend pricing across all 16 clients (Codex, Hermes `cache_read_tokens`, Grok, Kimi `config.toml`, Antigravity internal aliases, WorkBuddy `MiMo` / `Hunyuan`) with side-by-side token + cost readouts per account, plus `0.001 ms` `O(1)` memoized span switching, zero-spinner startup hydration, `35 ms` pure POSIX `opendir/readdir` warm scans, zero-allocation global mouse monitoring, and `0600` ledger permissions.
 - **60 Curated Vector Menu Bar Icons, Side-Expanding AppKit Switcher, Zero-Lag Rendering & Unmistakable Updates (`v2.2.0`)**: Ships 60 curated lightweight monochrome SVG menu bar icons (plus the Default Liquid Vessel, arbitrary custom icon import, and live `Small / Standard / Large` scaling), a pure AppKit right-click visual switcher (`6×2` quick grid + live scale bar + side-expanding `8×8` zero-scroll submenu with single-click live preview & double-click close) paired with a unified trailing Settings popover, a native top-left macOS `AgentGauge` menu + clickable version pill + prominent update banners & coral status-bar dot, and zero-lag post-mutation switching (`< 0.2ms` repaint) with `@2x` pre-tinted `CGImage` dirty-rect blitting (`< 0.1ms` hover, 3.1× faster full redraw).
@@ -92,7 +99,7 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 - **Unified `3x / 5x / 20x` Multipliers, Zero-IPC Dock Optimization & Release Guardrails (`v1.3.3`)**: Unified `3x / 5x / 20x` plan badges and per-`(app, email)` 1-click Menu Bar switching across Antigravity/Gemini (`AI Ultra · 5x / 20x`), ChatGPT/Codex (`Pro Lite · 5x` / `Pro · 20x`), Claude (`Max · 5x / 20x`), Cursor (`Pro+ · 3x` / `Ultra · 20x`), and Grok (`Heavy · 20x`); fixed `agy 1.5.16` delayed `plan_tier` sync; eliminated 60Hz/30Hz main-thread Dock IPC stalls (cached orientation & Mach port, `16ms` send timeout, `<1µs` PID reuse) plus activity-aware CLI caching (~65% fewer idle spawns); and added `AGENTS.md`, single-source `VERSION`, offline `swift test`, and `Scripts/verify_release.sh`.
 - **WYSIWYG Water Colors, `Claude / GPT` Model Naming & `AI Ultra · 5x / 20x` Tiers (`v1.3.2`)**: Dock water and icon badges now stay 100% faithful to your selected custom or brand color at every level (keeping `<= 30%` amber / `<= 15%` red warnings cleanly on card progress bars), Antigravity's third-party pool displays real model names **`Claude / GPT`** instead of vendor name `Anthropic`, `Google AI Ultra (5x / 20x)` badges match ChatGPT's multiplier display, and `1970-01-01` sentinel reset timestamps on untouched `100%` pools are properly filtered to `未消耗`.
 - **Strict Cross-Product Quota Isolation (`v1.3.1`)**: Completely decoupled standalone consumer `Gemini.app` (`gemini.google.com/usage` current + weekly limits) from `Antigravity` developer pools and decoupled consumer `Grok.app` from `Grok Bot` coding pools, added reset-epoch agreement verification for `Cursor` ↔ `Grok Bot`, stripped chat bubbles/code blocks during web quota scraping to prevent conversational false positives, and locked multi-variant Dock tiles (`Zed` / `Zed Preview`, `WorkBuddy` / `CodeBuddy`) strictly to the hovered bundle ID.
-- **Ed25519 Signed Remote Push Auto-Updater (`v1.3.0`)**: Native in-app remote update notifications, one-click verified download (`CryptoKit` Ed25519 + SHA-256), atomic `/Applications/AgentGauge.app` overwrite & seamless restart without Gatekeeper prompts, plus automatic cleanup of older running instances.
+- **Ed25519 Signed Remote Push Auto-Updater (`v1.3.0`)**: Native in-app remote update notifications, one-click verified download (`CryptoKit` Ed25519 + SHA-256), atomic `/Applications/Nous.app` overwrite & seamless restart without Gatekeeper prompts, plus automatic cleanup of older running instances.
 - **First-Principles Multi-Pool Quota Engine (`v1.3.0`)**: Separated Antigravity's independent `Gemini` and `Anthropic` quota pools with `<0.5ms` Desktop active-model tracking and 4-mode pool switching (`Auto`, `Min Bottleneck`, `Gemini`, `Anthropic`), fixed Anthropic `0..100` utilization scaling, enforced `min(5h, 7d weekly)` bottleneck dominance across `Claude` & `Codex`, upgraded `Dual-Track HUD` (`#09`), and added full cache invalidation on manual refresh.
 - **Zero-Flicker Schmitt-Trigger Dock Handoff (`v1.2.1`)**: Eliminated hover oscillation (`A ↔ B` / `On ↔ Off`) when parking the pointer on the boundary or empty gap between adjacent magnified Dock icons via a single-authority 60Hz `DockAXHitOutcome` state machine with `~17pt` bidirectional hysteresis and inter-icon seam hold.
 - **11 Curated Optical-Water Styles**: Pure-icon indicator suite (`Top Timer Scrim`, `Dynamic Split`, `Micro-Halo Text`, `Concentric R-Corner Dodge`, `Aperture Sweep`, `Pixel LED Matrix`, `Dual-Track HUD`, `Braun Arc Needle`, `5-Cell Prism Bar`, `Dynamic Micro-Island`, `Top Energy Brow`) unified onto the signature optical bubble-refraction Metal shader.
@@ -108,14 +115,16 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ### Download Installer (`.dmg`)
 
-- **Official OTA download**: [**AgentGauge-macOS.dmg**](https://usage.komorebi.date/downloads/AgentGauge-macOS.dmg) (`v3.0.0`, Apple Silicon)
+- **Official OTA download**: [**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg) (`v3.0.1`, Apple Silicon)
 - [Previous GitHub releases](https://github.com/HazelKahlil/AgentGauge/releases)
 
-1. Open `AgentGauge-macOS.dmg` and drag **Nous** (`AgentGauge.app`) into `/Applications` (or double-click `双击一键覆盖旧版.command` when upgrading from `v1.1–v1.2.1`; `v1.3.0+` supports one-click in-app OTA updates).
-2. Launch **AgentGauge** and grant **Accessibility** permission when macOS prompts once (used solely to detect which Dock icon sits under your cursor).
+Existing installations update in place. If you installed AgentGauge before the rename, the bundle may still be at `/Applications/AgentGauge.app`. Nous keeps the original bundle identifier, data directory and signed ZIP structure so older versions can upgrade and retain account history.
+
+1. Open `Nous-macOS.dmg` and drag **Nous** (`Nous.app`) into `/Applications` (or double-click `双击一键覆盖旧版.command` when upgrading from `v1.1–v1.2.1`; `v1.3.0+` supports one-click in-app OTA updates).
+2. Launch **Nous** and grant **Accessibility** permission when macOS prompts once for Dock hover detection.
 3. *(Optional)* If macOS Gatekeeper displays an unverified developer prompt on first launch, run the following command in Terminal or click **Open Anyway** in **System Settings → Privacy & Security**:
    ```bash
-   xattr -cr /Applications/AgentGauge.app
+   xattr -cr /Applications/Nous.app
    ```
 
 ### Build from Source
@@ -123,10 +132,10 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 Requires **macOS 26 Tahoe+** (SDK 14+ compatible build target) and **Swift 6.0 / Xcode Command Line Tools**:
 
 ```bash
-git clone https://github.com/HazelKahlil/AgentGauge.git
-cd AgentGauge
+git clone https://github.com/HazelKahlil/AgentGauge.git Nous
+cd Nous
 
-# Build Release binary & install to /Applications/AgentGauge.app
+# Build Release binary & install to /Applications/Nous.app
 ./Scripts/build_app.sh
 
 # Package a distributable DMG in Website/downloads/
@@ -149,33 +158,33 @@ cd AgentGauge
 - **Burn-Rate Forecast**: Projects time-to-exhaustion on rate-limit windows that report true cycle length, surfacing early warnings across the menu bar, hover cards, and detail popovers.
 - **Opt-In Local Alerts (OFF by Default)**: Deduplicated macOS notifications for low quota, window reset recovery, consecutive probe failures, and official provider outages.
 - **0600 Local Credential Vault & Redacted Diagnostics**: Stores API keys, validated self-hosted gateway URLs, and manual session cookies in `0600` local storage; copy fully redacted connection diagnostics directly from Settings.
-- **Scriptable `--json` CLI**: Run `AgentGauge --json [--agent <id>]` or `AgentGaugeProbe --json [--agent <id>]` for instant, zero-network, non-sensitive JSON output in tmux, SketchyBar, or shell prompts.
+- **Scriptable `--json` CLI**: Run `/Applications/Nous.app/Contents/MacOS/Nous --json [--agent <id>]` or `NousProbe --json [--agent <id>]` for instant, zero-network, non-sensitive JSON output in tmux, SketchyBar, or shell prompts.
 
 ---
 
 ## Privacy, Permissions & Architecture
 
-AgentGauge is architected to be **100% local and auditable**:
+Nous is architected to be **100% local and auditable**:
 
-| Concern | How AgentGauge Handles It | Source Reference |
+| Concern | How Nous Handles It | Source Reference |
 | :--- | :--- | :--- |
-| **No Cloud Sync or Telemetry** | Zero AgentGauge accounts, zero analytics SDKs, and zero remote servers. Quota data stays on your Mac. | `Sources/AgentGaugeCore/Providers/` |
-| **Why Accessibility Permission?** | Used exclusively via `AXUIElement` hit-testing to identify which Dock icon your cursor hovers over. Never reads screen contents, keystrokes, or other app windows. | `Sources/AgentGaugeCore/AgentGaugeStore.swift` |
-| **Non-Destructive Dock Overlays** | Liquid frames are live GPU overlays (`~1.7 ms`/frame on Metal), never permanent edits to `.app` bundles. Quit AgentGauge and every icon restores immediately; `AgentGaugeCleanup` guards against unexpected termination. | `Sources/CNativeDockTile/` · `Sources/AgentGaugeCleanup/` |
-| **Zero Cost at Rest** | Rendering runs strictly while hovering the Dock. Move your pointer away and the render loop suspends completely. | `Sources/AgentGaugeCore/` |
+| **No Cloud Sync or Telemetry** | Zero Nous accounts, zero analytics SDKs, and zero remote servers. Quota data stays on your Mac. | `Sources/NousCore/Providers/` |
+| **Why Accessibility Permission?** | Nous identifies the Dock icon under your pointer. When permitted, it also detects screenshot shortcuts to temporarily hide your email. It does not record keystrokes or capture your screen. | `Sources/NousCore/NousStore.swift` |
+| **Non-Destructive Dock Overlays** | Liquid frames are live GPU overlays (`~1.7 ms`/frame on Metal), never permanent edits to `.app` bundles. Quit AgentGauge and every icon restores immediately; `NousCleanup` guards against unexpected termination. | `Sources/CNativeDockTile/` · `Sources/NousCleanup/` |
+| **Zero Cost at Rest** | Rendering runs strictly while hovering the Dock. Move your pointer away and the render loop suspends completely. | `Sources/NousCore/` |
 
 ---
 
 ## Repository Structure
 
 ```text
-AgentGauge/
+Nous/
 ├── Sources/
 │   ├── CNativeDockTile/      # Low-level macOS Dock tile bridge
-│   ├── AgentGaugeCore/       # 16-bit half-float Metal shader, store, 90 providers & monitoring engine
-│   ├── AgentGaugeApp/        # MenuBarPopoverView, HoverTooltipPanel & Settings workbench
-│   ├── AgentGaugeCleanup/    # Crash-safe Dock icon restoration daemon
-│   └── AgentGaugeProbe/      # CLI diagnostics & tile verification tool
+│   ├── NousCore/       # 16-bit half-float Metal shader, store, 90 providers & monitoring engine
+│   ├── NousApp/        # MenuBarPopoverView, HoverTooltipPanel & Settings workbench
+│   ├── NousCleanup/    # Crash-safe Dock icon restoration daemon
+│   └── NousProbe/      # CLI diagnostics & tile verification tool
 ├── Website/                  # Bilingual product site & WebGL shader port (usage.komorebi.date)
 ├── Promo/                    # Remotion 62s 1080p product film project
 └── Scripts/                  # Release app bundler (build_app.sh) & DMG packager (package_dmg.sh)

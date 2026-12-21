@@ -328,7 +328,7 @@ const Brand: React.FC = () => {
       <Wallpaper painting="monet" dim={0.44} />
       <Ripples cx={960} cy={365} start={0.05} />
       <div style={{ position: "absolute", left: 960 - 118, top: 365 - 118, transform: `scale(${scale})`, opacity: pop }}>
-        <Icon name="agentgauge" size={236} style={{ filter: "drop-shadow(0 30px 60px rgba(20,30,60,0.52))" }} />
+        <Icon name="nous" size={236} style={{ filter: "drop-shadow(0 30px 60px rgba(20,30,60,0.52))" }} />
       </div>
       <div style={{ position: "absolute", top: 522, width: "100%", display: "flex", justifyContent: "center" }}>
         <Eyebrow text="v1.2.0 · macOS 26 Tahoe · 30+ 主流模型与套餐" delay={0.28} />
@@ -1624,7 +1624,7 @@ const Outro: React.FC = () => {
       <Wallpaper painting="yosemite" dim={0.46} />
       <Ripples cx={960} cy={328} start={0.05} count={4} />
       <div style={{ position: "absolute", left: 960 - 108, top: 328 - 108, transform: `scale(${interpolate(pop, [0, 1], [0.6, 1])})`, opacity: pop }}>
-        <Icon name="agentgauge" size={216} style={{ filter: "drop-shadow(0 30px 60px rgba(20,30,60,0.52))" }} />
+        <Icon name="nous" size={216} style={{ filter: "drop-shadow(0 30px 60px rgba(20,30,60,0.52))" }} />
       </div>
       <div style={{ position: "absolute", top: 472, width: "100%", display: "flex", justifyContent: "center" }}>
         <Reveal text="AgentGauge" delay={0.35} size={108} weight={700} align="center" letterSpacing={-3.5} stagger={0.03} />
@@ -1693,7 +1693,7 @@ export const SCENES: { from: number; to: number; C: React.FC }[] = [
 
 export const TOTAL_SECONDS = 62;
 
-export const AgentGaugePromo: React.FC = () => {
+export const NousPromo: React.FC = () => {
   const { fps } = useVideoConfig();
   const [fontHandle] = useState(() => delayRender("Load Cabinet Grotesk"));
 

@@ -3,7 +3,7 @@
   <path fill="#FFFFFF" stroke="#09090A" stroke-opacity="0.12" stroke-width="3"
     d="M 386 100 H 638 C 747 100 797 100 849 136 C 898 170 924 226 924 340 V 684 C 924 798 898 854 849 888 C 797 924 747 924 638 924 H 386 C 277 924 227 924 175 888 C 126 854 100 798 100 684 V 340 C 100 226 126 170 175 136 C 227 100 277 100 386 100 Z"/>
   <g transform="translate(100 100) scale(0.40234375)">
-    <g fill="#09090A" transform="translate(1024 1000) scale(1.18) translate(-1024 -1024)">
+    <g fill="#09090A" transform="translate(1024 1000) scale(1.22) translate(-1024 -1024)">
     <path d="M 703 512
       C 784 512 834 586 834 683
       C 834 795 739 945 739 1084

@@ -41,7 +41,7 @@ for dark in [false, true] {
     """
     try svg.write(to: root.appendingPathComponent("Resources/AppIcon\(dark ? "Dark" : "").svg"), atomically: true, encoding: .utf8)
     let png = try render(svg, at: 1024)
-    try png.write(to: root.appendingPathComponent("Website/assets/icons/agentgauge\(dark ? "-dark" : "").png"))
+    try png.write(to: root.appendingPathComponent("Website/assets/icons/nous\(dark ? "-dark" : "").png"))
     if !dark {
         for size in [16, 32, 128, 256, 512] {
             for scale in [1, 2] {

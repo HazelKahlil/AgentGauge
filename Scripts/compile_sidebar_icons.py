@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 import sys
 
 root = Path(__file__).resolve().parents[1]
-out = root / "Sources/AgentGaugeApp/SidebarArtwork.swift"
+out = root / "Sources/NousApp/SidebarArtwork.swift"
 source = root / "Resources/Sidebar"
 arity = {"M": 2, "L": 2, "C": 6, "Q": 4, "Z": 0}
 

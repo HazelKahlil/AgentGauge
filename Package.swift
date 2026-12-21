@@ -2,15 +2,15 @@
 import PackageDescription
 
 let package = Package(
-    name: "AgentGauge",
+    name: "Nous",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .library(name: "AgentGaugeCore", targets: ["AgentGaugeCore"]),
-        .executable(name: "AgentGaugeApp", targets: ["AgentGaugeApp"]),
-        .executable(name: "AgentGaugeCleanup", targets: ["AgentGaugeCleanup"]),
-        .executable(name: "AgentGaugeProbe", targets: ["AgentGaugeProbe"])
+        .library(name: "NousCore", targets: ["NousCore"]),
+        .executable(name: "NousApp", targets: ["NousApp"]),
+        .executable(name: "NousCleanup", targets: ["NousCleanup"]),
+        .executable(name: "NousProbe", targets: ["NousProbe"])
     ],
     targets: [
         .target(
@@ -19,36 +19,36 @@ let package = Package(
             publicHeadersPath: "include"
         ),
         .target(
-            name: "AgentGaugeCore",
+            name: "NousCore",
             dependencies: ["CNativeDockTile"],
-            path: "Sources/AgentGaugeCore",
+            path: "Sources/NousCore",
             linkerSettings: [
                 .linkedLibrary("sqlite3")
             ]
         ),
         .executableTarget(
-            name: "AgentGaugeApp",
-            dependencies: ["AgentGaugeCore"],
-            path: "Sources/AgentGaugeApp"
+            name: "NousApp",
+            dependencies: ["NousCore"],
+            path: "Sources/NousApp"
         ),
         .executableTarget(
-            name: "AgentGaugeCleanup",
+            name: "NousCleanup",
             dependencies: ["CNativeDockTile"],
-            path: "Sources/AgentGaugeCleanup"
+            path: "Sources/NousCleanup"
         ),
         .executableTarget(
-            name: "AgentGaugeProbe",
-            dependencies: ["AgentGaugeCore", "CNativeDockTile"],
-            path: "Sources/AgentGaugeProbe"
+            name: "NousProbe",
+            dependencies: ["NousCore", "CNativeDockTile"],
+            path: "Sources/NousProbe"
         ),
         .testTarget(
-            name: "AgentGaugeAppTests",
-            dependencies: ["AgentGaugeApp"]
+            name: "NousAppTests",
+            dependencies: ["NousApp"]
         ),
         .testTarget(
-            name: "AgentGaugeCoreTests",
-            dependencies: ["AgentGaugeCore"],
-            path: "Tests/AgentGaugeCoreTests",
+            name: "NousCoreTests",
+            dependencies: ["NousCore"],
+            path: "Tests/NousCoreTests",
             resources: [.copy("Fixtures")]
         )
     ]

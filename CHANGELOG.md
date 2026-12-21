@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.0.1] - 2026-12-22
+
+**Dock 图标与邮箱隐私 · Dock icons and email privacy**
+
+- 修复更新后首次打开设置、Token 花费或登录窗口时，Dock 可能显示默认图标的问题。重新点选当前图标也会刷新，快速切换时以最后一次选择为准。
+- Dock 看板为套餐名称和倍数留出完整空间，不再把「AI Ultra 20×」挤成「… 20×」。
+- 平时直接显示邮箱。检测到系统截图时，菜单栏、Dock 看板、设置和花费明细会临时显示动态编号，截图结束或取消后恢复。即时截屏和部分第三方工具可能来不及触发打码，分享前请检查截图。
+- 新增星铃、暖绒和冰晶，与圣诞款排在一起。暂时下架的款式会保留原选择，并显示本版默认图标。
+
+- The Dock restores your choice when Settings, Token Spend or a sign-in window opens after an update. Selecting the same icon refreshes it. The last choice wins during rapid changes.
+- Dock cards now give the plan name and multiplier enough room to display together, including AI Ultra 20×.
+- Email addresses stay visible during normal use. When Nous detects a system screenshot, it temporarily shows changing codes in the menu bar, Dock cards, Settings and Token Spend. Addresses return when you finish or cancel. Instant screenshots and some third-party tools may capture the screen before masking takes effect. Check the image before sharing.
+- Three new designs join the Christmas row. Unavailable choices stay saved while the current default is displayed.
+
 ## [3.0.0] - 2026-12-21
 
 **你好，Nous · Meet Nous**
