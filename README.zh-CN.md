@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v3.1.0-141413?style=flat-square" alt="Release v3.1.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/版本-v3.1.1-141413?style=flat-square" alt="Release v3.1.1" /></a>
     <img src="https://img.shields.io/badge/系统-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/引擎-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/已支持-90%20款主流%20AI%20服务与网关-478577?style=flat-square" alt="90 款主流 AI 服务与网关" />
@@ -64,7 +64,7 @@
 
 ---
 
-## v3.1.0 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## v3.1.1 更新亮点（完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
 **10 国语言与微缩景深切换器。** 客户端与官网同步支持简体中文、English、日本語、Deutsch、Español、Français、Português、Türkçe、العربية、हिन्दी 共 10 种语言。在设置窗底栏胶囊或「通用 → 界面与运行 → 语言」即可展开滚轴胶囊，切换语言时升起对应国家的 2 秒微缩景深画卷，配合 360° 经线地球仪与顶栏导航逐字翻转动画。
 
@@ -123,7 +123,7 @@
 
 ### 方式一：直接下载安装包（`.dmg`）
 
-- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg)（`v3.1.0`，Apple Silicon）
+- **官网全球 / 国内高速直链（Cloudflare CDN 推荐）**：[**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg)（`v3.1.1`，Apple Silicon）
 - [GitHub 历史版本](https://github.com/HazelKahlil/AgentGauge/releases)
 - **终端一行命令安装 / 旧版直接覆盖升级**：
   ```bash

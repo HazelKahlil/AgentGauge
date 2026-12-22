@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v3.1.0-141413?style=flat-square" alt="Release v3.1.0" /></a>
+    <a href="https://usage.komorebi.date/#changelog"><img src="https://img.shields.io/badge/release-v3.1.1-141413?style=flat-square" alt="Release v3.1.1" /></a>
     <img src="https://img.shields.io/badge/platform-macOS%2026%20Tahoe%2B-3d3c39?style=flat-square&logo=apple&logoColor=white" alt="macOS 26 Tahoe+" />
     <img src="https://img.shields.io/badge/engine-Swift%206%20%C2%B7%20Metal-587ba3?style=flat-square" alt="Swift 6 + Metal" />
     <img src="https://img.shields.io/badge/supported-90%20AI%20Services%20%26%20Gateways-478577?style=flat-square" alt="90 AI Services & Gateways" />
@@ -64,7 +64,7 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ---
 
-## What's New in v3.1.0 (See [CHANGELOG.md](./CHANGELOG.md))
+## What's New in v3.1.1 (See [CHANGELOG.md](./CHANGELOG.md))
 
 **10 languages & animated Country Language Menu.** Both the macOS app and official website now support Simplified Chinese, English, Japanese, German, Spanish, French, Portuguese, Turkish, Arabic (with RTL prose), and Hindi. Open the language card from the Settings footer pill or **General → Interface & Runtime → Language** to expand the 7-row language reel, watch each country's 2-second layered diorama rise above the divider, and see menu and top navigation labels turn letter by letter.
 
@@ -123,7 +123,7 @@ Hover any AI app in your Dock and its icon comes alive as a 16-bit half-float Me
 
 ### Download Installer (`.dmg`)
 
-- **Official OTA download**: [**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg) (`v3.1.0`, Apple Silicon)
+- **Official OTA download**: [**Nous-macOS.dmg**](https://usage.komorebi.date/downloads/Nous-macOS.dmg) (`v3.1.1`, Apple Silicon)
 - [Previous GitHub releases](https://github.com/HazelKahlil/AgentGauge/releases)
 
 The standard installation path is `/Applications/Nous.app`. Older installations at `/Applications/AgentGauge.app` keep the same identifier and data directory during migration. Custom locations, read-only folders and installations with a name conflict keep their current paths.

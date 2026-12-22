@@ -30,6 +30,7 @@ struct SettingsSidebarView: View {
                         .foregroundStyle(.primary.opacity(0.85))
                 }
                 .buttonStyle(SettingsIconButtonStyle(diameter: 26, subtle: true))
+                .focusEffectDisabled()
                 .accessibilityLabel(L10n.tr("管理监控应用", lang: langStore.language))
                 .help(L10n.tr("添加或移除监控应用", lang: langStore.language))
             }
@@ -130,6 +131,7 @@ struct SettingsSidebarView: View {
                 SettingsRefreshIcon(isRefreshing: store.isRefreshing)
             }
             .buttonStyle(SettingsIconButtonStyle(diameter: 28))
+            .focusEffectDisabled()
             .disabled(store.isRefreshing)
             .accessibilityLabel("立即刷新全部额度")
             .help("立即刷新全部额度")
@@ -189,6 +191,7 @@ struct SettingsMasterStatusPill: View {
             .animation(GaugeMotion.value(reduceMotion), value: store.accessibilityTrusted)
         }
         .buttonStyle(SettingsSubtlePillButtonStyle())
+        .focusEffectDisabled()
         .help(helpText)
         .accessibilityLabel("监控状态：\(labelText)")
     }
@@ -226,6 +229,7 @@ struct SettingsNavButton<Content: View>: View {
                 reduceMotion: reduceMotion
             )
         )
+        .focusEffectDisabled()
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
         .padding(.vertical, 0.5)

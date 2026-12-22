@@ -225,6 +225,7 @@ private struct SettingsUsageRow: View {
                 .animation(GaugeMotion.selection(reduceMotion), value: enabled)
             }
             .buttonStyle(SettingsRowPressFeedbackStyle(reduceMotion: reduceMotion))
+            .focusEffectDisabled()
             .onHover { detailHovered = $0 }
             .help("查看 \(id.shortName) 额度、水色、账户与连接")
             .accessibilityLabel("\(id.shortName) 详情")
@@ -242,6 +243,7 @@ private struct SettingsUsageRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(SettingsSwatchPressStyle(reduceMotion: reduceMotion))
+            .focusEffectDisabled()
             .onHover { colorHovered = $0 }
             .accessibilityLabel("调整 \(id.shortName) 水色")
             .accessibilityValue(store.customWaterColors[id].map { "自定义 \($0.uppercased())" } ?? "品牌默认 \(id.themeColorName)")
@@ -255,6 +257,7 @@ private struct SettingsUsageRow: View {
                 ) {
                     store.setCustomWaterColor($0, for: id)
                 }
+                .focusEffectDisabled()
             }
 
             // Zone 3: Independent Monitoring Switch
@@ -772,6 +775,7 @@ struct SettingsApplicationDetail: View {
                             ) {
                                 store.setCustomWaterColor($0, for: id)
                             }
+                            .focusEffectDisabled()
                         }
                     }
 
@@ -822,6 +826,7 @@ struct SettingsApplicationDetail: View {
                     .frame(width: 348)
                     .frame(maxHeight: 430)
                     .fixedSize(horizontal: false, vertical: true)
+                    .focusEffectDisabled()
                 }
 
                 if let client = spendClient {

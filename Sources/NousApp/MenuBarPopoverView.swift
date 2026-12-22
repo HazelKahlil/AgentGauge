@@ -118,6 +118,7 @@ struct MenuBarPopoverView: View {
                 .strokeBorder(.white.opacity(colorScheme == .dark ? 0.16 : 0.54), lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
+        .focusEffectDisabled()
         .onReceive(didClose) {
             if activeTab != initialTab { activeTab = initialTab }
         }

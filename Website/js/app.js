@@ -2578,7 +2578,7 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v3.1.0", id: "v3-1-0", date: "2026-12-23", latest: true,
+      ver: "v3.1.1", id: "v3-1-1", date: "2026-12-23", latest: true,
       title: ["10 languages & Country Language Menu", "10 国语言与微缩景深切换器"],
       summary: [
         "Both the macOS app and website now support 10 languages with an animated Country Language Menu, 2-second country dioramas, and letter-by-letter turning typography.",

@@ -146,6 +146,7 @@ struct SettingsTopNavigationBar: View {
         }
         .buttonStyle(.plain)
         .focused($focusedPage, equals: page)
+        .focusEffectDisabled()
         .onHover { hovering in
             withAnimation(GaugeMotion.hover(reduceMotion)) {
                 if hovering {
@@ -229,6 +230,7 @@ struct SettingsOverviewTopStatusControls: View {
                 SettingsRefreshIcon(isRefreshing: store.isRefreshing)
             }
             .buttonStyle(SettingsIconButtonStyle(diameter: 28))
+            .focusEffectDisabled()
             .disabled(store.isRefreshing)
             .accessibilityLabel("立即刷新全部额度")
             .help("立即刷新全部额度")

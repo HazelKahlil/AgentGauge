@@ -503,6 +503,7 @@ struct SmoothCapsuleSegment<Value: Hashable>: View {
                 }
         )
         .focusable(isEnabled)
+        .focusEffectDisabled()
         .onMoveCommand { direction in
             guard isEnabled else { return }
             let nextIdx: Int
@@ -896,6 +897,7 @@ struct SettingsCapsuleButtonStyle: ButtonStyle {
             .animation(GaugeMotion.press(reduceMotion), value: pressed)
             .animation(GaugeMotion.hover(reduceMotion), value: hovered)
             .onHover { isHovered = $0 }
+            .focusEffectDisabled()
     }
 }
 
@@ -1080,6 +1082,7 @@ struct SettingsIconButtonStyle: ButtonStyle {
             .animation(GaugeMotion.press(reduceMotion), value: pressed)
             .animation(GaugeMotion.hover(reduceMotion), value: hovered)
             .onHover { isHovered = $0 }
+            .focusEffectDisabled()
     }
 }
 
@@ -1105,6 +1108,7 @@ struct SettingsSubtlePillButtonStyle: ButtonStyle {
             .animation(GaugeMotion.press(reduceMotion), value: pressed)
             .animation(GaugeMotion.hover(reduceMotion), value: hovered)
             .onHover { isHovered = $0 }
+            .focusEffectDisabled()
     }
 }
 
@@ -1256,6 +1260,7 @@ struct SettingsToggleRule: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(SettingsRowPressFeedbackStyle(reduceMotion: reduceMotion))
+            .focusEffectDisabled()
             .accessibilityHidden(true)
 
             SettingsSwitch(locTitle, $value)
@@ -1323,6 +1328,7 @@ struct SettingsJumpRule<Trailing: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SettingsJumpRowButtonStyle())
+        .focusEffectDisabled()
         .opacity(isEnabled ? 1.0 : 0.48)
     }
 }
@@ -1409,6 +1415,7 @@ struct SettingsSplitToggleRule: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(SettingsRowPressFeedbackStyle(reduceMotion: reduceMotion))
+            .focusEffectDisabled()
             .onHover { isJumpHovered = $0 }
             .accessibilityLabel("\(title)，当前样式 \(valueLabel)，点击调整样式")
 
@@ -1457,6 +1464,7 @@ struct SettingsSwitch: View {
             .toggleStyle(.switch)
             .labelsHidden()
             .fixedSize()
+            .focusEffectDisabled()
             .accessibilityLabel(title)
     }
 }

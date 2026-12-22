@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
-## [3.1.0] - 2026-12-23
+## [3.1.1] - 2026-12-23
 
 **10 国语言与微缩景深切换器 · 10 Languages & Country Language Menu**
 

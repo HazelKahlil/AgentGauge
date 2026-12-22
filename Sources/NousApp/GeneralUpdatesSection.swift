@@ -91,6 +91,7 @@ struct GeneralUpdatesSection: View {
         .disabled(action == .busy)
         .popover(isPresented: $showInspector, arrowEdge: .bottom) {
             UpdateInspectorPopover(updater: updater)
+                .focusEffectDisabled()
         }
     }
 
@@ -201,6 +202,7 @@ struct UpdateReminderCard: View {
         .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous)
             .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5).allowsHitTesting(false))
         .shadow(color: .black.opacity(0.13), radius: 10, y: 4)
+        .focusEffectDisabled()
         .accessibilityElement(children: .contain)
     }
 }

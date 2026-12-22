@@ -144,6 +144,7 @@ struct SettingsWindowView: View {
         }
         .background(VisualEffectBackdrop(material: .sidebar, blendingMode: .behindWindow))
         .ignoresSafeArea()
+        .focusEffectDisabled()
         .onChange(of: windowState, initial: true) { _, state in
             guard state == .key, route.page == .overview, !hasActiveSheetOrPopover else {
                 reminderVersion = nil
@@ -163,9 +164,11 @@ struct SettingsWindowView: View {
         }
         .sheet(isPresented: $showCatalog) {
             AgentCatalogSheet(store: store, isPresented: $showCatalog)
+                .focusEffectDisabled()
         }
         .sheet(isPresented: $showLogsSheet) {
             RunningLogsSheet(isPresented: $showLogsSheet)
+                .focusEffectDisabled()
         }
         .onReceive(NotificationCenter.default.publisher(for: .agentGaugeOpenMenuBarIconPicker)) { _ in
             dismissTransientPanels()
@@ -178,6 +181,7 @@ struct SettingsWindowView: View {
             route.page = route.page.reconciled(with: ids)
         }
         .onAppear {
+            CountrySpriteStore.shared.prewarmAllAsync()
             if CommandLine.arguments.contains("--promo-badge-studio") {
                 route.openDockBadgeAppearance()
             }
@@ -234,6 +238,7 @@ struct SettingsWindowView: View {
                 .help(versionUpdateHelpText)
                 .popover(isPresented: $showUpdateInspector, arrowEdge: .top) {
                     UpdateInspectorPopover(updater: updater)
+                        .focusEffectDisabled()
                 }
             }
         }
@@ -426,7 +431,7 @@ struct SettingsWindowView: View {
 
                 Divider().opacity(0.45).padding(.leading, 17)
 
-                CountryLanguageGeneralRow(onOpenSpend: { select(.spend) })
+                CountryLanguageGeneralRow()
 
                 Divider().opacity(0.45).padding(.leading, 17)
 

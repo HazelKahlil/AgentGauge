@@ -1,5 +1,5 @@
 {
-  "build" : 310,
+  "build" : 311,
   "dmgUrl" : "https://usage.komorebi.date/downloads/Nous-macOS.dmg",
   "fallbackZipUrl" : "https://github.com/HazelKahlil/AgentGauge/releases/latest/download/AgentGauge-macOS.zip",
   "notes" : [
@@ -7,11 +7,11 @@
     "切换语言时，语言卡片上半区会升起对应国家与地区的 2 秒微缩景深画卷，配合原位展开的滚轴胶囊、360° 经线地球仪与顶部导航逐字翻转动画。",
     "设置分页、菜单栏面板、状态栏右键菜单与系统主菜单同步响应语言切换，内存态读取保持渲染与悬停零 IPC 开销。"
   ],
-  "publishedAt" : "2026-12-22T22:22:27Z",
-  "sha256" : "b9fdab1996f1de2830ef33179fd40e3fd94ded7bb9b72fccf965ccb8a4e37e04",
-  "signature" : "EB8JBNlQPCVpyX43wAJ5Lwsygi8UYPH4UETDbOvWNZmjL1UjyWPrJ5BfqJ3tjJ5poASSdlVhKKe4JRhMMZjCAA==",
-  "title" : "v3.1.0 · 10 国语言与微缩景深切换器",
+  "publishedAt" : "2026-12-22T22:46:38Z",
+  "sha256" : "12813863f051309823123646e1bcd84b86990f031e786f4e0dbb4746fd50fa90",
+  "signature" : "yiaRZnI8bI84Uqk4c5ecHrYZJMVs4T5gfoZ4TNkLUWT8Y3mJimFsKr0jFL1r0/jTOk5WjR15de7/0rPgS8n4BQ==",
+  "title" : "v3.1.1 · 10 国语言与微缩景深切换器",
   "urgency" : "recommended",
-  "version" : "3.1.0",
+  "version" : "3.1.1",
   "zipUrl" : "https://usage.komorebi.date/downloads/AgentGauge-macOS.zip"
 }

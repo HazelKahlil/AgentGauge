@@ -49,7 +49,7 @@ window.AG_I18N = {
     "cm.light": "Light",
     "cm.dark": "Dark",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · Open Source",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · Open Source",
     "hero.title": "<em>Hello,</em> Nous",
     "hero.formerName": "Formerly Agent Gauge",
     "hero.sub": "Nous turns every AI tool in your Dock into a living liquid gauge — paired with a 100% local multi-account Token Spend ledger across 16 client families and 60 curated vector menu bar icons. Supports Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek and 90 mainstream AI services &amp; gateways.",
@@ -117,7 +117,7 @@ window.AG_I18N = {
     "mbi.dark": "Dark",
     "mbi.light": "Light",
 
-    "film.eyebrow": "The film · v3.1.0",
+    "film.eyebrow": "The film · v3.1.1",
     "film.title": "Nous in <em>62 seconds.</em>",
     "film.desc": "Every frame was rendered by the app itself — real Metal tiles, real windows.",
 
@@ -174,7 +174,7 @@ window.AG_I18N = {
 
     "cta.title": "Put your AI quota<br><em>in the Dock.</em>",
     "cta.sub": "Free your attention for the work that matters.",
-    "cta.btn": "Download for macOS · v3.1.0",
+    "cta.btn": "Download for macOS · v3.1.1",
     "cta.gh": "Star on GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe or later · 100% Free & Open Source",
 
@@ -241,7 +241,7 @@ window.AG_I18N = {
     "cm.light": "浅色",
     "cm.dark": "深色",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · 开源项目",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · 开源项目",
     "hero.title": "<em>你好，</em>Nous",
     "hero.formerName": "原名 Agent Gauge",
     "hero.sub": "Nous 把 Dock 里的每个 AI 工具变成流动的液态仪表，同时内置覆盖 16 类客户端的 100% 本地多账号 Token 花费账本与 60 款精选矢量菜单栏图标。Claude、Codex、Grok Build (Cursor)、Antigravity、DeepSeek 等 90 款主流服务与自建网关，一目了然。",
@@ -309,7 +309,7 @@ window.AG_I18N = {
     "mbi.dark": "深色",
     "mbi.light": "浅色",
 
-    "film.eyebrow": "宣传片 · v3.1.0",
+    "film.eyebrow": "宣传片 · v3.1.1",
     "film.title": "<em>62 秒</em>，看懂 Nous。",
     "film.desc": "每一帧都由应用自身渲染——真实的 Metal 图块，真实的系统窗口。",
 
@@ -366,7 +366,7 @@ window.AG_I18N = {
 
     "cta.title": "把 AI 额度，<br><em>装进你的 Dock。</em>",
     "cta.sub": "把注意力，留给真正重要的工作。",
-    "cta.btn": "下载 macOS 版 · v3.1.0",
+    "cta.btn": "下载 macOS 版 · v3.1.1",
     "cta.gh": "GitHub 开源仓库 · MIT",
     "cta.meta": "需要 macOS 26 Tahoe 或更新版本 · 完全免费开源",
 
@@ -433,7 +433,7 @@ window.AG_I18N = {
     "cm.light": "ライト",
     "cm.dark": "ダーク",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · オープンソース",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · オープンソース",
     "hero.title": "<em>こんにちは、</em>Nous",
     "hero.formerName": "旧 Agent Gauge",
     "hero.sub": "Nous は Dock 内のあらゆる AI ツールを揺らめく液体ゲージに変え、16 系統クライアント対応の完全ローカル Token 消費台帳と 60 種のベクターメニューバーアイコンを備えます。Claude、Codex、Grok Build (Cursor)、Antigravity、DeepSeek など 90 のサービスに対応。",
@@ -501,7 +501,7 @@ window.AG_I18N = {
     "mbi.dark": "ダーク",
     "mbi.light": "ライト",
 
-    "film.eyebrow": "フィルム · v3.1.0",
+    "film.eyebrow": "フィルム · v3.1.1",
     "film.title": "<em>62 秒</em>で見る Nous。",
     "film.desc": "すべてのフレームをアプリ自身が描画——本物の Metal タイル、本物のウィンドウ。",
 
@@ -558,7 +558,7 @@ window.AG_I18N = {
 
     "cta.title": "AI の残り枠を、<br><em>あなたの Dock に。</em>",
     "cta.sub": "集中力を、本当に大切な仕事へ。",
-    "cta.btn": "macOS 版をダウンロード · v3.1.0",
+    "cta.btn": "macOS 版をダウンロード · v3.1.1",
     "cta.gh": "GitHub で Star · MIT",
     "cta.meta": "macOS 26 Tahoe 以降 · 完全無料 & オープンソース",
 
@@ -625,7 +625,7 @@ window.AG_I18N = {
     "cm.light": "Hell",
     "cm.dark": "Dunkel",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · Open Source",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · Open Source",
     "hero.title": "<em>Hallo,</em> Nous",
     "hero.formerName": "Zuvor Agent Gauge",
     "hero.sub": "Nous macht jedes KI-Tool im Dock zur lebendigen Flüssigkeitsanzeige — kombiniert mit einem 100 % lokalen Multi-Account-Token-Ledger über 16 Client-Familien und 60 Vektor-Icons für die Menüleiste. Unterstützt Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek und 90 KI-Dienste.",
@@ -693,7 +693,7 @@ window.AG_I18N = {
     "mbi.dark": "Dunkel",
     "mbi.light": "Hell",
 
-    "film.eyebrow": "Der Film · v3.1.0",
+    "film.eyebrow": "Der Film · v3.1.1",
     "film.title": "Nous in <em>62 Sekunden.</em>",
     "film.desc": "Jeder Frame wurde direkt von der App gerendert — echte Metal-Kacheln, echte Fenster.",
 
@@ -750,7 +750,7 @@ window.AG_I18N = {
 
     "cta.title": "Hol dein KI-Kontingent<br><em>ins Dock.</em>",
     "cta.sub": "Mehr Fokus für die eigentliche Arbeit.",
-    "cta.btn": "Für macOS laden · v3.1.0",
+    "cta.btn": "Für macOS laden · v3.1.1",
     "cta.gh": "Auf GitHub markieren · MIT",
     "cta.meta": "macOS 26 Tahoe oder neuer · 100 % kostenlos & Open Source",
 
@@ -817,7 +817,7 @@ window.AG_I18N = {
     "cm.light": "Claro",
     "cm.dark": "Oscuro",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · Código abierto",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · Código abierto",
     "hero.title": "<em>Hola,</em> Nous",
     "hero.formerName": "Antes Agent Gauge",
     "hero.sub": "Nous transforma cada herramienta de IA de tu Dock en un medidor líquido vivo — junto a un libro local multicuentas de gasto de tokens en 16 clientes y 60 iconos vectoriales para la barra de menús. Compatible con Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek y 90 servicios de IA.",
@@ -885,7 +885,7 @@ window.AG_I18N = {
     "mbi.dark": "Oscura",
     "mbi.light": "Clara",
 
-    "film.eyebrow": "El vídeo · v3.1.0",
+    "film.eyebrow": "El vídeo · v3.1.1",
     "film.title": "Nous en <em>62 segundos.</em>",
     "film.desc": "Cada fotograma lo renderizó la propia app: mosaicos Metal reales, ventanas reales.",
 
@@ -942,7 +942,7 @@ window.AG_I18N = {
 
     "cta.title": "Pon tu cuota de IA<br><em>en el Dock.</em>",
     "cta.sub": "Libera tu atención para el trabajo que importa.",
-    "cta.btn": "Descargar para macOS · v3.1.0",
+    "cta.btn": "Descargar para macOS · v3.1.1",
     "cta.gh": "Estrella en GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe o posterior · 100 % gratis y código abierto",
 
@@ -1009,7 +1009,7 @@ window.AG_I18N = {
     "cm.light": "Clair",
     "cm.dark": "Sombre",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · Open Source",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · Open Source",
     "hero.title": "<em>Bonjour,</em> Nous",
     "hero.formerName": "Anciennement Agent Gauge",
     "hero.sub": "Nous transforme chaque outil IA de votre Dock en jauge liquide vivante — accompagnée d’un registre local multi-comptes de dépenses Token sur 16 familles de clients et de 60 icônes vectorielles pour la barre des menus. Compatible avec Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek et 90 services IA.",
@@ -1077,7 +1077,7 @@ window.AG_I18N = {
     "mbi.dark": "Sombre",
     "mbi.light": "Claire",
 
-    "film.eyebrow": "Le film · v3.1.0",
+    "film.eyebrow": "Le film · v3.1.1",
     "film.title": "Nous en <em>62 secondes.</em>",
     "film.desc": "Chaque image a été rendue par l’app elle-même — vraies tuiles Metal, vraies fenêtres.",
 
@@ -1134,7 +1134,7 @@ window.AG_I18N = {
 
     "cta.title": "Mettez vos quotas IA<br><em>dans le Dock.</em>",
     "cta.sub": "Gardez votre attention pour le travail qui compte.",
-    "cta.btn": "Télécharger pour macOS · v3.1.0",
+    "cta.btn": "Télécharger pour macOS · v3.1.1",
     "cta.gh": "Étoile sur GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe ou ultérieur · 100 % gratuit & Open Source",
 
@@ -1201,7 +1201,7 @@ window.AG_I18N = {
     "cm.light": "Claro",
     "cm.dark": "Escuro",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · Código aberto",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · Código aberto",
     "hero.title": "<em>Olá,</em> Nous",
     "hero.formerName": "Antigo Agent Gauge",
     "hero.sub": "O Nous transforma cada ferramenta de IA no seu Dock em um medidor líquido vivo — aliado a um livro local multicontas de gasto de tokens em 16 clientes e 60 ícones vetoriais para a barra de menus. Compatível com Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek e 90 serviços de IA.",
@@ -1269,7 +1269,7 @@ window.AG_I18N = {
     "mbi.dark": "Escura",
     "mbi.light": "Clara",
 
-    "film.eyebrow": "O filme · v3.1.0",
+    "film.eyebrow": "O filme · v3.1.1",
     "film.title": "Nous em <em>62 segundos.</em>",
     "film.desc": "Cada quadro foi renderizado pelo próprio app — blocos Metal reais, janelas reais.",
 
@@ -1326,7 +1326,7 @@ window.AG_I18N = {
 
     "cta.title": "Coloque sua cota de IA<br><em>no Dock.</em>",
     "cta.sub": "Libere sua atenção para o trabalho que importa.",
-    "cta.btn": "Baixar para macOS · v3.1.0",
+    "cta.btn": "Baixar para macOS · v3.1.1",
     "cta.gh": "Favoritar no GitHub · MIT",
     "cta.meta": "macOS 26 Tahoe ou posterior · 100% gratuito e código aberto",
 
@@ -1393,7 +1393,7 @@ window.AG_I18N = {
     "cm.light": "Açık",
     "cm.dark": "Koyu",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · Açık Kaynak",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · Açık Kaynak",
     "hero.title": "<em>Merhaba,</em> Nous",
     "hero.formerName": "Eski adıyla Agent Gauge",
     "hero.sub": "Nous, Dock’taki her AI aracını canlı bir sıvı göstergeye dönüştürür; 16 istemci ailesini kapsayan %100 yerel çok hesaplı Token Harcama defteri ve 60 vektör menü çubuğu ikonuyla birlikte gelir. Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek ve 90 popüler AI servisini destekler.",
@@ -1461,7 +1461,7 @@ window.AG_I18N = {
     "mbi.dark": "Koyu",
     "mbi.light": "Açık",
 
-    "film.eyebrow": "Film · v3.1.0",
+    "film.eyebrow": "Film · v3.1.1",
     "film.title": "<em>62 saniyede</em> Nous.",
     "film.desc": "Her kare uygulamanın kendisi tarafından işlendi — gerçek Metal karoları, gerçek pencereler.",
 
@@ -1518,7 +1518,7 @@ window.AG_I18N = {
 
     "cta.title": "AI kotanızı<br><em>Dock’a taşıyın.</em>",
     "cta.sub": "Dikkatinizi gerçekten önemli işlere ayırın.",
-    "cta.btn": "macOS için İndir · v3.1.0",
+    "cta.btn": "macOS için İndir · v3.1.1",
     "cta.gh": "GitHub’da Yıldızla · MIT",
     "cta.meta": "macOS 26 Tahoe veya üzeri · %100 Ücretsiz ve Açık Kaynak",
 
@@ -1585,7 +1585,7 @@ window.AG_I18N = {
     "cm.light": "فاتح",
     "cm.dark": "داكن",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · مفتوح المصدر",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · مفتوح المصدر",
     "hero.title": "<em>أهلاً،</em> Nous",
     "hero.formerName": "سابقاً Agent Gauge",
     "hero.sub": "يحوّل Nous كل أداة ذكاء اصطناعي في Dock إلى مقياس سائل نابض بالحياة — مع سجل محلي 100% لإنفاق التوكن متعدد الحسابات عبر 16 عائلة عملاء و60 أيقونة متجهة لشريط القوائم. يدعم Claude وCodex وGrok Build (Cursor) وAntigravity وDeepSeek و90 خدمة وبوابة.",
@@ -1653,7 +1653,7 @@ window.AG_I18N = {
     "mbi.dark": "داكن",
     "mbi.light": "فاتح",
 
-    "film.eyebrow": "الفيلم · v3.1.0",
+    "film.eyebrow": "الفيلم · v3.1.1",
     "film.title": "Nous في <em>62 ثانية.</em>",
     "film.desc": "كل إطار رُسم بواسطة التطبيق نفسه — رقع Metal حقيقية ونوافذ حقيقية.",
 
@@ -1710,7 +1710,7 @@ window.AG_I18N = {
 
     "cta.title": "ضع حصص الذكاء الاصطناعي<br><em>في Dock لديك.</em>",
     "cta.sub": "وفّر تركيزك للعمل الذي يستحق.",
-    "cta.btn": "تنزيل لنظام macOS · v3.1.0",
+    "cta.btn": "تنزيل لنظام macOS · v3.1.1",
     "cta.gh": "نجمة على GitHub · MIT",
     "cta.meta": "يتطلب macOS 26 Tahoe أو أحدث · مجاني ومفتوح المصدر 100%",
 
@@ -1777,7 +1777,7 @@ window.AG_I18N = {
     "cm.light": "लाइट",
     "cm.dark": "डार्क",
 
-    "hero.eyebrow": "<b>v3.1.0</b> · macOS Tahoe · ओपन सोर्स",
+    "hero.eyebrow": "<b>v3.1.1</b> · macOS Tahoe · ओपन सोर्स",
     "hero.title": "<em>नमस्ते,</em> Nous",
     "hero.formerName": "पूर्व नाम Agent Gauge",
     "hero.sub": "Nous आपके Dock के हर AI टूल को जीवंत लिक्विड गेज में बदलता है — साथ में 16 क्लाइंट परिवारों का 100% लोकल मल्टी-अकाउंट टोकन खर्च लेजर और 60 वेक्टर मेन्यू बार आइकन। Claude, Codex, Grok Build (Cursor), Antigravity, DeepSeek सहित 90 AI सेवाओं का समर्थन।",
@@ -1845,7 +1845,7 @@ window.AG_I18N = {
     "mbi.dark": "डार्क",
     "mbi.light": "लाइट",
 
-    "film.eyebrow": "फ़िल्म · v3.1.0",
+    "film.eyebrow": "फ़िल्म · v3.1.1",
     "film.title": "<em>62 सेकंड</em> में Nous।",
     "film.desc": "हर फ़्रेम ऐप ने स्वयं रेंडर किया है — असली Metal टाइल्स, असली विंडोज़।",
 
@@ -1902,7 +1902,7 @@ window.AG_I18N = {
 
     "cta.title": "अपना AI कोटा<br><em>Dock में रखें।</em>",
     "cta.sub": "अपना ध्यान उस काम के लिए बचाएँ जो सचमुच मायने रखता है।",
-    "cta.btn": "macOS के लिए डाउनलोड · v3.1.0",
+    "cta.btn": "macOS के लिए डाउनलोड · v3.1.1",
     "cta.gh": "GitHub पर स्टार करें · MIT",
     "cta.meta": "macOS 26 Tahoe या बाद का संस्करण · 100% मुफ़्त व ओपन सोर्स",
 

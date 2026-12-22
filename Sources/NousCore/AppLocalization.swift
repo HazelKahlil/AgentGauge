@@ -191,6 +191,17 @@ public enum L10n {
         "主题": pack("Theme", "テーマ", "Thema", "Tema", "Thème", "Tema", "Tema", "المظهر", "थीम"),
         "币种": pack("Currency", "通貨", "Währung", "Moneda", "Devise", "Moeda", "Para Birimi", "العملة", "मुद्रा"),
         "语言": pack("Language", "言語", "Sprache", "Idioma", "Langue", "Idioma", "Dil", "اللغة", "भाषा"),
+        "界面显示语言": pack(
+            "Interface display language",
+            "インターフェース表示言語",
+            "Anzeigesprache der Oberfläche",
+            "Idioma de la interfaz",
+            "Langue d’affichage de l’interface",
+            "Idioma da interface",
+            "Arayüz görüntüleme dili",
+            "لغة عرض الواجهة",
+            "इंटरफ़ेस प्रदर्शन भाषा"
+        ),
         "界面显示语言与切换动效": pack(
             "Interface display language & animated country reel",
             "インターフェース表示言語と国別ジオラマ演出",
