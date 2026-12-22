@@ -156,11 +156,11 @@ enum SettingsPage: Hashable, Sendable {
 
     var sidebarTitle: String {
         switch self {
-        case .overview: "概览"
-        case .general: "通用"
-        case .appearance: "外观"
-        case .alerts: "监控预警"
-        case .spend: "Token 花费"
+        case .overview: L10n.tr("概览")
+        case .general: L10n.tr("通用")
+        case .appearance: L10n.tr("外观")
+        case .alerts: L10n.tr("监控预警")
+        case .spend: L10n.tr("Token 花费")
         case .agent(let id): id.shortName
         }
     }
@@ -210,11 +210,17 @@ struct SettingsRouteState: Equatable, Sendable {
         enabled: some Collection<AgentID>,
         isMasterEnabled: Bool
     ) -> String {
-        guard isMasterEnabled else { return "监控已暂停" }
-        guard !pinned.isEmpty else { return "尚未选择监控应用" }
+        guard isMasterEnabled else { return L10n.tr("监控已暂停") }
+        guard !pinned.isEmpty else { return L10n.tr("尚未选择监控应用") }
         let enabledSet = Set(enabled)
         let activeCount = pinned.filter { enabledSet.contains($0) }.count
         let pausedCount = pinned.count - activeCount
+        if AppLanguageStore.currentLanguage != .zh {
+            if pausedCount > 0 {
+                return "\(activeCount) \(L10n.tr("运行中")) · \(pausedCount) \(L10n.tr("已暂停"))"
+            }
+            return "\(activeCount) \(L10n.tr("运行中"))"
+        }
         if pausedCount > 0 {
             return "已启用 \(activeCount) 款应用 · 已暂停 \(pausedCount) 款"
         }
@@ -382,6 +388,7 @@ struct SmoothCapsuleSegment<Value: Hashable>: View {
     var height: CGFloat = 28
     var accessibilityTitle: String = ""
 
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -438,14 +445,15 @@ struct SmoothCapsuleSegment<Value: Hashable>: View {
             HStack(spacing: 0) {
                 ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in
                     let isSelected = (idx == highlightedIdx)
+                    let localizedOpt = L10n.tr(opt.title, lang: langStore.language)
                     ZStack {
-                        Text(opt.title)
+                        Text(localizedOpt)
                             .font(.system(size: 11.5, weight: .semibold))
                             .opacity(isSelected ? 1 : 0)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)
-                        Text(opt.title)
+                        Text(localizedOpt)
                             .font(.system(size: 11.5, weight: .medium))
                             .opacity(isSelected ? 0 : 1)
                             .foregroundStyle(Color.secondary)
@@ -1106,6 +1114,7 @@ struct SettingsPageHeader<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
     @ViewBuilder var trailing: () -> Trailing
+    @ObservedObject private var langStore = AppLanguageStore.shared
 
     init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
@@ -1116,9 +1125,9 @@ struct SettingsPageHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(title).settingsTitle()
+                Text(L10n.tr(title, lang: langStore.language)).settingsTitle()
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
+                    Text(L10n.tr(subtitle, lang: langStore.language))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1142,6 +1151,7 @@ struct SettingsSectionHeader<Trailing: View>: View {
     let title: String
     var topPadding: CGFloat = 18
     @ViewBuilder var trailing: () -> Trailing
+    @ObservedObject private var langStore = AppLanguageStore.shared
 
     init(_ title: String, topPadding: CGFloat = 18, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
@@ -1151,7 +1161,7 @@ struct SettingsSectionHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(title)
+            Text(L10n.tr(title, lang: langStore.language))
                 .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(Color.primary.opacity(0.88))
             Spacer(minLength: 8)
@@ -1176,6 +1186,7 @@ struct SettingsRule<Actions: View>: View {
     let hint: String?
     var horizontalPadding: CGFloat = 17
     let actions: Actions
+    @ObservedObject private var langStore = AppLanguageStore.shared
 
     init(_ title: String, hint: String? = nil, horizontalPadding: CGFloat = 17, @ViewBuilder actions: () -> Actions) {
         self.title = title
@@ -1187,9 +1198,9 @@ struct SettingsRule<Actions: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2.5) {
-                Text(title).font(.system(size: 13.5))
+                Text(L10n.tr(title, lang: langStore.language)).font(.system(size: 13.5))
                 if let hint {
-                    Text(hint).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text(L10n.tr(hint, lang: langStore.language)).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)
@@ -1207,6 +1218,7 @@ struct SettingsToggleRule: View {
     let title: String
     let hint: String?
     @Binding var value: Bool
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1218,6 +1230,7 @@ struct SettingsToggleRule: View {
 
     var body: some View {
         let minH: CGFloat = hint == nil ? 46 : 58
+        let locTitle = L10n.tr(title, lang: langStore.language)
         HStack(spacing: 0) {
             Button {
                 guard isEnabled else { return }
@@ -1225,11 +1238,11 @@ struct SettingsToggleRule: View {
             } label: {
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 2.5) {
-                        Text(title)
+                        Text(locTitle)
                             .font(.system(size: 13.5))
                             .foregroundStyle(.primary)
                         if let hint {
-                            Text(hint)
+                            Text(L10n.tr(hint, lang: langStore.language))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -1245,7 +1258,7 @@ struct SettingsToggleRule: View {
             .buttonStyle(SettingsRowPressFeedbackStyle(reduceMotion: reduceMotion))
             .accessibilityHidden(true)
 
-            SettingsSwitch(title, $value)
+            SettingsSwitch(locTitle, $value)
                 .padding(.trailing, 17)
                 .frame(minHeight: minH)
                 .contentShape(Rectangle())
@@ -1263,6 +1276,7 @@ struct SettingsJumpRule<Trailing: View>: View {
     let action: () -> Void
     @ViewBuilder let trailing: () -> Trailing
 
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @Environment(\.isEnabled) private var isEnabled
 
     init(
@@ -1291,11 +1305,11 @@ struct SettingsJumpRule<Trailing: View>: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2.5) {
-                    Text(title)
+                    Text(L10n.tr(title, lang: langStore.language))
                         .font(.system(size: 13.5))
                         .foregroundStyle(.primary)
                     if let hint {
-                        Text(hint)
+                        Text(L10n.tr(hint, lang: langStore.language))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -1337,6 +1351,7 @@ struct SettingsSplitToggleRule: View {
     @Binding var isOn: Bool
     let onOpen: () -> Void
 
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isJumpHovered = false
@@ -1357,10 +1372,11 @@ struct SettingsSplitToggleRule: View {
 
     var body: some View {
         let jumpHovered = isEnabled && isJumpHovered
+        let locTitle = L10n.tr(title, lang: langStore.language)
         HStack(spacing: 0) {
             Button(action: onOpen) {
                 HStack(spacing: 8) {
-                    Text(title)
+                    Text(locTitle)
                         .font(.system(size: 13.5))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)

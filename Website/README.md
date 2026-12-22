@@ -1,6 +1,6 @@
 # Nous 官网 · Website
 
-A zero-build static site (HTML + CSS + vanilla JS). It's bilingual (中文 / English) and includes a live WebGL port of the app's Metal liquid shader.
+A zero-build static site (HTML + CSS + vanilla JS). It supports 10 languages (`en`, `zh`, `ja`, `de`, `es`, `fr`, `pt`, `tr`, `ar`, `hi`) with an animated Country Language Menu and includes a live WebGL port of the app's Metal liquid shader.
 
 ## Run locally
 
@@ -10,7 +10,7 @@ python3 -m http.server 8765
 # open http://127.0.0.1:8765
 ```
 
-Language: auto-detected from the browser. To force one, use `?lang=zh` / `?lang=en`. The toggle in the nav remembers the choice.
+Language: auto-detected from the browser across 10 supported locales (`en`, `zh`, `ja`, `de`, `es`, `fr`, `pt`, `tr`, `ar`, `hi`). To force one, use `?lang=zh` / `?lang=en` / `?lang=ja` (etc.). The top-right language menu remembers the choice.
 
 ## Before publishing
 
@@ -23,7 +23,8 @@ Language: auto-detected from the browser. To force one, use `?lang=zh` / `?lang=
 |---|---|
 | `index.html` | Page structure (all copy comes from `js/i18n.js`) |
 | `css/site.css` | Single-canvas design system (`#ffffff` + `#f6f5f1` cards, `Cabinet Grotesk` + system CJK sans) |
-| `js/i18n.js` | All zh / en copy |
+| `js/i18n.js` | All 10-language copy (`en`, `zh`, `ja`, `de`, `es`, `fr`, `pt`, `tr`, `ar`, `hi`) |
+| `js/country-menu.js` | Animated Country Language Menu (`LangReel`, 360° meridian globe, 10-country diorama & letter-by-letter turning words) |
 | `js/liquid.js` | WebGL port of `NativeIconRenderer` (waves, refraction, bubbles, split-text / R-corner badge, inertial tilt) |
 | `js/app.js` | Live macOS stage (menu bar, popover, Dock, hover cards), Liquid Lab, sections |
 | `assets/` | Real captures from the app and promo pipeline (demo data only; no real accounts) |

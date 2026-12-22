@@ -80,6 +80,14 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.updateWindowActivation() }
             .store(in: &cancellables)
 
+        NotificationCenter.default.publisher(for: .nousLanguageDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.setupMainMenu()
+                self?.tokenSpendWindow?.title = L10n.tr("本地 Token 花费与统计校验")
+            }
+            .store(in: &cancellables)
+
         if NousAppIcon.shared.pinnedID != nil { NousAppIcon.shared.apply(to: NSApp) }
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)
             .compactMap { $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication }
@@ -312,9 +320,12 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(visualGridItem)
 
         // 2. Native Side-Expanding Submenu for All 60 Curated Icons (Pure AppKit, zero scroll, 120Hz hover, live preview!)
-        let allIconsItem = NSMenuItem(title: "全部 \(MenuBarIconStore.presets.count) 款图标", action: nil, keyEquivalent: "")
+        let allIconsTitle = MenuBarIconStore.presets.count == 60
+            ? L10n.tr("全部 60 款图标")
+            : "All \(MenuBarIconStore.presets.count) Icons"
+        let allIconsItem = NSMenuItem(title: allIconsTitle, action: nil, keyEquivalent: "")
         allIconsItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
-        let allIconsSubmenu = NSMenu(title: "全部 \(MenuBarIconStore.presets.count) 款图标")
+        let allIconsSubmenu = NSMenu(title: allIconsTitle)
         let fullGridMenuItem = NSMenuItem()
         let fullGridView = StatusBarFullIconSubmenuNSView(
             iconStore: .shared,
@@ -330,7 +341,7 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
         allIconsItem.submenu = allIconsSubmenu
         menu.addItem(allIconsItem)
 
-        let importCustom = NSMenuItem(title: "导入自定义图标…", action: #selector(importCustomMenuBarIconAction), keyEquivalent: "")
+        let importCustom = NSMenuItem(title: L10n.tr("导入自定义图标…"), action: #selector(importCustomMenuBarIconAction), keyEquivalent: "")
         importCustom.target = self
         importCustom.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
         menu.addItem(importCustom)
@@ -338,23 +349,23 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem.separator())
 
         // 3. Core Actions (Zero duplicates, native shortcut alignment)
-        let refreshItem = NSMenuItem(title: "刷新全部额度", action: #selector(refreshAllQuotasAction), keyEquivalent: "")
+        let refreshItem = NSMenuItem(title: L10n.tr("刷新全部额度"), action: #selector(refreshAllQuotasAction), keyEquivalent: "")
         refreshItem.target = self
         refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         menu.addItem(refreshItem)
 
-        let spendItem = NSMenuItem(title: "本地 Token 花费…", action: #selector(openTokenSpendWindow), keyEquivalent: "t")
+        let spendItem = NSMenuItem(title: L10n.tr("本地 Token 花费…"), action: #selector(openTokenSpendWindow), keyEquivalent: "t")
         spendItem.target = self
         spendItem.image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: nil)
         menu.addItem(spendItem)
 
-        let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: L10n.tr("设置…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
         settingsItem.target = self
         settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         menu.addItem(settingsItem)
 
         if !updater.state.hasUnreadUpdate {
-            let checkUpdateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdatesFromMenuAction), keyEquivalent: "")
+            let checkUpdateItem = NSMenuItem(title: L10n.tr("检查更新…"), action: #selector(checkForUpdatesFromMenuAction), keyEquivalent: "")
             checkUpdateItem.target = self
             checkUpdateItem.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
             menu.addItem(checkUpdateItem)
@@ -362,7 +373,7 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        let quitItem = NSMenuItem(title: "退出 \(AppIdentity.name)", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.tr("退出 \(AppIdentity.name)"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -472,7 +483,7 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "本地 Token 花费与统计校验"
+        window.title = L10n.tr("本地 Token 花费与统计校验")
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
@@ -589,37 +600,37 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu(title: AppIdentity.name)
 
-        let aboutItem = NSMenuItem(title: "关于 \(AppIdentity.name)", action: #selector(showAboutPanelAction), keyEquivalent: "")
+        let aboutItem = NSMenuItem(title: L10n.tr("关于 \(AppIdentity.name)"), action: #selector(showAboutPanelAction), keyEquivalent: "")
         aboutItem.target = self
         appMenu.addItem(aboutItem)
 
-        let checkUpdatesItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdatesFromMenuAction), keyEquivalent: "")
+        let checkUpdatesItem = NSMenuItem(title: L10n.tr("检查更新…"), action: #selector(checkForUpdatesFromMenuAction), keyEquivalent: "")
         checkUpdatesItem.target = self
         appMenu.addItem(checkUpdatesItem)
         self.checkUpdatesMenuItem = checkUpdatesItem
 
         appMenu.addItem(NSMenuItem.separator())
 
-        let settingsMenuItem = NSMenuItem(title: "设置…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        let settingsMenuItem = NSMenuItem(title: L10n.tr("设置…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
         settingsMenuItem.target = self
         appMenu.addItem(settingsMenuItem)
 
-        let iconPickerMenuItem = NSMenuItem(title: "菜单栏图标…", action: #selector(openMenuBarIconPickerAction), keyEquivalent: "")
+        let iconPickerMenuItem = NSMenuItem(title: L10n.tr("菜单栏图标…"), action: #selector(openMenuBarIconPickerAction), keyEquivalent: "")
         iconPickerMenuItem.target = self
         appMenu.addItem(iconPickerMenuItem)
 
-        let spendMenuItem = NSMenuItem(title: "本地 Token 花费…", action: #selector(openTokenSpendWindow), keyEquivalent: "t")
+        let spendMenuItem = NSMenuItem(title: L10n.tr("本地 Token 花费…"), action: #selector(openTokenSpendWindow), keyEquivalent: "t")
         spendMenuItem.target = self
         appMenu.addItem(spendMenuItem)
 
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "隐藏 \(AppIdentity.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        let hideOthers = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: L10n.tr("隐藏 \(AppIdentity.name)"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: L10n.tr("隐藏其他"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(hideOthers)
-        appMenu.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: L10n.tr("全部显示"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
-        let quitItem = NSMenuItem(title: "退出 \(AppIdentity.name)", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.tr("退出 \(AppIdentity.name)"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu
@@ -628,29 +639,29 @@ final class NousAppDelegate: NSObject, NSApplicationDelegate {
         // 2. Edit Menu (Enables Cmd+V / Cmd+C / Cmd+X / Cmd+A / Cmd+Z / Cmd+Shift+Z globally)
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        let editMenu = NSMenu(title: L10n.tr("编辑"))
+        editMenu.addItem(withTitle: L10n.tr("撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: L10n.tr("重做"), action: Selector(("redo:")), keyEquivalent: "z")
         redoItem.keyEquivalentModifierMask = [.command, .shift]
         editMenu.addItem(redoItem)
         editMenu.addItem(NSMenuItem.separator())
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        let pastePlain = NSMenuItem(title: "粘贴并匹配样式", action: #selector(NSTextView.pasteAsPlainText(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L10n.tr("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L10n.tr("拷贝"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L10n.tr("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let pastePlain = NSMenuItem(title: L10n.tr("粘贴并匹配样式"), action: #selector(NSTextView.pasteAsPlainText(_:)), keyEquivalent: "v")
         pastePlain.keyEquivalentModifierMask = [.command, .option, .shift]
         editMenu.addItem(pastePlain)
-        editMenu.addItem(withTitle: "删除", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        editMenu.addItem(withTitle: L10n.tr("删除"), action: #selector(NSText.delete(_:)), keyEquivalent: "")
         editMenu.addItem(NSMenuItem.separator())
-        editMenu.addItem(withTitle: "全选", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: L10n.tr("全选"), action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
 
         // 3. Window Menu (Cmd+W to close Settings / Token Spend / Login window cleanly)
         let windowMenuItem = NSMenuItem()
         mainMenu.addItem(windowMenuItem)
-        let windowMenu = NSMenu(title: "窗口")
-        windowMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let windowMenu = NSMenu(title: L10n.tr("窗口"))
+        windowMenu.addItem(withTitle: L10n.tr("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: L10n.tr("最小化"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenuItem.submenu = windowMenu
 
         NSApp.mainMenu = mainMenu

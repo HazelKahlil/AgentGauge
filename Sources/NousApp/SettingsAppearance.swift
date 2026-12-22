@@ -17,6 +17,7 @@ enum DockPreviewBadgeVisibility {
 struct SettingsAppearanceView: View {
     @ObservedObject var store: NousStore
     @ObservedObject var iconStore: MenuBarIconStore
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @Binding var tab: AppearanceTab
 
     @ObservedObject private var codexIcons = CodexDockIcons.shared
@@ -148,12 +149,12 @@ struct SettingsAppearanceView: View {
 
     private var appearanceHeader: some View {
         HStack(alignment: .center, spacing: 12) {
-            Text("外观").settingsTitle()
+            Text(L10n.tr("外观", lang: langStore.language)).settingsTitle()
 
             Spacer(minLength: 8)
 
             if tab == .dock {
-                Button("恢复默认") {
+                Button(L10n.tr("恢复默认", lang: langStore.language)) {
                     store.resetBadgeCustomization()
                     draftScale = store.badgeScale
                     draftOpacity = store.badgeOpacity
@@ -162,7 +163,7 @@ struct SettingsAppearanceView: View {
                     isTrialingWhileOff = false
                 }
                 .buttonStyle(SettingsCapsuleButtonStyle(compact: true))
-                .help("恢复默认图标余量样式、字号比例、浓度与色调")
+                .help(L10n.tr("恢复默认", lang: langStore.language))
             }
 
             SmoothCapsuleSegment(
@@ -185,10 +186,10 @@ struct SettingsAppearanceView: View {
             dockPreviewStage
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("图标余量样式")
+                Text(L10n.tr("图标余量样式", lang: langStore.language))
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Color.primary.opacity(0.88))
-                Text(store.badgeStyle.title)
+                Text(store.badgeStyle.shortTitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

@@ -294,21 +294,21 @@ public enum TokenSpendSpan: String, CaseIterable, Identifiable, Codable, Sendabl
 
     public var compactLabel: String {
         switch self {
-        case .today: return "今日"
-        case .sevenDays: return "7天"
-        case .thirtyDays: return "30天"
-        case .thisYear: return "今年"
+        case .today: return L10n.tr("今日")
+        case .sevenDays: return L10n.tr("7天")
+        case .thirtyDays: return L10n.tr("30天")
+        case .thisYear: return L10n.tr("今年")
         case .allTime: return "All"
         }
     }
 
     public var fullLabel: String {
         switch self {
-        case .today: return "今天"
-        case .sevenDays: return "近 7 天"
-        case .thirtyDays: return "近 30 天"
-        case .thisYear: return "今年累计"
-        case .allTime: return "全部历史"
+        case .today: return L10n.tr("今天")
+        case .sevenDays: return L10n.tr("近 7 天")
+        case .thirtyDays: return L10n.tr("近 30 天")
+        case .thisYear: return L10n.tr("今年累计")
+        case .allTime: return L10n.tr("全部历史")
         }
     }
 }

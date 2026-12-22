@@ -231,7 +231,7 @@ final class StatusBarMenuHeaderView: NSView {
             let ctaRect = NSRect(x: card.maxX - 58, y: card.midY - 9.5, width: 52, height: 19)
             StatusMenuDrawing.drawContinuousRoundedRect(ctaRect, radius: 9.5, fill: .controlAccentColor, stroke: nil)
             StatusMenuDrawing.drawText(
-                "更新",
+                L10n.tr("更新"),
                 in: ctaRect,
                 font: .systemFont(ofSize: 10.5, weight: .semibold),
                 color: .white,
@@ -267,7 +267,7 @@ final class StatusBarMenuHeaderView: NSView {
         dotColor.setFill()
         NSBezierPath(ovalIn: dotRect).fill()
 
-        let statusText = !store.accessibilityTrusted ? "待授权" : (isRunning ? "运行中" : "已暂停")
+        let statusText = L10n.tr(!store.accessibilityTrusted ? "待授权" : (isRunning ? "运行中" : "已暂停"))
         StatusMenuDrawing.drawText(
             statusText,
             in: NSRect(x: pill.minX + 18, y: pill.minY, width: pill.width - 24, height: pill.height),
@@ -399,8 +399,8 @@ final class StatusBarQuickIconNSView: NSView {
         // 1. Micro header: "菜单栏图标" + live hovered/selected name
         if dirtyRect.intersects(NSRect(x: 0, y: 0, width: bounds.width, height: gridTop)) {
             StatusMenuDrawing.drawText(
-                "菜单栏图标",
-                in: NSRect(x: outerX, y: 5, width: 78, height: 15),
+                L10n.tr("菜单栏图标"),
+                in: NSRect(x: outerX, y: 5, width: 108, height: 15),
                 font: .systemFont(ofSize: 10.5, weight: .semibold),
                 color: .secondaryLabelColor
             )
@@ -744,7 +744,7 @@ final class StatusBarFullIconSubmenuNSView: NSView {
             sepRect.fill()
 
             StatusMenuDrawing.drawText(
-                "单击实时预览 · 双击或点外部完成",
+                L10n.tr("单击实时预览 · 双击或点外部完成"),
                 in: NSRect(x: outerX, y: footerTop, width: 240, height: 22),
                 font: .systemFont(ofSize: 10, weight: .regular),
                 color: .tertiaryLabelColor
@@ -752,7 +752,7 @@ final class StatusBarFullIconSubmenuNSView: NSView {
 
             if pageCount > 1 {
                 drawPagerButton(
-                    title: "‹ 上页",
+                    title: L10n.tr("‹ 上页"),
                     in: prevPageButtonRect,
                     isEnabled: canGoPrev,
                     isHovered: hoveredPager == .prev,
@@ -766,7 +766,7 @@ final class StatusBarFullIconSubmenuNSView: NSView {
                     alignment: .center
                 )
                 drawPagerButton(
-                    title: "下页 ›",
+                    title: L10n.tr("下页 ›"),
                     in: nextPageButtonRect,
                     isEnabled: canGoNext,
                     isHovered: hoveredPager == .next,

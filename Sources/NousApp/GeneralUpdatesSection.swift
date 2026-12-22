@@ -17,6 +17,7 @@ enum UpdateRowAction: Equatable {
 
 struct GeneralUpdatesSection: View {
     @ObservedObject var updater: UpdateManager
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @Binding var showInspector: Bool
     @State private var notesExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -56,16 +57,16 @@ struct GeneralUpdatesSection: View {
                 case .idle:
                     SettingsRefreshIcon(isRefreshing: false)
                 case .checking:
-                    Text("正在检查…")
+                    Text(L10n.tr("正在检查…", lang: langStore.language))
                     SettingsRefreshIcon(isRefreshing: true)
                 case .upToDate:
-                    Text("已是最新版本")
+                    Text(L10n.tr("已是最新版本", lang: langStore.language))
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 case .available(let release):
-                    Text("v\(release.version) 可更新").foregroundStyle(Color.accentColor)
+                    Text("v\(release.version) \(L10n.tr("可更新", lang: langStore.language))").foregroundStyle(Color.accentColor)
                     Image(systemName: "chevron.right")
                 case .failed(let message, let retryable):
-                    Text(retryable == nil ? "检查失败，点按重试" : "更新失败，查看详情")
+                    Text(L10n.tr(retryable == nil ? "检查失败，点按重试" : "更新失败，查看详情", lang: langStore.language))
                         .foregroundStyle(.orange)
                         .help(message)
                     Image(systemName: retryable == nil ? "arrow.clockwise" : "chevron.right")
@@ -73,7 +74,7 @@ struct GeneralUpdatesSection: View {
                     Text("正在下载 \(Int(round(progress * 100)))%").monospacedDigit()
                     ProgressView(value: progress).frame(width: 96)
                 case .installing:
-                    Text("正在安装，稍后重启…")
+                    Text(L10n.tr("正在安装，稍后重启…", lang: langStore.language))
                     ProgressView().controlSize(.mini)
                 }
             }
@@ -119,7 +120,7 @@ struct GeneralUpdatesSection: View {
                             .textSelection(.enabled)
                     }
                 }
-                Link("查看全部版本 ↗", destination: Self.historyURL)
+                Link(L10n.tr("查看全部版本 ↗", lang: langStore.language), destination: Self.historyURL)
             }
             .font(.system(size: 12))
             .lineSpacing(3)

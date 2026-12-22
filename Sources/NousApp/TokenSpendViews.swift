@@ -27,6 +27,7 @@ private extension Color {
 private struct SpendSpanPicker: View {
     @Binding var selection: TokenSpendSpan
     let compact: Bool
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @Environment(\.colorScheme) private var colorScheme
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1136,9 +1137,9 @@ struct TokenSpendDetailSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("本地 Token 花费与统计校验")
+                    Text(L10n.tr("本地 Token 花费与统计校验"))
                         .font(.system(size: 15, weight: .semibold))
-                    Text(standaloneSubtitle)
+                    Text(L10n.tr(standaloneSubtitle))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1215,7 +1216,7 @@ struct TokenSpendDetailSheet: View {
             .help("重新扫描本地日志")
 
             if includeClose {
-                Button("关闭", action: onClose)
+                Button(L10n.tr("关闭"), action: onClose)
                     .controlSize(.small)
             }
         }

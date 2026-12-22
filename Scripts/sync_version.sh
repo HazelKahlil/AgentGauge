@@ -64,12 +64,12 @@ RULES: list[tuple[str, list[tuple[str, str, int]]]] = [
         (r'(alt="Nous v)[0-9]+\.[0-9]+\.[0-9]+( settings window")', rf'\g<1>{ver}\g<2>', 1),
         (r'(fileName:\s*"Nous-v)[0-9]+\.[0-9]+\.[0-9]+(-macOS\.dmg")', rf'\g<1>{ver}\g<2>', 1),
         (r'(version:\s*")[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 1),
-        (r'(js/(?:i18n|liquid|app)\.js\?v=)[0-9]+\.[0-9]+\.[0-9]+', rf'\g<1>{ver}', 3),
+        (r'(js/(?:i18n|country-menu|liquid|app)\.js\?v=)[0-9]+\.[0-9]+\.[0-9]+', rf'\g<1>{ver}', 4),
     ]),
     ("Website/js/i18n.js", [
-        (r'("hero\.eyebrow":\s*"<b>v)[0-9]+\.[0-9]+\.[0-9]+(</b>)', rf'\g<1>{ver}\g<2>', 2),
-        (r'("film\.eyebrow":\s*"(?:The film|宣传片) · v)[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 2),
-        (r'("cta\.btn":\s*"(?:Download for macOS|下载 macOS 版) · v)[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 2),
+        (r'("hero\.eyebrow":\s*"<b>v)[0-9]+\.[0-9]+\.[0-9]+(</b>)', rf'\g<1>{ver}\g<2>', 10),
+        (r'("film\.eyebrow":\s*"[^"]*· v)[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 10),
+        (r'("cta\.btn":\s*"[^"]*· v)[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\g<2>', 10),
     ]),
     ("README.md", [
         (r'(img\.shields\.io/badge/release-v)[0-9]+\.[0-9]+\.[0-9]+(-)', rf'\g<1>{ver}\g<2>', 1),

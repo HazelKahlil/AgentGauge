@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsSidebarView: View {
     @ObservedObject var store: NousStore
+    @ObservedObject private var langStore = AppLanguageStore.shared
     let currentPage: SettingsPage
     let onSelectPage: (SettingsPage) -> Void
     let onManageApps: () -> Void
@@ -12,7 +13,7 @@ struct SettingsSidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("全局")
+            Text(L10n.tr("全局", lang: langStore.language))
                 .settingsSidebarHeading()
 
             ForEach(SettingsPage.globalPages, id: \.self) { page in
@@ -20,7 +21,7 @@ struct SettingsSidebarView: View {
             }
 
             HStack(alignment: .center, spacing: 4) {
-                Text("监控应用")
+                Text(L10n.tr("监控应用", lang: langStore.language))
                     .settingsSidebarHeading()
                 Spacer(minLength: 4)
                 Button(action: onManageApps) {
@@ -29,8 +30,8 @@ struct SettingsSidebarView: View {
                         .foregroundStyle(.primary.opacity(0.85))
                 }
                 .buttonStyle(SettingsIconButtonStyle(diameter: 26, subtle: true))
-                .accessibilityLabel("管理监控应用")
-                .help("添加或移除监控应用")
+                .accessibilityLabel(L10n.tr("管理监控应用", lang: langStore.language))
+                .help(L10n.tr("添加或移除监控应用", lang: langStore.language))
             }
             .padding(.top, 14)
             .padding(.trailing, 4)
@@ -43,7 +44,7 @@ struct SettingsSidebarView: View {
                             let isEnabled = store.enabledAgents.contains(id)
                             let reading = isEnabled
                                 ? (snap?.formattedCardValue(showPercentageSign: store.showPercentageSign) ?? "—")
-                                : "已暂停"
+                                : L10n.tr("已暂停", lang: langStore.language)
                             navItem(.agent(id), value: reading)
                                 .modifier(SidebarIconSourceMenu(id: id))
                                 .id(id)

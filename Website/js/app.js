@@ -334,7 +334,9 @@
     },
   };
 
-  /* ------------------------------------------------------------------ i18n (English primary by default) */
+  /* ------------------------------------------------------------------ i18n (10 languages, English primary fallback) */
+  const SUPPORTED_LANGS = window.AG_LANGS || ["en", "zh", "ja", "de", "es", "fr", "pt", "tr", "ar", "hi"];
+  const LANG_TAGS = window.AG_LANG_TAGS || { en: "en", zh: "zh-Hans", ja: "ja", de: "de", es: "es", fr: "fr", pt: "pt", tr: "tr", ar: "ar", hi: "hi" };
   let lang = "en";
   const safeGetStorage = (key) => {
     try { return window.localStorage.getItem(key); } catch (_) { return null; }
@@ -342,22 +344,46 @@
   const safeSetStorage = (key, val) => {
     try { window.localStorage.setItem(key, val); } catch (_) {}
   };
+  const normalizeLangCode = (raw) => {
+    if (!raw) return null;
+    const low = String(raw).toLowerCase().trim();
+    if (SUPPORTED_LANGS.includes(low)) return low;
+    const base = low.split(/[-_]/)[0];
+    return SUPPORTED_LANGS.includes(base) ? base : null;
+  };
   const pickLang = () => {
-    const q = new URLSearchParams(location.search).get("lang");
-    if (q === "zh" || q === "en") return q;
-    const s = safeGetStorage("ag-lang-v2");
-    if (s === "zh" || s === "en") return s;
+    const q = normalizeLangCode(new URLSearchParams(location.search).get("lang"));
+    if (q) return q;
+    const s = normalizeLangCode(safeGetStorage("ag-lang-v2"));
+    if (s) return s;
+    const navList = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+    for (const candidate of navList) {
+      const m = normalizeLangCode(candidate);
+      if (m) return m;
+    }
     return "en";
   };
   const t = (k) => (I18N[lang] && I18N[lang][k] !== undefined ? I18N[lang][k] : I18N.en[k]);
-  const bi = (v) => (Array.isArray(v) ? (lang === "zh" ? v[1] : v[0]) : v);
+  const tf = (k, ...args) => {
+    let str = String(t(k) ?? "");
+    args.forEach((a, idx) => { str = str.replace(`{${idx}}`, String(a)); });
+    return str;
+  };
+  const bi = (v) => {
+    if (Array.isArray(v)) return lang === "zh" ? v[1] : v[0];
+    if (v && typeof v === "object") return v[lang] || v.en || "";
+    return v;
+  };
   const appName = bi;
   const langListeners = [];
+  let countryMenuCtrl = null;
 
   function applyLang(next, persist = false) {
-    lang = next;
-    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    const resolved = normalizeLangCode(next) || "en";
+    lang = resolved;
+    document.documentElement.lang = LANG_TAGS[lang] || lang;
     $$("[data-i18n]").forEach((el) => {
+      if (el.dataset.cmTurning === "1") return;
       const v = t(el.dataset.i18n);
       if (typeof v === "string") el.innerHTML = v;
     });
@@ -371,7 +397,11 @@
     if (persist) safeSetStorage("ag-lang-v2", lang);
     langListeners.forEach((fn) => fn());
   }
-  $$("[data-lang-toggle]").forEach((b) => b.addEventListener("click", () => applyLang(lang === "zh" ? "en" : "zh", true)));
+  $$("[data-lang-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const next = lang === "zh" ? "en" : "zh";
+    if (countryMenuCtrl) countryMenuCtrl.setLanguage(next, true);
+    else applyLang(next, true);
+  }));
 
   /* ------------------------------------------------------------------ color math (anodized mineral badge & bars) */
   function hexToHsl(hex) {
@@ -464,7 +494,7 @@
     const hex = TINT[id] || "#587BA3";
     const hero = s.heroVal || `${s.level}%`;
     const cdText = typeof s.reset === "string"
-      ? (lang === "zh" ? `${s.reset} 重置` : `resets in ${s.reset}`)
+      ? tf("ui.resetsIn", s.reset)
       : bi(s.reset);
     const wins = s.windows || [];
     const multi = wins.length > 1;
@@ -842,7 +872,7 @@
     const tabBtns = $$("[data-mbp-tab]", root);
 
     function syncTabs() {
-      const labels = lang === "zh" ? { quota: "额度", spend: "花费" } : { quota: "Quota", spend: "Spend" };
+      const labels = { quota: t("ui.quota"), spend: t("ui.spend") };
       tabBtns.forEach((b) => {
         b.textContent = labels[b.dataset.mbpTab];
         b.classList.toggle("on", b.dataset.mbpTab === state.tab);
@@ -852,23 +882,20 @@
     }
 
     function buildChartCaption(v) {
-      const zh = lang === "zh";
       if (state.span === "today") {
         if (state.hoveredBar !== null && v.bars[state.hoveredBar]) {
           const hr = String(state.hoveredBar).padStart(2, "0");
           const [cost, tok] = v.bars[state.hoveredBar];
           return `${hr}:00–${hr}:59 · ${fmtMoney(cost, state.cur)} · ${fmtCompactTok(tok)}`;
         }
-        return zh ? `今日 24 小时节奏 · ${v.events} 次请求` : `Today 24h pace · ${v.events} requests`;
+        return tf("ui.todayPace", v.events);
       }
       if (state.hoveredBar !== null && v.bars[state.hoveredBar]) {
         const [dt, cost, tok] = v.bars[state.hoveredBar];
         return `${dt} · ${fmtMoney(cost, state.cur)} · ${fmtCompactTok(tok)}`;
       }
       const avg = v.usd / Math.max(1, v.base.activeDays);
-      return zh
-        ? `活跃日均 ${fmtMoney(avg, state.cur)} · 连续 ${v.base.streak} 天`
-        : `Active avg ${fmtMoney(avg, state.cur)}/d · ${v.base.streak}d streak`;
+      return tf("ui.activeAvg", fmtMoney(avg, state.cur), v.base.streak);
     }
 
     function syncSpend() {
@@ -876,23 +903,23 @@
       const zh = lang === "zh";
       const v = computeSpendView(state.span, state.clientFilter, state.accountFilter);
       const spanDefs = [
-        ["today", ["Today", "今日"]],
-        ["7d", ["7d", "7天"]],
-        ["30d", ["30d", "30天"]],
-        ["ytd", ["Year", "今年"]],
-        ["all", ["All", "All"]],
+        ["today", t("ui.today")],
+        ["7d", t("ui.7d")],
+        ["30d", t("ui.30d")],
+        ["ytd", t("ui.year")],
+        ["all", t("ui.all")],
       ];
       const yi = zh ? fmtYi(v.tokens) : null;
       const tokMain = `${fmtCompactTok(v.tokens)}${yi ? ` (${yi})` : ""}${v.hasFilter ? "" : " tokens"}`;
       const savTxt = v.saved >= 0.01
-        ? (zh ? `缓存省 ${fmtMoney(v.saved, state.cur, true)}` : `Saved ${fmtMoney(v.saved, state.cur, true)}`)
+        ? tf("ui.saved", fmtMoney(v.saved, state.cur, true))
         : "";
 
       const peakVal = state.span === "today"
         ? Math.max(...v.bars.map((b) => b[0]), 0)
         : Math.max(...v.bars.map((b) => b[1]), 0);
       const peakTxt = peakVal > 0
-        ? `${zh ? "峰值" : "Peak"} ${fmtMoney(peakVal, state.cur, true)}${bi(v.base.peakUnit)}`
+        ? `${t("ui.peak")} ${fmtMoney(peakVal, state.cur, true)}${bi(v.base.peakUnit)}`
         : "";
       const barHex = v.activeClient
         ? SPEND_CLIENTS[v.activeClient].hex
@@ -903,7 +930,7 @@
       const [cCR, cIn, cCW, cOut] = v.base.comp;
       const axisTicks = state.span === "today"
         ? v.base.axis
-        : v.base.axis.map((x) => (x === "今天" && !zh ? "Today" : x));
+        : v.base.axis.map((x) => (x === "今天" ? t("ui.today") : x));
 
       spendPane.innerHTML = `
         <div class="mbp-sp-head">
@@ -914,15 +941,15 @@
               ${savTxt ? `<span class="mbp-sp-sav">${savTxt}</span>` : ""}
             </div>
             <div class="mbp-spans">
-              ${spanDefs.map(([k, l]) => `<button type="button" data-sp-span="${k}" class="${k === state.span ? "on" : ""}">${bi(l)}</button>`).join("")}
+              ${spanDefs.map(([k, l]) => `<button type="button" data-sp-span="${k}" class="${k === state.span ? "on" : ""}">${l}</button>`).join("")}
             </div>
           </div>
           <div class="mbp-sp-row2">
             <button type="button" class="mbp-sp-tokline" data-sp-detail>${tokMain}</button>
-            ${!v.hasFilter ? `<span class="mbp-sp-sep">·</span><span class="mbp-sp-hit">${zh ? `命中 ${v.base.cacheHit}%` : `${v.base.cacheHit}% cache`}</span>` : ""}
+            ${!v.hasFilter ? `<span class="mbp-sp-sep">·</span><span class="mbp-sp-hit">${tf("ui.cachePct", v.base.cacheHit)}</span>` : ""}
             ${state.clientFilter ? `<button type="button" class="mbp-sp-chip" data-sp-clear="client"><i style="background:${SPEND_CLIENTS[state.clientFilter].hex}"></i><span>${SPEND_CLIENTS[state.clientFilter].short}</span><em>×</em></button>` : ""}
             ${v.accObj ? `<button type="button" class="mbp-sp-chip" data-sp-clear="account"><span>${v.accObj.label}</span><em>×</em></button>` : ""}
-            ${v.hasFilter && v.unfilteredTokens > v.tokens ? `<span class="mbp-sp-ledger">· ${zh ? "总账" : "Total"} ${fmtMoney(v.unfilteredUsd, state.cur, true)}</span>` : ""}
+            ${v.hasFilter && v.unfilteredTokens > v.tokens ? `<span class="mbp-sp-ledger">· ${t("ui.total")} ${fmtMoney(v.unfilteredUsd, state.cur, true)}</span>` : ""}
           </div>
         </div>
 
@@ -946,8 +973,8 @@
           <div class="mbp-sp-col-l">
             <div class="mbp-sp-colh">
               <div class="mbp-gseg">
-                <button type="button" data-sp-grp="clients" class="${state.group === "clients" ? "on" : ""}">${zh ? "按工具" : "Tools"}</button>
-                <button type="button" data-sp-grp="accounts" class="${state.group === "accounts" ? "on" : ""}">${zh ? "按账号" : "Accounts"}</button>
+                <button type="button" data-sp-grp="clients" class="${state.group === "clients" ? "on" : ""}">${t("ui.tools")}</button>
+                <button type="button" data-sp-grp="accounts" class="${state.group === "accounts" ? "on" : ""}">${t("ui.accounts")}</button>
               </div>
               <span class="mbp-sp-cnt">${state.group === "clients" ? (zh ? "16 项" : "16") : (zh ? `${v.base.accounts.length} 号` : `${v.base.accounts.length}`)}</span>
             </div>
@@ -990,8 +1017,8 @@
 
           <div class="mbp-sp-col-r">
             <div class="mbp-sp-colh">
-              <span class="mbp-sp-rh">${zh ? "主力模型" : "Top Models"}</span>
-              <span class="mbp-sp-rsub">${zh ? "牌价折算" : "API Equiv."}</span>
+              <span class="mbp-sp-rh">${t("ui.topModels")}</span>
+              <span class="mbp-sp-rsub">${t("ui.apiEquiv")}</span>
             </div>
             ${v.models.length === 0
               ? `<div class="mbp-sp-empty"><b>${zh ? "该账号在此时间段暂无本地消耗" : "No local spend yet in this span"}</b><span>${zh ? "账号已识别并纳入本机账本，产生新对话后自动独立累计。" : "Account tracked in local ledger; future sessions accrue automatically."}</span></div>`
@@ -1021,7 +1048,7 @@
 
         <button type="button" class="mbp-sp-foot" data-sp-detail>
           <span class="mbp-sp-honest">${ICON_SHIELD}<span>${zh ? "API 牌价折算 · 全库日志已去重 18,420 条" : "API list-price equiv · 18,420 dupes removed"}</span></span>
-          <span class="mbp-sp-detail">${zh ? "详表与校验 ↗" : "Audit Sheet ↗"}</span>
+          <span class="mbp-sp-detail">${t("ui.auditSheet")}</span>
         </button>`;
     }
 
@@ -1058,7 +1085,11 @@
       const gb = e.target.closest("[data-sp-grp]");
       if (gb) { if (opts.onInteract) opts.onInteract(); state.group = gb.dataset.spGrp; syncSpend(); return; }
       const cb = e.target.closest("[data-sp-cur]");
-      if (cb) { if (opts.onInteract) opts.onInteract(); state.cur = state.cur === "usd" ? "cny" : "usd"; syncSpend(); return; }
+      if (cb) {
+        if (opts.onInteract) opts.onInteract();
+        setGlobalCurrency(state.cur === "usd" ? "cny" : "usd");
+        return;
+      }
       const tb = e.target.closest("[data-sp-tool]");
       if (tb) {
         if (opts.onInteract) opts.onInteract();
@@ -1120,7 +1151,7 @@
         const valEl = $(".mbp-val", row);
         if (isPaused) {
           valEl.className = "mbp-val pause-tag";
-          valEl.textContent = lang === "zh" ? "暂停" : "Paused";
+          valEl.textContent = t("ui.paused");
         } else {
           valEl.className = `mbp-val${pctClass(s.level)}`;
           valEl.textContent = s.sidebarVal || `${s.level}%`;
@@ -1161,9 +1192,9 @@
 
       if (isPaused) {
         const msg = !state.running
-          ? (lang === "zh" ? "全局监控已暂停" : "Monitoring is paused")
-          : (lang === "zh" ? `${s.short} 当前已暂停监控` : `${s.short} monitoring is paused`);
-        const btnTxt = lang === "zh" ? "恢复监控" : "Resume monitoring";
+          ? t("ui.monitoringPaused")
+          : tf("ui.appPaused", s.short);
+        const btnTxt = t("ui.resume");
         bodyEl.innerHTML = `
           <div class="mbp-empty">
             <div>${msg}</div>
@@ -1180,7 +1211,7 @@
         const multiAcctMap = { codex: 3, antigravity: 2 };
         const multiCnt = multiAcctMap[id];
         const multiBtn = multiCnt
-          ? `<button type="button" class="mbp-macct" data-mbp-open-acct="${id}"><span>${lang === "zh" ? `已识别 ${multiCnt} 个账号 · 旧号保留累加 · 花费明细 ↗` : `${multiCnt} accounts tracked · history preserved · Spend ↗`}</span></button>`
+          ? `<button type="button" class="mbp-macct" data-mbp-open-acct="${id}"><span>${tf("ui.multiAcct", multiCnt)}</span></button>`
           : "";
         bodyEl.innerHTML = wins.map(([lbl, pct, cd, pri, customVal]) => `
           <div class="mbp-mrow${pri ? " pri" : ""}">
@@ -1215,10 +1246,10 @@
     function syncFooter() {
       $(".mbp-sdot", root).classList.toggle("off", !state.running);
       $("[data-mbp-runlbl]", root).textContent = state.running
-        ? (lang === "zh" ? "运行中" : "Running")
-        : (lang === "zh" ? "已暂停" : "Paused");
-      $("[data-mbp-reflbl]", root).textContent = lang === "zh" ? "刷新" : "Refresh";
-      $("[data-mbp-setlbl]", root).textContent = lang === "zh" ? "设置" : "Settings";
+        ? t("ui.running")
+        : t("ui.paused");
+      $("[data-mbp-reflbl]", root).textContent = t("ui.refresh");
+      $("[data-mbp-setlbl]", root).textContent = t("ui.settings");
     }
 
     function render(animateBars = false) {
@@ -1286,6 +1317,13 @@
     return {
       select,
       getSelected: () => state.selected,
+      getCurrency: () => state.cur,
+      setCurrency: (nextCur) => {
+        if (state.cur !== nextCur) {
+          state.cur = nextCur;
+          syncSpend();
+        }
+      },
       wakeAndSelect: (id) => {
         if (!SNAPSHOTS[id]) return;
         state.tab = "quota";
@@ -1425,7 +1463,11 @@
     $("#mbMenus").innerHTML = t("mb.menus").map((m) => `<span>${m}</span>`).join("");
     const d = new Date();
     const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    const wk = lang === "zh" ? ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()] : d.toLocaleDateString("en-US", { weekday: "short" });
+    const wk = (() => {
+      if (lang === "zh") return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()];
+      try { return d.toLocaleDateString(LANG_TAGS[lang] || "en-US", { weekday: "short" }); }
+      catch (_) { return d.toLocaleDateString("en-US", { weekday: "short" }); }
+    })();
     $("#mbClock").textContent = `${wk} ${hm}`;
   }
   langListeners.push(renderMenubar);
@@ -1591,21 +1633,21 @@
       <div class="ctx-panel">
         <div class="ctx-head">
           <span class="ctx-brand"><b>Nous</b><em>v${window.AG_CONFIG.version}</em></span>
-          <button type="button" class="ctx-status${ctxRunning ? " on" : ""}" data-ctx-run><i></i>${ctxRunning ? (lang === "zh" ? "运行中" : "Running") : (lang === "zh" ? "已暂停" : "Paused")}</button>
+          <button type="button" class="ctx-status${ctxRunning ? " on" : ""}" data-ctx-run><i></i>${ctxRunning ? t("ui.running") : t("ui.paused")}</button>
         </div>
-        <div class="ctx-sec-lbl"><span>${lang === "zh" ? "快捷图标" : "Quick Icons"}</span><span>6×2</span></div>
+        <div class="ctx-sec-lbl"><span>${t("ui.quickIcons")}</span><span>6×2</span></div>
         <div class="ctx-qgrid">
           ${MB_QUICK_FAVS.map((id) => `<button type="button" class="ctx-tile${id === mbSelectedIcon ? " on" : ""}" data-ctx-ico="${id}" title="${bi(MB_ICONS.find((x) => x[0] === id)[1])}">${renderMbGlyph(id)}</button>`).join("")}
         </div>
         <button type="button" class="ctx-item${ctxSubOpen ? " on" : ""}" data-ctx-all>
-          <span>${lang === "zh" ? "全部 60 款图标" : "All 60 Icons"}</span><span>▸</span>
+          <span>${t("ui.all60Icons")}</span><span>▸</span>
         </button>
         <button type="button" class="ctx-item" data-ctx-jump-icons>
-          <span>${lang === "zh" ? "打开图标展厅…" : "Browse Icon Gallery…"}</span><span>↗</span>
+          <span>${t("ui.browseGallery")}</span><span>↗</span>
         </button>
       </div>
       <div class="ctx-sub${ctxSubOpen ? " open" : ""}">
-        <div class="ctx-sec-lbl"><span>${lang === "zh" ? "全部 61 款（单击即时切换）" : "All 61 Icons (1-click live preview)"}</span></div>
+        <div class="ctx-sec-lbl"><span>${t("ui.all61Live")}</span></div>
         <div class="ctx-fgrid">
           ${MB_ICONS.map(([id, nm]) => `<button type="button" class="ctx-tile${id === mbSelectedIcon ? " on" : ""}" data-ctx-ico="${id}" title="${bi(nm)}">${renderMbGlyph(id)}</button>`).join("")}
         </div>
@@ -1846,7 +1888,7 @@
   setBentoHover("antigravity");
 
   // Card 2: Full interactive MenuBarPopoverView inside Bento (defaults to Multi-Account Spend tab!)
-  mountPopover($("#bentoPopMount"), { staticSurface: true, initial: "codex", initialTab: "spend", initialGroup: "accounts" });
+  const bentoPopover = mountPopover($("#bentoPopMount"), { staticSurface: true, initial: "codex", initialTab: "spend", initialGroup: "accounts" });
   const bentoPopArt = $("#bentoPopArt");
   const bentoPopScale = $("#bentoPopScale");
   function fitBentoPop() {
@@ -2056,7 +2098,7 @@
     ledgerMount.addEventListener("click", (e) => {
       const sb = e.target.closest("[data-ldg-span]");
       if (sb) { ledgerState.span = sb.dataset.ldgSpan; renderBentoLedger(); return; }
-      if (e.target.closest("[data-ldg-cur]")) { ledgerState.cur = ledgerState.cur === "usd" ? "cny" : "usd"; renderBentoLedger(); return; }
+      if (e.target.closest("[data-ldg-cur]")) { setGlobalCurrency(ledgerState.cur === "usd" ? "cny" : "usd"); return; }
       const ab = e.target.closest("[data-ldg-acc]");
       if (ab) {
         const key = ab.dataset.ldgAcc;
@@ -2536,7 +2578,21 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v3.0.2", id: "v3-0-2", date: "2026-12-22", latest: true,
+      ver: "v3.1.0", id: "v3-1-0", date: "2026-12-23", latest: true,
+      title: ["10 languages & Country Language Menu", "10 国语言与微缩景深切换器"],
+      summary: [
+        "Both the macOS app and website now support 10 languages with an animated Country Language Menu, 2-second country dioramas, and letter-by-letter turning typography.",
+        "客户端与官网同步支持 10 种语言，新增同款微缩景深语言切换卡片、原位展开滚轴与逐字翻转动画。"
+      ],
+      groups: [
+        ["added", [
+          ["Full 10-language localization (Simplified Chinese, English, Japanese, German, Spanish, French, Portuguese, Turkish, Arabic with RTL prose, and Hindi) across Settings, Menu Bar popover, status bar menu, macOS main menu, and the official website.", "客户端与官网同步适配简体中文、English、日本語、Deutsch、Español、Français、Português、Türkçe、العربية、हिन्दी 共 10 种语言。"],
+          ["Animated Country Language Menu in the Settings footer pill, General → Language, and the website top bar: in-place expanding 7-row reel, 360° meridian globe, 10 layered country dioramas rising for 2 seconds, and turning letters across the menu and navigation bar.", "新增同款语言切换卡片（设置底栏、「通用 → 语言」与官网顶栏右上角），内置原位展开滚轴胶囊、360° 经线地球仪、10 国 2 秒微缩景深画卷与逐字翻转动画。"]
+        ]]
+      ],
+    },
+    {
+      ver: "v3.0.2", id: "v3-0-2", date: "2026-12-22", latest: false,
       title: ["Nous in the Dock and Finder", "Dock 与访达统一显示 Nous"],
       summary: [
         "The app now uses its new name after an upgrade from AgentGauge. Your accounts, usage history, balances and icon choice stay in place.",
@@ -3150,13 +3206,32 @@
     }
   });
 
+  function setGlobalCurrency(nextCur) {
+    const c = nextCur === "cny" ? "cny" : "usd";
+    ledgerState.cur = c;
+    stagePopover.setCurrency(c);
+    bentoPopover.setCurrency(c);
+    renderBentoLedger();
+    if (countryMenuCtrl) countryMenuCtrl.syncCurrency();
+  }
+
   /* ================================================================== BOOT */
   const qa = new URLSearchParams(location.search).get("qa");
   if (new URLSearchParams(location.search).has("qa")) document.documentElement.classList.add("qa");
   if (qa && document.getElementById(qa)) {
     for (const s of $$("main > section")) { if (s.id === qa) break; s.style.display = "none"; }
   }
-  applyLang(pickLang(), false);
+  const initialBootLang = pickLang();
+  applyLang(initialBootLang, false);
+  if (typeof window.initNousCountryMenu === "function") {
+    countryMenuCtrl = window.initNousCountryMenu({
+      initialLang: initialBootLang,
+      t,
+      onSelectLanguage: (nextCode, animate) => applyLang(nextCode, Boolean(animate)),
+      getCurrency: () => ledgerState.cur,
+      onSetCurrency: (nextCur) => setGlobalCurrency(nextCur),
+    });
+  }
   syncLabTint();
   syncLevelUI(true);
   observeReveals();

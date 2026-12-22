@@ -493,7 +493,7 @@ public struct QuotaWindow: Sendable, Equatable {
     public func formattedCountdown(now: Date = Date()) -> String {
         if let resetsAt {
             let diff = Int(resetsAt.timeIntervalSince(now))
-            if diff <= 0 { return "即将重置" }
+            if diff <= 0 { return L10n.tr("即将重置") }
             let days = diff / 86400
             let hours = (diff % 86400) / 3600
             let mins = (diff % 3600) / 60
@@ -506,7 +506,7 @@ public struct QuotaWindow: Sendable, Equatable {
             }
         }
         if let resetText, !resetText.isEmpty {
-            return resetText
+            return L10n.tr(resetText)
         }
         return "—"
     }
@@ -576,10 +576,10 @@ public struct QuotaSnapshot: Sendable, Equatable {
     }
 
     public static func unavailableCardText(for snapshot: Self?, isProbing: Bool) -> String {
-        guard let snapshot else { return isProbing ? "探测中" : "等待探测" }
+        guard let snapshot else { return L10n.tr(isProbing ? "探测中" : "等待探测") }
         return snapshot.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? snapshot.agentID.localAuthGuidance
-            ?? (snapshot.requiresWebLogin ? "需登录" : "暂无额度数据")
+            ?? L10n.tr(snapshot.requiresWebLogin ? "需登录" : "暂无额度数据")
     }
 
     public var isCreditsBased: Bool {
@@ -875,7 +875,7 @@ public struct QuotaSnapshot: Sendable, Equatable {
     public func formattedCountdown(now: Date = Date()) -> String {
         if let resetsAt {
             let diff = Int(resetsAt.timeIntervalSince(now))
-            if diff <= 0 { return "即将重置" }
+            if diff <= 0 { return L10n.tr("即将重置") }
             let days = diff / 86400
             let hours = (diff % 86400) / 3600
             let mins = (diff % 3600) / 60
@@ -888,7 +888,7 @@ public struct QuotaSnapshot: Sendable, Equatable {
             }
         }
         if let resetText, !resetText.isEmpty {
-            return resetText
+            return L10n.tr(resetText)
         }
         return "—"
     }
@@ -926,8 +926,8 @@ public enum AntigravityPoolFocus: String, CaseIterable, Codable, Sendable, Ident
 
     public var shortTitle: String {
         switch self {
-        case .autoActiveModel: return "跟随模型"
-        case .minBottleneck:   return "双池最低"
+        case .autoActiveModel: return L10n.tr("跟随模型")
+        case .minBottleneck:   return L10n.tr("双池最低")
         case .geminiOnly:      return "Gemini"
         case .anthropicOnly:   return "Claude/GPT"
         }
@@ -959,7 +959,7 @@ public enum PlanMultiplierChoice: String, CaseIterable, Codable, Sendable, Ident
 
     public var shortTitle: String {
         switch self {
-        case .auto: return "自动"
+        case .auto: return L10n.tr("自动")
         case .x3:   return "3x"
         case .x5:   return "5x"
         case .x20:  return "20x"
@@ -1041,24 +1041,26 @@ public enum DockBadgeStyle: String, CaseIterable, Codable, Sendable, Identifiabl
     }
 
     public var shortTitle: String {
+        let raw: String
         switch self {
-        case .solidBottomPill:     return "实底大读数"
-        case .slimBarCorner:       return "底栏细条读数"
-        case .sideRuleGauge:       return "窄竖侧尺读数"
-        case .compactRingTag:      return "圆环紧凑短签"
-        case .dualLineReset:       return "余量重置双行"
-        case .refTopTimerScrim:    return "截图顶栏时间"
-        case .pureSplitText:       return "动态反相字"
-        case .haloText:            return "微晶描边字"
-        case .concentricAutoDodge: return "同心R角(避让)"
-        case .apertureSweep:       return "光圈扇叶扫描"
-        case .retroLEDMatrix:      return "像素LED点阵"
-        case .dualTrackHUD:        return "双轨微仪表"
-        case .braunAnalogNeedle:   return "博朗圆弧指针"
-        case .bottomPrismCells:    return "底部5格晶块"
-        case .topDynamicIsland:    return "顶部灵动微岛"
-        case .topEnergyBrow:       return "顶部弧形光眉"
+        case .solidBottomPill:     raw = "实底大读数"
+        case .slimBarCorner:       raw = "底栏细条读数"
+        case .sideRuleGauge:       raw = "窄竖侧尺读数"
+        case .compactRingTag:      raw = "圆环紧凑短签"
+        case .dualLineReset:       raw = "余量重置双行"
+        case .refTopTimerScrim:    raw = "截图顶栏时间"
+        case .pureSplitText:       raw = "动态反相字"
+        case .haloText:            raw = "微晶描边字"
+        case .concentricAutoDodge: raw = "同心R角(避让)"
+        case .apertureSweep:       raw = "光圈扇叶扫描"
+        case .retroLEDMatrix:      raw = "像素LED点阵"
+        case .dualTrackHUD:        raw = "双轨微仪表"
+        case .braunAnalogNeedle:   raw = "博朗圆弧指针"
+        case .bottomPrismCells:    raw = "底部5格晶块"
+        case .topDynamicIsland:    raw = "顶部灵动微岛"
+        case .topEnergyBrow:       raw = "顶部弧形光眉"
         }
+        return L10n.tr(raw)
     }
 
     public var symbolName: String {
@@ -1096,13 +1098,15 @@ public enum NumberColorMode: String, CaseIterable, Codable, Sendable, Identifiab
 
     public var id: String { rawValue }
     public var title: String {
+        let raw: String
         switch self {
-        case .smartInvert:   return "智能反转"
-        case .smokeGray:     return "高级烟灰"
-        case .obsidianBlack: return "深黑曜石"
-        case .adaptiveInk:   return "主题水色"
-        case .white:         return "纯白"
+        case .smartInvert:   raw = "智能反转"
+        case .smokeGray:     raw = "高级烟灰"
+        case .obsidianBlack: raw = "深黑曜石"
+        case .adaptiveInk:   raw = "主题水色"
+        case .white:         raw = "纯白"
         }
+        return L10n.tr(raw)
     }
 }
 

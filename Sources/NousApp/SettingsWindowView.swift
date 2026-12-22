@@ -6,6 +6,7 @@ struct SettingsWindowView: View {
     @ObservedObject var store = NousStore.shared
     @ObservedObject var updater = UpdateManager.shared
     @ObservedObject var iconStore = MenuBarIconStore.shared
+    @ObservedObject private var langStore = AppLanguageStore.shared
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -209,9 +210,11 @@ struct SettingsWindowView: View {
             Button {
                 showLogsSheet = true
             } label: {
-                Label("运行日志", systemImage: "terminal")
+                Label(L10n.tr("运行日志", lang: langStore.language), systemImage: "terminal")
             }
             .buttonStyle(SettingsSubtlePillButtonStyle())
+
+            CountryLanguageFooterButton(onOpenSpend: { select(.spend) })
 
             Spacer()
 
@@ -297,7 +300,7 @@ struct SettingsWindowView: View {
                     Button {
                         showCatalog = true
                     } label: {
-                        Label("管理应用", systemImage: "slider.horizontal.3")
+                        Label(L10n.tr("管理应用", lang: langStore.language), systemImage: "slider.horizontal.3")
                     }
                     .buttonStyle(SettingsCapsuleButtonStyle())
                 }
@@ -307,11 +310,11 @@ struct SettingsWindowView: View {
                 SettingsSectionHeader("监控应用", topPadding: 0)
 
                 HStack(spacing: 12) {
-                    Text("尚未选择监控应用")
+                    Text(L10n.tr("尚未选择监控应用", lang: langStore.language))
                         .font(.system(size: 13.5))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("添加应用") {
+                    Button(L10n.tr("添加应用", lang: langStore.language)) {
                         showCatalog = true
                     }
                     .buttonStyle(SettingsCapsuleButtonStyle(prominent: true, compact: true))
@@ -409,7 +412,7 @@ struct SettingsWindowView: View {
                         Circle()
                             .fill(!store.accessibilityTrusted ? Color.orange : (store.isMasterEnabled ? Color.green : Color.secondary.opacity(0.55)))
                             .frame(width: 8, height: 8)
-                        Text(!store.accessibilityTrusted ? "去授权" : (store.isMasterEnabled ? "运行中" : "已暂停"))
+                        Text(L10n.tr(!store.accessibilityTrusted ? "去授权" : (store.isMasterEnabled ? "运行中" : "已暂停"), lang: langStore.language))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(!store.accessibilityTrusted ? Color.orange : .secondary)
                     }
@@ -420,6 +423,10 @@ struct SettingsWindowView: View {
                         store.isMasterEnabled.toggle()
                     }
                 }
+
+                Divider().opacity(0.45).padding(.leading, 17)
+
+                CountryLanguageGeneralRow(onOpenSpend: { select(.spend) })
 
                 Divider().opacity(0.45).padding(.leading, 17)
 
@@ -447,7 +454,7 @@ struct SettingsWindowView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                 Text("v\(m.version)")
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
-                Text("可更新")
+                Text(L10n.tr("可更新", lang: langStore.language))
                     .font(.system(size: 10, weight: .semibold))
             }
             .foregroundStyle(Color.accentColor)
@@ -550,12 +557,12 @@ struct SettingsWindowView: View {
 
                 Spacer(minLength: 6)
 
-                Button("详情") {
+                Button(L10n.tr("详情", lang: langStore.language)) {
                     showUpdateInspector = true
                 }
                 .buttonStyle(SettingsCapsuleButtonStyle(compact: true))
 
-                Button("一键更新") {
+                Button(L10n.tr("一键更新", lang: langStore.language)) {
                     Task { await updater.installUpdate(m) }
                 }
                 .buttonStyle(SettingsCapsuleButtonStyle(prominent: true, compact: true))

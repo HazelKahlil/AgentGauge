@@ -7,10 +7,13 @@ struct MenuBarPopoverView: View {
     enum PopoverTab: String, CaseIterable {
         case quota = "额度"
         case spend = "花费"
+
+        var localizedTitle: String { L10n.tr(rawValue) }
     }
 
     static let tabSize = CGSize(width: 104, height: 42)
 
+    @ObservedObject private var langStore = AppLanguageStore.shared
     @ObservedObject private var codexIcons = CodexDockIcons.shared
     @ObservedObject var store = NousStore.shared
     let spendStore: TokenSpendStore
@@ -147,7 +150,7 @@ struct MenuBarPopoverView: View {
                 popoverGlassCapsuleButton(prominent: true) {
                     Task { await updater.installUpdate(m) }
                 } label: {
-                    Text("一键更新")
+                    Text(L10n.tr("一键更新", lang: langStore.language))
                         .font(.system(size: 10.5, weight: .semibold))
                         .padding(.horizontal, 4)
                 }
@@ -719,7 +722,7 @@ struct MenuBarPopoverView: View {
                         Circle()
                             .fill(store.isMasterEnabled ? Color.green : Color.secondary.opacity(0.5))
                             .frame(width: 6.5, height: 6.5)
-                        Text(store.isMasterEnabled ? "运行中" : "已暂停")
+                        Text(L10n.tr(store.isMasterEnabled ? "运行中" : "已暂停", lang: langStore.language))
                             .font(.system(size: 11, weight: .medium))
                     }
                 }
@@ -750,12 +753,12 @@ struct MenuBarPopoverView: View {
                                     .offset(x: 2.5, y: -2)
                             }
                         }
-                        Text("设置")
+                        Text(L10n.tr("设置", lang: langStore.language))
                             .font(.system(size: 11, weight: .medium))
                     }
                 }
 
-                popoverGlassIconButton(helpText: "退出 \(AppIdentity.name)") {
+                popoverGlassIconButton(helpText: L10n.tr("退出 Nous", lang: langStore.language)) {
                     onQuit()
                 } label: {
                     Image(systemName: "power")
@@ -773,9 +776,11 @@ struct MenuBarPopoverView: View {
         HStack(spacing: 0) {
             ForEach(PopoverTab.allCases, id: \.self) { tab in
                 let selected = activeTab == tab
-                Text(tab.rawValue)
+                Text(tab.localizedTitle)
                     .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .frame(width: 44, height: 25)
             }
         }
@@ -798,7 +803,7 @@ struct MenuBarPopoverView: View {
         .frame(width: MenuBarPopoverView.tabSize.width, height: MenuBarPopoverView.tabSize.height)
         .overlay {
             if !offscreenSafeGlass {
-                PressSegments(titles: PopoverTab.allCases.map(\.rawValue), selected: activeTab.rawValue) { index in
+                PressSegments(titles: PopoverTab.allCases.map(\.localizedTitle), selected: activeTab.localizedTitle) { index in
                     let tab = PopoverTab.allCases[index]
                     if activeTab != tab {
                         activeTab = tab
@@ -905,6 +910,7 @@ private struct FooterAction<Label: View>: View {
 
 private struct RefreshLabel: View {
     let busy: Bool
+    @ObservedObject private var langStore = AppLanguageStore.shared
 
     var body: some View {
         HStack(spacing: 3.5) {
@@ -916,9 +922,9 @@ private struct RefreshLabel: View {
                 }
             }
             .frame(width: 12, height: 12)
-            Text("刷新").font(.system(size: 11, weight: .medium))
+            Text(L10n.tr("刷新", lang: langStore.language)).font(.system(size: 11, weight: .medium))
         }
-        .accessibilityLabel(busy ? "正在刷新" : "刷新")
+        .accessibilityLabel(L10n.tr(busy ? "正在刷新" : "刷新", lang: langStore.language))
     }
 }
 

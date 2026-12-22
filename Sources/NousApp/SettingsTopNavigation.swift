@@ -11,6 +11,7 @@ enum SettingsLayoutPreference {
 struct SettingsTopNavigationBar: View {
     let currentPage: SettingsPage
     let onSelectPage: (SettingsPage) -> Void
+    @ObservedObject private var langStore = AppLanguageStore.shared
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,7 +80,7 @@ struct SettingsTopNavigationBar: View {
         .padding(.horizontal, 96)
         .frame(maxWidth: .infinity, minHeight: barHeight, maxHeight: barHeight, alignment: .center)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("顶部导航")
+        .accessibilityLabel(L10n.tr("顶部导航", lang: langStore.language))
         .onChange(of: windowState) { _, state in
             if state == .inactive { hoveredPage = nil }
         }
@@ -131,10 +132,14 @@ struct SettingsTopNavigationBar: View {
                     hovered: isHovered
                 )
 
-                Text(page.sidebarTitle)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(labelForeground(isHighlighted: isHighlighted, isHovered: isHovered))
-                    .lineLimit(1)
+                TurningWordText(
+                    text: page.sidebarTitle,
+                    lang: langStore.language,
+                    lateMs: 110 + Double(index) * 18,
+                    font: .system(size: 12.5, weight: .medium)
+                )
+                .foregroundStyle(labelForeground(isHighlighted: isHighlighted, isHovered: isHovered))
+                .lineLimit(1)
             }
             .frame(width: itemWidth, height: itemHeight)
             .contentShape(Rectangle())
@@ -152,7 +157,7 @@ struct SettingsTopNavigationBar: View {
         }
         .accessibilityLabel(page.sidebarTitle)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityHint(isAgentDetail && page == .overview ? "返回概览" : "")
+        .accessibilityHint(isAgentDetail && page == .overview ? L10n.tr("返回概览", lang: langStore.language) : "")
     }
 
     private var dragSelectGesture: some Gesture {

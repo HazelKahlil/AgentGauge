@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.1.0] - 2026-12-23
+
+**10 国语言与微缩景深切换器 · 10 Languages & Country Language Menu**
+
+- 客户端与官网同步支持简体中文、English、日本語、Deutsch、Español、Français、Português、Türkçe、العربية、हिन्दी 共 10 种语言。
+- 新增同款悬挂式语言切换卡片，可从设置窗口底栏胶囊或「通用 → 界面与运行 → 语言」唤出：含原位展开的 7 行滚轴胶囊、360° 经线地球仪、2 秒升起的 10 国微缩景深画卷，以及卡片与顶部导航栏的逐字翻转动画。
+- 设置各分页、菜单栏弹窗、状态栏右键菜单与系统主菜单同步实时切换，采用纯内存态查表保持渲染与悬停热循环零 IPC 开销。
+- Added full 10-language support across both the macOS app and official website: Simplified Chinese, English, Japanese, German, Spanish, French, Portuguese, Turkish, Arabic (with RTL prose support), and Hindi.
+- Introduced the animated Country Language Menu in the Settings footer pill and General → Interface & Runtime → Language, featuring an in-place expanding language reel, 360° meridian globe, 2-second layered country dioramas decoded asynchronously via ImageIO, and letter-by-letter turning typography across the menu and top navigation bar.
+- Wired live language switching through Settings, Menu Bar popover, AppKit status bar context menu, and macOS main menus with zero-IPC in-memory lookups.
+
 ## [3.0.2] - 2026-12-22
 
 **Dock 与访达统一显示 Nous · Nous in the Dock and Finder**

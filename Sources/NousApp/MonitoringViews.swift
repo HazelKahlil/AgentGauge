@@ -482,7 +482,7 @@ struct MonitoringPreferencesView: View {
 
             SettingsSectionHeader("通知条件") {
                 if !alertsActive {
-                    Text("开启本地通知后生效")
+                    Text(L10n.tr("开启本地通知后生效"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
@@ -510,7 +510,7 @@ struct MonitoringPreferencesView: View {
             .opacity(alertsActive ? 1.0 : 0.48)
 
             HStack(spacing: 10) {
-                Button("发送测试通知") {
+                Button(L10n.tr("发送测试通知")) {
                     guard alertsActive else { return }
                     QuotaNotificationDispatcher.sendTestNotification()
                 }
@@ -534,7 +534,7 @@ struct MonitoringPreferencesView: View {
                             Image(systemName: "waveform.path.ecg")
                                 .font(.system(size: 11.5, weight: .medium))
                         }
-                        Text(isCheckingStatus ? "检查中…" : "检查官方服务状态")
+                        Text(L10n.tr(isCheckingStatus ? "检查中…" : "检查官方服务状态"))
                     }
                 }
                 .buttonStyle(SettingsCapsuleButtonStyle())
@@ -546,10 +546,10 @@ struct MonitoringPreferencesView: View {
             let jsonCommand = NousCLICommand.json()
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Label("脚本 / 状态栏 `--json` 接口", systemImage: "terminal")
+                    Label(L10n.tr("脚本 / 状态栏 `--json` 接口"), systemImage: "terminal")
                         .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
-                    Button(copiedCLI ? "已复制命令" : "复制命令") {
+                    Button(L10n.tr(copiedCLI ? "已复制命令" : "复制命令")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(jsonCommand, forType: .string)
                         copiedCLI = true
@@ -561,7 +561,7 @@ struct MonitoringPreferencesView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                Text("直接读取本机脱敏缓存，零网络耗时，适用于 Raycast / SketchyBar / tmux。")
+                Text(L10n.tr("直接读取本机脱敏缓存，零网络耗时，适用于 Raycast / SketchyBar / tmux。"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary.opacity(0.85))
             }
