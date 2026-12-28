@@ -60,6 +60,7 @@ public final class CodexProfileActivityStore: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let persistenceLock = NSLock()
     private let fileURL: URL?
     private var payload: DiskPayload
     private var revisionCounter: UInt64 = 1
@@ -102,7 +103,6 @@ public final class CodexProfileActivityStore: @unchecked Sendable {
 
     /// Monotonically merges `incoming` into the persistent ledger and saves atomically (`0600`).
     public func upsert(_ incoming: CodexAccountProfileActivity) {
-        var snapshot: DiskPayload? = nil
         lock.lock()
         if var existing = payload.accounts[incoming.accountKey] {
             var mergedDays = existing.dailyTokensByDate
@@ -118,21 +118,15 @@ public final class CodexProfileActivityStore: @unchecked Sendable {
             existing.dailyTokensByDate = mergedDays
             existing.fetchedAt = max(existing.fetchedAt, incoming.fetchedAt)
             payload.accounts[incoming.accountKey] = existing
-            revisionCounter &+= 1
-            snapshot = payload
         } else {
             var clean = incoming
             let sumDays = clean.dailyTokensByDate.values.reduce(0, +)
             clean.lifetimeTokens = max(clean.lifetimeTokens, sumDays)
             payload.accounts[incoming.accountKey] = clean
-            revisionCounter &+= 1
-            snapshot = payload
         }
+        revisionCounter &+= 1
         lock.unlock()
-
-        if let snapshot {
-            persist(snapshot)
-        }
+        persistLatest()
     }
 
     /// Syncs `/backend-api/wham/profiles/me` for any locally available, non-expired Codex OAuth token
@@ -217,14 +211,13 @@ public final class CodexProfileActivityStore: @unchecked Sendable {
                 return
             }
 
-            let email = nonEmptyStatic(obj["email"] as? String)
-                ?? nonEmptyStatic(idClaims?["email"] as? String)
-                ?? nonEmptyStatic((idClaims?["https://api.openai.com/profile"] as? [String: Any])?["email"] as? String)
-                ?? nonEmptyStatic((atClaims?["https://api.openai.com/profile"] as? [String: Any])?["email"] as? String)
-            let aid = nonEmptyStatic(tokens["account_id"] as? String)
-                ?? nonEmptyStatic(obj["account_id"] as? String)
-                ?? nonEmptyStatic((idClaims?["https://api.openai.com/auth"] as? [String: Any])?["chatgpt_account_id"] as? String)
-                ?? nonEmptyStatic((atClaims?["https://api.openai.com/auth"] as? [String: Any])?["chatgpt_account_id"] as? String)
+            guard let claims = TokenSpendAccountRegistry.codexClaims(id: idClaims, access: atClaims) else { return }
+            // The container can lag behind a token refresh. Never send a
+            // contradictory account header or assign a response to its stale email.
+            let selectedID = nonEmptyStatic(tokens["account_id"] as? String) ?? nonEmptyStatic(obj["account_id"] as? String)
+            if let selectedID, let claimed = claims.accountID, selectedID.lowercased() != claimed.lowercased() { return }
+            let aid = claims.accountID ?? selectedID
+            let email = claims.email ?? nonEmptyStatic(obj["email"] as? String)
 
             guard let primaryID = email ?? aid else { return }
             let key = TokenSpendAccountRegistry.canonicalAccountKey(client: .codex, identifier: primaryID)
@@ -413,14 +406,16 @@ public final class CodexProfileActivityStore: @unchecked Sendable {
         return db
     }
 
-    private func persist(_ snapshot: DiskPayload) {
+    private func persistLatest() {
         guard let fileURL else { return }
+        // Mutators can reach this point out of order. Take the latest state only
+        // after acquiring the writer slot; never hold the state lock during I/O.
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let snapshot = lock.withLock { payload }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(snapshot) else { return }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: fileURL, options: .atomic)
-        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        TokenSpendDisk.write(data, to: fileURL)
     }
 }

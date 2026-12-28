@@ -96,10 +96,10 @@ final class ExpandedProvidersAndMonitoringTests: XCTestCase {
         // Reload from disk with a fresh instance
         let reloaded = ProviderCredentialStore(fileURL: fileURL)
         XCTAssertEqual(reloaded.selectedSiteID(for: .minimax), "china")
-        XCTAssertEqual(reloaded.apiKey(for: .minimax, siteID: "global"), "sk-global-minimax-key")
-        XCTAssertEqual(reloaded.apiKey(for: .minimax, siteID: "china"), "sk-china-minimax-key")
+        XCTAssertTrue(reloaded.apiKey(for: .minimax, siteID: "global") == "sk-global-minimax-key", "Site key mismatch (redacted)")
+        XCTAssertTrue(reloaded.apiKey(for: .minimax, siteID: "china") == "sk-china-minimax-key", "Site key mismatch (redacted)")
         XCTAssertEqual(reloaded.gatewayURL(for: .litellm), "https://gw.example.invalid/v1/")
-        XCTAssertEqual(reloaded.manualCookie(for: .augment), "session=abc123def456")
+        XCTAssertTrue(reloaded.manualCookie(for: .augment) == "session=abc123def456", "Cookie mismatch (redacted)")
 
         let redactionSecrets = reloaded.allSecretTokensForRedaction()
         XCTAssertTrue(redactionSecrets.contains("sk-global-minimax-key"))
@@ -107,8 +107,8 @@ final class ExpandedProvidersAndMonitoringTests: XCTestCase {
         XCTAssertTrue(redactionSecrets.contains("session=abc123def456"))
 
         reloaded.clearAll(for: .minimax)
-        XCTAssertNil(reloaded.apiKey(for: .minimax, siteID: "global"))
-        XCTAssertNil(reloaded.apiKey(for: .minimax, siteID: "china"))
+        XCTAssertTrue(reloaded.apiKey(for: .minimax, siteID: "global") == nil, "Site key not cleared (redacted)")
+        XCTAssertTrue(reloaded.apiKey(for: .minimax, siteID: "china") == nil, "Site key not cleared (redacted)")
     }
 
     func testGatewayURLValidatorSecurityBoundaries() throws {
@@ -923,9 +923,9 @@ final class ExpandedProvidersAndMonitoringTests: XCTestCase {
         let store = ProviderCredentialStore(fileURL: fileURL)
 
         store.setAPIKey("  Authorization: Bearer \"sk-deepseek-clean-001\"\n", for: .deepseek)
-        XCTAssertEqual(store.apiKey(for: .deepseek), "sk-deepseek-clean-001")
+        XCTAssertTrue(store.apiKey(for: .deepseek) == "sk-deepseek-clean-001", "Sanitized key mismatch (redacted)")
 
         let reloaded = ProviderCredentialStore(fileURL: fileURL)
-        XCTAssertEqual(reloaded.apiKey(for: .deepseek), "sk-deepseek-clean-001")
+        XCTAssertTrue(reloaded.apiKey(for: .deepseek) == "sk-deepseek-clean-001", "Sanitized key mismatch (redacted)")
     }
 }

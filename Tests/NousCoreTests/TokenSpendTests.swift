@@ -1037,6 +1037,8 @@ final class TokenSpendTests: XCTestCase {
         store.accountFilter = "codex:first"
         XCTAssertTrue(store.isPreparingReport)
         store.accountFilter = "codex:second"
+        XCTAssertEqual(store.report.accountFilter, "codex:second")
+        XCTAssertEqual(store.report.totalTokens.total, 0, "Do not display the previous account while computing")
         for _ in 0..<200 where store.isPreparingReport { try await Task.sleep(for: .milliseconds(2)) }
         XCTAssertFalse(store.isPreparingReport)
         XCTAssertEqual(store.report.accountFilter, "codex:second")

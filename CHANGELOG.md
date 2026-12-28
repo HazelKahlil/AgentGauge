@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.1.2] - 2026-12-28
+
+**切换账号与 Token 花费统计 · Account switching and Token Spend**
+
+### Fixed / 修复
+
+- 切换 Codex 账号或退出登录后，历史资料不再被当作当前登录凭据。筛选账号时清除上一账号的合计，保留历史记录和零用量账号。启动时只恢复当天且与当前账号匹配的花费快照。
+- 修复跨午夜后「今天」仍显示前一天用量的问题。同一 Codex 会话改名归档后只统计一次，空日志不再阻止从本地数据库恢复历史用量。按天和模型分摊回补的 Token 时，分项之和与总数一致。
+- 修复并发保存时旧账本覆盖新记录的问题。文件读取或缓存保存失败后，下次扫描会重试。
+- 补齐 Antigravity 的 Gemini 4 Helium 和 Carbon Ultra A 花费估算。优先使用对应型号的目录单价，未单列时按 Helium 和 Carbon 估算。
+- 取消登录或重新发起登录后，旧的浏览器回调不会覆盖当前状态。离线测试隐藏原始诊断内容，防止凭据出现在日志里。
+
+- Codex keeps past and zero-usage accounts without treating historical records as a current login. Switching filters clears the previous account’s total. Startup reports must match the current account and local date.
+- Today’s totals roll over at local midnight. Renamed copies of the same Codex session count once, and empty logs no longer block recovery from the local database. Recovered tokens add up exactly across days and models.
+- Concurrent saves no longer let an older ledger overwrite newer records. Failed file reads and cache writes are retried on the next scan.
+- Antigravity estimates now cover Gemini 4 Helium and Carbon Ultra A. When no separate price is listed, Nous uses Helium and Carbon rates respectively.
+- Late browser callbacks no longer change the status of a cancelled or replaced sign-in. Offline tests withhold raw diagnostics that could contain credentials.
+
+### Changed / 调整
+
+- 多处同时刷新时共用一次扫描。Codex 按账号预先计算历史对账截止日。Pi 日志追加内容后，先核对已有内容，再只解析新增记录。遇到重写、截断或未完行时重新读取。
+- Concurrent refreshes share a scan. Codex calculates each account’s reconciliation cutoff once per scan. Pi verifies the previous file contents before parsing appended records and falls back to a full parse after rewrites, truncation or an incomplete line.
+
 ## [3.1.1] - 2026-12-23
 
 **10 国语言与微缩景深切换器 · 10 Languages & Country Language Menu**

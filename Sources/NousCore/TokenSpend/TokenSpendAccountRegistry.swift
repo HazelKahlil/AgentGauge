@@ -24,6 +24,7 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let persistenceLock = NSLock()
     private let fileURL: URL?
     private var payload: DiskPayload
     private var batchDepth: Int = 0
@@ -49,7 +50,7 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             }
             self.payload = decoded
             if decoded.profiles.count != beforeCount {
-                persist(decoded)
+                persistLatest()
             }
         } else {
             self.payload = DiskPayload()
@@ -196,20 +197,18 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             }
         }
 
-        var snapshot: DiskPayload? = nil
+        var flush = false
         if shouldSave {
             cachedDiscovery = nil
             if batchDepth > 0 {
                 batchDirty = true
             } else {
-                snapshot = payload
+                flush = true
             }
         }
         lock.unlock()
 
-        if let snapshot {
-            persist(snapshot)
-        }
+        if flush { persistLatest() }
         return key
     }
 
@@ -220,23 +219,18 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
     }
 
     private func endBatchAndPersistIfNeeded() {
-        var snapshot: DiskPayload? = nil
         lock.lock()
         batchDepth = max(0, batchDepth - 1)
-        if batchDepth == 0 && batchDirty {
-            batchDirty = false
-            snapshot = payload
-        }
+        let flush = batchDepth == 0 && batchDirty
+        if flush { batchDirty = false }
         lock.unlock()
-        if let snapshot {
-            persist(snapshot)
-        }
+        if flush { persistLatest() }
     }
 
     /// Forces exact active-account set for `client` when an authoritative local auth file was read.
     public func setActiveAccountKeys(_ activeKeys: Set<String>, for client: TokenSpendClient) {
-        guard !activeKeys.isEmpty else { return }
-        var snapshot: DiskPayload? = nil
+        guard !activeKeys.isEmpty || client == .codex else { return }
+        var flush = false
         lock.lock()
         var changed = false
         for (k, var p) in payload.profiles where p.client == client {
@@ -252,11 +246,11 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             if batchDepth > 0 {
                 batchDirty = true
             } else {
-                snapshot = payload
+                flush = true
             }
         }
         lock.unlock()
-        if let snapshot { persist(snapshot) }
+        if flush { persistLatest() }
     }
 
     public func activeAccountKey(for client: TokenSpendClient) -> String? {
@@ -267,6 +261,8 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             .max(by: { $0.lastSeenAt < $1.lastSeenAt }) {
             return active.accountKey
         }
+        // Historical switcher metadata is not proof of a live Codex identity.
+        guard client != .codex else { return nil }
         return payload.profiles.values
             .filter { $0.client == client }
             .max(by: { $0.lastSeenAt < $1.lastSeenAt })?
@@ -357,6 +353,8 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
             for (url, includeWAL) in items {
                 var st = stat()
                 if stat(url.path, &st) == 0 {
+                    mix(UInt64(bitPattern: Int64(st.st_dev)))
+                    mix(st.st_ino)
                     mix(UInt64(max(0, st.st_size)))
                     mix(UInt64(bitPattern: Int64(st.st_mtimespec.tv_sec) &* 1_000_000_000 &+ Int64(st.st_mtimespec.tv_nsec)))
                 } else {
@@ -365,6 +363,8 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                 if includeWAL {
                     var wst = stat()
                     if stat(url.path + "-wal", &wst) == 0 {
+                        mix(UInt64(bitPattern: Int64(wst.st_dev)))
+                        mix(wst.st_ino)
                         mix(UInt64(max(0, wst.st_size)))
                         mix(UInt64(bitPattern: Int64(wst.st_mtimespec.tv_sec) &* 1_000_000_000 &+ Int64(wst.st_mtimespec.tv_nsec)))
                     }
@@ -554,7 +554,7 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                     authoritativeActiveByClient[client, default: []].insert(key)
                 }
                 result.activeByClient[client] = key
-            } else if result.activeByClient[client] == nil {
+            } else if client != .codex, result.activeByClient[client] == nil {
                 result.activeByClient[client] = key
             }
         }
@@ -625,7 +625,7 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                             label: label,
                             planTier: plan,
                             aliasRawIDs: aliases,
-                            isActive: isCurrentInStore,
+                            isActive: client != .codex && isCurrentInStore,
                             exclusiveActive: false,
                             firstSeenAt: createdAt,
                             lastSeenAt: lastUsed
@@ -789,19 +789,20 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         }
 
         // Authoritative live Codex / ChatGPT (`~/.codex/auth.json`)
+        // Missing, unreadable and incomplete auth files are all signed-out states
+        // for attribution. Preserve profiles and pinned history, never a stale active flag.
+        authoritativeActiveByClient[.codex] = []
         let codexAuthURL = codexHome.appendingPathComponent("auth.json")
         if let authData = try? Data(contentsOf: codexAuthURL),
            let authJSON = (try? JSONSerialization.jsonObject(with: authData)) as? [String: Any] {
             let tokens = authJSON["tokens"] as? [String: Any]
             let accountID = nonEmpty(tokens?["account_id"] as? String) ?? nonEmpty(authJSON["account_id"] as? String)
-            let idToken = (tokens?["id_token"] as? String) ?? (tokens?["access_token"] as? String)
-            let claims = idToken.flatMap(decodeJWTPayload)
-            let jwtEmail = nonEmpty(claims?["email"] as? String)
-                ?? nonEmpty((claims?["https://api.openai.com/profile"] as? [String: Any])?["email"] as? String)
-            let authClaim = claims?["https://api.openai.com/auth"] as? [String: Any]
-            let claimAccID = nonEmpty(authClaim?["chatgpt_account_id"] as? String) ?? accountID
-            let claimUserID = nonEmpty(authClaim?["chatgpt_user_id"] as? String)
-            let plan = normalizePlanTier(authClaim?["chatgpt_plan_type"] as? String)
+            let identity = codexClaims(id: (tokens?["id_token"] as? String).flatMap(decodeJWTPayload),
+                                       access: (tokens?["access_token"] as? String).flatMap(decodeJWTPayload))
+            let jwtEmail = identity?.email
+            let claimAccID = identity?.accountID ?? accountID
+            let claimUserID = identity?.userID
+            let plan = normalizePlanTier(identity?.plan)
 
             // Fallback email from `.cockpit_codex_auth.json` if `auth.json` lacks email claim for the same `account_id`
             var fallbackEmail: String? = nil
@@ -809,16 +810,17 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                let metaData = try? Data(contentsOf: codexHome.appendingPathComponent(".cockpit_codex_auth.json")),
                let metaObj = (try? JSONSerialization.jsonObject(with: metaData)) as? [String: Any] {
                 let metaCredID = nonEmpty(metaObj["credential_account_id"] as? String)
-                if claimAccID == nil || metaCredID == nil || metaCredID?.lowercased() == claimAccID?.lowercased() {
+                if let claimAccID, let metaCredID,
+                   metaCredID.lowercased() == claimAccID.lowercased(),
+                   accountID == nil || accountID?.lowercased() == claimAccID.lowercased() {
                     fallbackEmail = nonEmpty(metaObj["email"] as? String) ?? nonEmpty(metaObj["credential_email"] as? String)
                 }
             }
             let email = jwtEmail ?? fallbackEmail
 
-            if let primaryID = email ?? claimAccID {
+            if identity != nil, let primaryID = email ?? claimAccID {
                 var aliases: [String] = []
                 if let claimAccID { aliases.append(claimAccID) }
-                if let accountID, accountID != claimAccID { aliases.append(accountID) }
                 if let claimUserID { aliases.append(claimUserID) }
                 let authMtime = (try? codexAuthURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
                 register(
@@ -885,7 +887,7 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         }
 
         // 7. Enforce clean active-account flags across `result.profiles`, `result.activeByClient`, and persistent `registry`
-        for (client, activeSet) in authoritativeActiveByClient where !activeSet.isEmpty {
+        for (client, activeSet) in authoritativeActiveByClient {
             for (k, var prof) in result.profiles where prof.client == client {
                 let shouldBeActive = activeSet.contains(k)
                 if prof.isActive != shouldBeActive {
@@ -897,6 +899,8 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
                 .compactMap({ result.profiles[$0] })
                 .max(by: { $0.lastSeenAt < $1.lastSeenAt }) {
                 result.activeByClient[client] = bestActive.accountKey
+            } else {
+                result.activeByClient[client] = nil
             }
             registry?.setActiveAccountKeys(activeSet, for: client)
         }
@@ -1082,6 +1086,22 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         return (email, directAccID ?? directUserID, plan, aliases)
     }
 
+    /// A partial token refresh must never pair one account's email with
+    /// another account's usage. Only combine mutually consistent claims.
+    static func codexClaims(id: [String: Any]?, access: [String: Any]?)
+        -> (email: String?, accountID: String?, userID: String?, plan: String?)? {
+        let claims = [id, access].compactMap { $0 }
+        let emails = claims.compactMap {
+            nonEmpty($0["email"] as? String) ??
+                nonEmpty(($0["https://api.openai.com/profile"] as? [String: Any])?["email"] as? String)
+        }
+        let auth = claims.compactMap { $0["https://api.openai.com/auth"] as? [String: Any] }
+        let ids = auth.compactMap { nonEmpty($0["chatgpt_account_id"] as? String) }
+        let users = auth.compactMap { nonEmpty($0["chatgpt_user_id"] as? String) }
+        for values in [emails, ids, users] where Set(values.map { $0.lowercased() }).count > 1 { return nil }
+        return (emails.first, ids.first, users.first, auth.compactMap { nonEmpty($0["chatgpt_plan_type"] as? String) }.first)
+    }
+
     private static func decodeJWTPayload(_ jwt: String) -> [String: Any]? {
         let parts = jwt.split(separator: ".")
         guard parts.count >= 2 else { return nil }
@@ -1112,14 +1132,16 @@ public final class TokenSpendAccountRegistry: @unchecked Sendable {
         }
     }
 
-    private func persist(_ snapshot: DiskPayload) {
+    private func persistLatest() {
         guard let fileURL else { return }
+        // Mutators can reach this point out of order. Take the latest state only
+        // after acquiring the writer slot; never hold the state lock during I/O.
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let snapshot = lock.withLock { payload }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(snapshot) else { return }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: fileURL, options: .atomic)
-        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        TokenSpendDisk.write(data, to: fileURL)
     }
 }

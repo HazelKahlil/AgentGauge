@@ -1110,6 +1110,11 @@ public final class NousStore: ObservableObject {
         }
     }
 
+    static func canApplyBrowserOpen(_ token: UUID, current: UUID?) -> Bool {
+        !Task.isCancelled && current == token
+    }
+
+    @discardableResult
     func startBrowserLoginSync(
         for agentID: AgentID,
         useEphemeralBrowserStore: Bool = false,
@@ -1120,12 +1125,12 @@ public final class NousStore: ObservableObject {
         readPage: @escaping QuotaPageReader = WebUsageFetcher.readQuotaPage,
         sessionStamp: @escaping @MainActor (AgentID) async -> Int? = WebUsageFetcher.sessionStamp,
         pollDelaysNs: [UInt64] = [1_200_000_000, 3_200_000_000, 5_500_000_000, 9_000_000_000, 14_000_000_000, 20_000_000_000, 28_000_000_000]
-    ) {
+    ) -> Task<Void, Never>? {
         guard agentID.supportsBrowserLoginSync,
-              let url = ProviderCredentialStore.shared.selectedSite(for: agentID).flatMap({ URL(string: $0.loginURL) }) ?? agentID.webLoginURL else { return }
+              let url = ProviderCredentialStore.shared.selectedSite(for: agentID).flatMap({ URL(string: $0.loginURL) }) ?? agentID.webLoginURL else { return nil }
         cancelBrowserLoginSync(for: agentID)
 
-        guard let provider = providers.first(where: { $0.agentID == agentID }) else { return }
+        guard let provider = providers.first(where: { $0.agentID == agentID }) else { return nil }
 
         // Check upfront if macOS System Policy (`com.apple.macl`) is blocking read access to the default browser folder
         if let blockedBrowser = checkDiskPermissionBlock() {
@@ -1150,7 +1155,7 @@ public final class NousStore: ObservableObject {
             overlayManager.updateSnapshots(snapshots)
             AppLogger.shared.log(agentID.displayName, "macOS 拦截读取 \(blockedBrowser) 目录，已打开「完全磁盘访问权限」（勾选重启后自动同步，或点 ⋯ 用内置网页登录）")
             openPrivacySettings()
-            return
+            return nil
         }
         let syncToken = UUID()
         browserLoginSyncTokens[agentID] = syncToken
@@ -1214,8 +1219,17 @@ public final class NousStore: ObservableObject {
             }
 
             // 2) Not signed in yet (or session expired) -> open official page in the default browser for native login
+            let openResult: Result<Void, Error>
             do {
                 try await openBrowser(url)
+                openResult = .success(())
+            } catch {
+                openResult = .failure(error)
+            }
+            // The launcher may finish after cancellation or a replacement login.
+            guard Self.canApplyBrowserOpen(syncToken, current: self.browserLoginSyncTokens[agentID]) else { return }
+            switch openResult {
+            case .success:
                 AppLogger.shared.log(agentID.displayName, "已在默认浏览器打开登录页，等待自动同步额度…")
                 if self.snapshots[agentID]?.remainingPercent == nil {
                     let opened = QuotaSnapshot(
@@ -1230,8 +1244,7 @@ public final class NousStore: ObservableObject {
                     self.snapshots[agentID] = opened
                     self.overlayManager.updateSnapshots(self.snapshots)
                 }
-            } catch {
-                guard !Task.isCancelled else { return }
+            case .failure(let error):
                 let msg = "无法打开默认浏览器：\(error.localizedDescription)"
                 AppLogger.shared.log(agentID.displayName, msg)
                 if self.snapshots[agentID]?.remainingPercent == nil {
@@ -1286,6 +1299,7 @@ public final class NousStore: ObservableObject {
             }
         }
         browserLoginSyncTasks[agentID] = syncTask
+        return syncTask
     }
 
     /// Promo capture mode: replace live snapshots with synthetic demo data (no real account info) and freeze refreshes.

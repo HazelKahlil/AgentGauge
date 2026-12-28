@@ -148,6 +148,16 @@ public enum TokenSpendAggregator {
             case miss
         }
         var priceMemo: [String: PriceMemoEntry] = [:]
+        // A pricing miss still needs a normalized grouping key. Only compute it
+        // for visible rows, once per raw ID in this report (never across catalogs).
+        var unpricedKeys: [String: String] = [:]
+        func unpricedKey(_ raw: String) -> String {
+            if let key = unpricedKeys[raw] { return key }
+            let key = TokenSpendPricing.normalizeModelID(raw)
+            unpricedKeys[raw] = key
+            return key
+        }
+
         func lookupPrice(_ rawModel: String) -> (canonicalKey: String, pricing: ModelAPIPricing)? {
             if let entry = priceMemo[rawModel] {
                 switch entry {
@@ -166,11 +176,24 @@ public enum TokenSpendAggregator {
 
         // Memoize local calendar day & hour per 15-minute UTC slot (avoids 70K+ ICU Calendar allocations)
         var slotDayHourMemo: [Int64: (day: Date, hour: Int)] = [:]
+        // A UTC day is only a lookup hint for interleaved sessions. Always verify
+        // against the calendar's half-open local day (DST, skipped midnights).
+        var localDayHints: [Int64: DateInterval] = [:]
         func dayAndHour(for date: Date) -> (day: Date, hour: Int) {
             let slot = Int64(floor(date.timeIntervalSince1970 / 900.0))
             if let hit = slotDayHourMemo[slot] { return hit }
-            let day = calendar.startOfDay(for: date)
-            let hour = calendar.component(.hour, from: date)
+            let hintKey = slot / 96
+            let day: Date
+            if let interval = localDayHints[hintKey], date >= interval.start, date < interval.end {
+                day = interval.start
+            } else if let interval = calendar.dateInterval(of: .day, for: date) {
+                localDayHints[hintKey] = interval
+                day = interval.start
+            } else {
+                day = calendar.startOfDay(for: date)
+            }
+            // Only today's records feed the hourly chart.
+            let hour = day == todayStart ? calendar.component(.hour, from: date) : 0
             let res = (day, hour)
             slotDayHourMemo[slot] = res
             return res
@@ -257,7 +280,7 @@ public enum TokenSpendAggregator {
                 clientUnpriced[ev.client, default: 0] += evUnpriced
                 clientEvents[ev.client, default: 0] += count
 
-                let mKey = resolved?.canonicalKey ?? TokenSpendPricing.normalizeModelID(ev.modelID)
+                let mKey = resolved?.canonicalKey ?? unpricedKey(ev.modelID)
                 let mName = resolved?.pricing.displayName ?? (mKey.isEmpty ? "Unknown" : mKey)
                 modelTokens[mKey] = (modelTokens[mKey] ?? TokenBreakdown()) + ev.tokens
                 modelCosts[mKey] = (modelCosts[mKey] ?? TokenCostBreakdown()) + evCost
@@ -516,35 +539,35 @@ public actor TokenSpendScanCoordinator {
     private var residentCache: LockedTokenSpendFileCache?
     private var inFlightScan: Task<TokenSpendAggregator.ScanBundle, Never>?
 
+    private let loadCache: @Sendable () async -> LockedTokenSpendFileCache
+    private let runScan: @Sendable (LockedTokenSpendFileCache) async -> TokenSpendAggregator.ScanBundle
+
+    init(loadCache: @escaping @Sendable () async -> LockedTokenSpendFileCache = {
+        LockedTokenSpendFileCache(TokenSpendFileCache.load(from: TokenSpendFileCache.defaultCacheURL()))
+    }, runScan: @escaping @Sendable (LockedTokenSpendFileCache) async -> TokenSpendAggregator.ScanBundle = { cache in
+        let profiles = await CodexProfileActivityStore.shared.refreshIfStale()
+        return TokenSpendAggregator.scanLocal(existingCache: cache, codexProfiles: profiles)
+    }) {
+        self.loadCache = loadCache
+        self.runScan = runScan
+    }
+
     public func scan() async -> TokenSpendAggregator.ScanBundle {
-        if let existing = inFlightScan {
-            return await existing.value
-        }
+        await scanTask().value
+    }
 
-        let cacheURL = TokenSpendFileCache.defaultCacheURL()
-        let activeCache: LockedTokenSpendFileCache
-        if let existing = residentCache {
-            activeCache = existing
-        } else {
-            let loaded = await Task.detached(priority: .utility) {
-                LockedTokenSpendFileCache(TokenSpendFileCache.load(from: cacheURL))
-            }.value
-            residentCache = loaded
-            activeCache = loaded
-        }
-
-        let task = Task.detached(priority: .utility) {
-            let codexProfiles = await CodexProfileActivityStore.shared.refreshIfStale()
-            return TokenSpendAggregator.scanLocal(
-                cacheURL: cacheURL,
-                existingCache: activeCache,
-                codexProfiles: codexProfiles
-            )
+    func scanTask() -> Task<TokenSpendAggregator.ScanBundle, Never> {
+        if let existing = inFlightScan { return existing }
+        // Publish the flight before the first suspension, including cold cache I/O.
+        let task = Task(priority: .utility) {
+            defer { inFlightScan = nil }
+            if let residentCache { return await runScan(residentCache) }
+            let cache = await loadCache()
+            residentCache = cache
+            return await runScan(cache)
         }
         inFlightScan = task
-        let bundle = await task.value
-        inFlightScan = nil
-        return bundle
+        return task
     }
 }
 
@@ -612,19 +635,40 @@ public final class TokenSpendStore: ObservableObject {
         let accountFilter: String?
     }
 
-    private struct PersistedStartupSnapshot: Codable {
-        var schemaVersion: Int = 1
+    struct PersistedStartupSnapshot: Codable, Sendable {
+        var schemaVersion: Int = 2
+        let dayOrdinal: Int
+        let authFingerprint: UInt64
         var reportsBySpan: [String: TokenSpendReport] = [:]
     }
+
+    private static let snapshotQueue = DispatchQueue(label: "Nous.spend.snapshot", qos: .utility)
+
+    struct Sources: Sendable {
+        var now: @Sendable () -> Date = { Date() }
+        var fingerprint: @Sendable () -> UInt64 = { TokenSpendAccountRegistry.combinedAuthFingerprint() }
+        var scan: @Sendable () async -> TokenSpendAggregator.ScanBundle = { await TokenSpendScanCoordinator.shared.scan() }
+        var prices: @Sendable () async -> [String: ModelAPIPricing] = { await TokenSpendPricingCatalog.shared.loadPrices() }
+        var profiles: @Sendable () async -> [String: TokenSpendAccountProfile] = {
+            _ = await CodexProfileActivityStore.shared.refreshIfStale(force: false)
+            return TokenSpendAccountRegistry.discoverLocalAccounts(
+                home: FileManager.default.homeDirectoryForCurrentUser,
+                environment: ProcessInfo.processInfo.environment,
+                registry: .shared
+            ).profiles
+        }
+    }
+
+    private let sources: Sources
 
     // A serial worker bounds work during fast filter changes. Obsolete
     // queued requests exit before traversing the event history.
     private actor ReportWorker {
-        func build(_ bundle: TokenSpendAggregator.ScanBundle, key: ReportMemoKey,
+        func build(_ bundle: TokenSpendAggregator.ScanBundle, key: ReportMemoKey, now: Date,
                    prices: [String: ModelAPIPricing]) -> TokenSpendReport? {
             guard !Task.isCancelled else { return nil }
             return TokenSpendAggregator.buildReport(from: bundle, span: key.span,
-                clientFilter: key.clientFilter, accountFilter: key.accountFilter, extraCatalog: prices)
+                clientFilter: key.clientFilter, accountFilter: key.accountFilter, now: now, extraCatalog: prices)
         }
     }
 
@@ -651,7 +695,9 @@ public final class TokenSpendStore: ObservableObject {
     private var reportMemo: [ReportMemoKey: TokenSpendReport] = [:]
     private var didHydrateStartupSnapshot: Bool = false
     private var scanGeneration: UInt64 = 0
-    private var lastAuthFingerprint: UInt64 = 0
+    private var lastAuthFingerprint: UInt64?
+    private var inFlightFingerprint: UInt64?
+    private var needsRescan = false
     private var isSyncingAccounts: Bool = false
     private var suppressRebuild = false
     private static let autoRefreshTTL: TimeInterval = 60
@@ -665,7 +711,8 @@ public final class TokenSpendStore: ObservableObject {
     // Standalone stores used by the synchronous offline renderer have no run loop.
     public convenience init() { self.init(backgroundReports: false) }
 
-    init(backgroundReports: Bool) {
+    init(backgroundReports: Bool, sources: Sources = .init()) {
+        self.sources = sources
         reportWorker = backgroundReports ? ReportWorker() : nil
     }
 
@@ -677,32 +724,30 @@ public final class TokenSpendStore: ObservableObject {
         let snapURL = Self.startupSnapshotURL()
         Task.detached(priority: .userInitiated) {
             guard let data = try? Data(contentsOf: snapURL),
-                  let decoded = try? JSONDecoder().decode(PersistedStartupSnapshot.self, from: data),
-                  decoded.schemaVersion == 1 else { return }
-            await MainActor.run {
-                let store = TokenSpendStore.shared
-                guard store.lastBundle.clientResults.isEmpty else { return }
-                let dayOrd = Self.currentLocalDayOrdinal()
-                for (rawSpan, rep) in decoded.reportsBySpan {
-                    if let sp = TokenSpendSpan(rawValue: rawSpan), rep.clientFilter == nil, rep.accountFilter == nil {
-                        store.reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: sp, clientFilter: nil, accountFilter: nil)] = rep
-                    }
-                }
-                // Never display an unfiltered snapshot under a newly selected
-                // account, client or different reporting period.
-                if store.clientFilter == nil, store.accountFilter == nil,
-                   let hit = store.reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: store.selectedSpan,
-                                                            clientFilter: nil, accountFilter: nil)] {
-                    store.report = hit
-                    store.hasScannedOnce = true
-                }
-            }
+                  let decoded = try? JSONDecoder().decode(PersistedStartupSnapshot.self, from: data) else { return }
+            await TokenSpendStore.shared.restoreStartupSnapshot(decoded)
         }
     }
 
-    private static func currentLocalDayOrdinal() -> Int {
+    func restoreStartupSnapshot(_ snapshot: PersistedStartupSnapshot) {
+        let day = Self.dayOrdinal(sources.now())
+        guard !hasScannedOnce, lastBundle.clientResults.isEmpty, snapshot.schemaVersion == 2,
+              snapshot.dayOrdinal == day, snapshot.authFingerprint == sources.fingerprint() else { return }
+        for (rawSpan, rep) in snapshot.reportsBySpan {
+            guard let span = TokenSpendSpan(rawValue: rawSpan), rep.span == span,
+                  Self.dayOrdinal(rep.generatedAt) == day, rep.clientFilter == nil, rep.accountFilter == nil else { continue }
+            reportMemo[ReportMemoKey(dayOrdinal: day, span: span, clientFilter: nil, accountFilter: nil)] = rep
+        }
+        if clientFilter == nil, accountFilter == nil,
+           let hit = reportMemo[ReportMemoKey(dayOrdinal: day, span: selectedSpan, clientFilter: nil, accountFilter: nil)] {
+            report = hit
+            hasScannedOnce = true
+        }
+    }
+
+    static func dayOrdinal(_ date: Date) -> Int {
         let cal = Calendar.current
-        let comps = cal.dateComponents([.year, .month, .day], from: Date())
+        let comps = cal.dateComponents([.year, .month, .day], from: date)
         return (comps.year ?? 2026) * 10_000 + (comps.month ?? 1) * 100 + (comps.day ?? 1)
     }
 
@@ -747,16 +792,21 @@ public final class TokenSpendStore: ObservableObject {
     /// and immediately refreshes `accountProfiles` + triggers an incremental background rescan when any account switched.
     @discardableResult
     public func syncAccountsIfNeeded(force: Bool = false) -> Bool {
-        let currentFP = TokenSpendAccountRegistry.combinedAuthFingerprint()
-        guard force || currentFP != lastAuthFingerprint else { return false }
-        lastAuthFingerprint = currentFP
-
-        guard !lastBundle.clientResults.isEmpty else {
-            if !isScanning { rescan() }
+        let sources = self.sources
+        let currentFP = sources.fingerprint()
+        if let inFlightFingerprint {
+            if force || currentFP != inFlightFingerprint { needsRescan = true }
             return true
         }
-        guard !isSyncingAccounts else { return true }
+        guard force || currentFP != lastAuthFingerprint else { return false }
+        guard !lastBundle.clientResults.isEmpty else {
+            rescan()
+            return true
+        }
+        inFlightFingerprint = currentFP
         isSyncingAccounts = true
+        let now = sources.now()
+        let day = Self.dayOrdinal(now)
 
         let baseBundle = self.lastBundle
         let currentSpan = self.selectedSpan
@@ -766,12 +816,7 @@ public final class TokenSpendStore: ObservableObject {
 
         Task { [weak self] in
             let (updatedBundle, prebuilt) = await Task.detached(priority: .userInitiated) {
-                _ = await CodexProfileActivityStore.shared.refreshIfStale(force: false)
-                let profiles = TokenSpendAccountRegistry.discoverLocalAccounts(
-                    home: FileManager.default.homeDirectoryForCurrentUser,
-                    environment: ProcessInfo.processInfo.environment,
-                    registry: .shared
-                ).profiles
+                let profiles = await sources.profiles()
                 let nextBundle = TokenSpendAggregator.ScanBundle(
                     scannedAt: baseBundle.scannedAt,
                     scanDurationMs: baseBundle.scanDurationMs,
@@ -783,17 +828,23 @@ public final class TokenSpendStore: ObservableObject {
                     span: currentSpan,
                     clientFilter: currentClient,
                     accountFilter: currentAccount,
+                    now: now,
                     extraCatalog: currentPrices
                 )
                 return (nextBundle, rep)
             }.value
             guard let self else { return }
             self.isSyncingAccounts = false
+            self.inFlightFingerprint = nil
             guard self.lastBundle.scannedAt == baseBundle.scannedAt else { return }
+            guard !self.needsRescan, currentFP == sources.fingerprint(), day == Self.dayOrdinal(sources.now()) else {
+                self.rescan()
+                return
+            }
             self.lastBundle = updatedBundle
             self.reportMemo.removeAll(keepingCapacity: true)
             let key = ReportMemoKey(
-                dayOrdinal: Self.currentLocalDayOrdinal(),
+                dayOrdinal: day,
                 span: currentSpan,
                 clientFilter: currentClient,
                 accountFilter: currentAccount
@@ -814,6 +865,12 @@ public final class TokenSpendStore: ObservableObject {
     /// Ensures spend data is present; immediately picks up account switches or refreshes incrementally if stale (>60s).
     public func ensureLoaded() {
         prehydrateStartupSnapshotAsync()
+        let now = sources.now()
+        if hasScannedOnce, Self.dayOrdinal(report.generatedAt) != Self.dayOrdinal(now) {
+            rebuildReport()
+            rescan()
+            return
+        }
         if lastBundle.clientResults.isEmpty {
             guard !isScanning else { return }
             rescan()
@@ -822,13 +879,19 @@ public final class TokenSpendStore: ObservableObject {
         if syncAccountsIfNeeded() {
             return
         }
-        if !isScanning && Date().timeIntervalSince(lastBundle.scannedAt) > Self.autoRefreshTTL {
+        if !isScanning && now.timeIntervalSince(lastBundle.scannedAt) > Self.autoRefreshTTL {
             rescan()
         }
     }
 
     public func rescan() {
-        guard !isScanning else { return }
+        guard !isScanning, !isSyncingAccounts else { return }
+        let sources = self.sources
+        let now = sources.now()
+        let dayOrd = Self.dayOrdinal(now)
+        let fingerprint = sources.fingerprint()
+        inFlightFingerprint = fingerprint
+        needsRescan = false
         scanGeneration &+= 1
         let gen = scanGeneration
         isScanning = true
@@ -839,8 +902,8 @@ public final class TokenSpendStore: ObservableObject {
         let shouldPersistSnapshot = (self === Self.shared)
 
         Task { [weak self] in
-            async let pricesTask = TokenSpendPricingCatalog.shared.loadPrices()
-            async let bundleTask = TokenSpendScanCoordinator.shared.scan()
+            async let pricesTask = sources.prices()
+            async let bundleTask = sources.scan()
             let (fetchedPrices, bundle) = await (pricesTask, bundleTask)
             let effectivePrices = fetchedPrices.isEmpty ? fallbackPrices : fetchedPrices
 
@@ -857,6 +920,7 @@ public final class TokenSpendStore: ObservableObject {
                         span: sp,
                         clientFilter: nil,
                         accountFilter: nil,
+                        now: now,
                         extraCatalog: effectivePrices
                     )
                 }
@@ -869,33 +933,38 @@ public final class TokenSpendStore: ObservableObject {
                         span: targetSpan,
                         clientFilter: targetClient,
                         accountFilter: targetAccount,
+                        now: now,
                         extraCatalog: effectivePrices
                     )
-                }
-                if shouldPersistSnapshot {
-                    var snap = PersistedStartupSnapshot()
-                    for (sp, r) in bySpan {
-                        snap.reportsBySpan[sp.rawValue] = r
-                    }
-                    if let data = try? JSONEncoder().encode(snap) {
-                        let url = Self.startupSnapshotURL()
-                        let fm = FileManager.default
-                        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try? data.write(to: url, options: .atomic)
-                        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-                    }
                 }
                 return ((targetSpan, targetClient, targetAccount), activeRep, bySpan)
             }.value
 
             guard let self, self.scanGeneration == gen else { return }
+            self.inFlightFingerprint = nil
+            guard !self.needsRescan, fingerprint == sources.fingerprint(), dayOrd == Self.dayOrdinal(sources.now()) else {
+                self.isScanning = false
+                self.rescan()
+                return
+            }
+            if shouldPersistSnapshot {
+                Self.snapshotQueue.async {
+                    var snapshot = PersistedStartupSnapshot(dayOrdinal: dayOrd, authFingerprint: fingerprint)
+                    for (span, report) in precomputed.unfilteredBySpan {
+                        snapshot.reportsBySpan[span.rawValue] = report
+                    }
+                    if let data = try? JSONEncoder().encode(snapshot) {
+                        let url = Self.startupSnapshotURL()
+                        TokenSpendDisk.write(data, to: url)
+                    }
+                }
+            }
             if !fetchedPrices.isEmpty {
                 self.livePrices = fetchedPrices
             }
-            self.lastAuthFingerprint = TokenSpendAccountRegistry.combinedAuthFingerprint()
+            self.lastAuthFingerprint = fingerprint
             self.lastBundle = bundle
             self.reportMemo.removeAll(keepingCapacity: true)
-            let dayOrd = Self.currentLocalDayOrdinal()
             for (sp, r) in precomputed.unfilteredBySpan {
                 self.reportMemo[ReportMemoKey(dayOrdinal: dayOrd, span: sp, clientFilter: nil, accountFilter: nil)] = r
             }
@@ -921,10 +990,10 @@ public final class TokenSpendStore: ObservableObject {
         currency = (currency == .usd) ? .cny : .usd
     }
 
-    var hasCachedAllSpans: Bool { missingSpans.isEmpty }
+    var hasCachedAllSpans: Bool { missingSpans(at: sources.now()).isEmpty }
 
-    private var missingSpans: [ReportMemoKey] {
-        let day = Self.currentLocalDayOrdinal()
+    private func missingSpans(at now: Date) -> [ReportMemoKey] {
+        let day = Self.dayOrdinal(now)
         return TokenSpendSpan.allCases.compactMap { span -> ReportMemoKey? in
             let key = ReportMemoKey(dayOrdinal: day, span: span, clientFilter: clientFilter, accountFilter: accountFilter)
             return reportMemo[key] == nil ? key : nil
@@ -936,7 +1005,8 @@ public final class TokenSpendStore: ObservableObject {
     /// Never queue more than one speculative job ahead of user input.
     private func warmSpanCacheIfNeeded() {
         guard let reportWorker, !lastBundle.clientResults.isEmpty else { return }
-        let missing = missingSpans
+        let now = sources.now()
+        let missing = missingSpans(at: now)
         guard !missing.isEmpty else { return }
         let bundle = lastBundle, prices = livePrices
         spanPrefetch?.cancel()
@@ -945,8 +1015,8 @@ public final class TokenSpendStore: ObservableObject {
             try? await Task.sleep(for: .milliseconds(120))
             for key in missing {
                 guard !Task.isCancelled,
-                      let result = await reportWorker.build(bundle, key: key, prices: prices),
-                      !Task.isCancelled, let self else { return }
+                      let result = await reportWorker.build(bundle, key: key, now: now, prices: prices),
+                      !Task.isCancelled, let self, key.dayOrdinal == Self.dayOrdinal(self.sources.now()) else { return }
                 self.reportMemo[key] = result
             }
             self?.spanPrefetch = nil
@@ -958,7 +1028,8 @@ public final class TokenSpendStore: ObservableObject {
         spanPrefetch = nil
         pendingReport?.cancel()
         pendingReport = nil
-        let dayOrd = Self.currentLocalDayOrdinal()
+        let now = sources.now()
+        let dayOrd = Self.dayOrdinal(now)
         let key = ReportMemoKey(
             dayOrdinal: dayOrd,
             span: selectedSpan,
@@ -975,11 +1046,20 @@ public final class TokenSpendStore: ObservableObject {
             return
         }
         if !synchronous, let reportWorker {
+            // Retain the last complete period only within the same day and scope.
+            if report.accountFilter != accountFilter || report.clientFilter != clientFilter ||
+                Self.dayOrdinal(report.generatedAt) != dayOrd {
+                report = .empty(span: selectedSpan, clientFilter: clientFilter, accountFilter: accountFilter)
+            }
             let bundle = lastBundle, prices = livePrices
             pendingReport = Task { [weak self] in
                 guard !Task.isCancelled,
-                      let result = await reportWorker.build(bundle, key: key, prices: prices),
+                      let result = await reportWorker.build(bundle, key: key, now: now, prices: prices),
                       !Task.isCancelled, let self else { return }
+                guard dayOrd == Self.dayOrdinal(self.sources.now()) else {
+                    self.rebuildReport()
+                    return
+                }
                 // Both a new selection and a newly scanned bundle cancel this task.
                 self.pendingReport = nil
                 self.reportMemo[key] = result
@@ -992,6 +1072,7 @@ public final class TokenSpendStore: ObservableObject {
             span: selectedSpan,
             clientFilter: clientFilter,
             accountFilter: accountFilter,
+            now: now,
             extraCatalog: livePrices
         )
         reportMemo[key] = built

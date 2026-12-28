@@ -554,6 +554,12 @@ public enum TokenSpendPricing {
             "codex-mini-latest": o4Mini,
 
             // Google Gemini & Antigravity internal aliases
+            // Offline copy of the gemini-helium entry in the models.dev catalog.
+            "gemini-helium": ModelAPIPricing(
+                displayName: "Gemini Helium",
+                inputPerMillion: 1.50, outputPerMillion: 7.50,
+                cacheReadPerMillion: 0.075, cacheWrite5mPerMillion: 1.50
+            ),
             "gemini-4-carbon": ModelAPIPricing(
                 displayName: "Gemini 4 Carbon",
                 inputPerMillion: 4.0, outputPerMillion: 20.0,
@@ -952,6 +958,14 @@ public enum TokenSpendPricing {
             }
         }
 
+        // Exact Antigravity log IDs only. Prefer an explicit SKU from the live
+        // catalog, then estimate using the corresponding catalog family.
+        switch stripped {
+        case "gemini-4-carbon-ultra-a": push("gemini-4-carbon")
+        case "gemini-4-helium": push("gemini-helium")
+        default: break
+        }
+
         // Strip trailing date stamps:
         // MUST check full `-YYYY-MM-DD` BEFORE `-MM-DD` so OpenAI snapshots like `gpt-5.4-2026-03-05`
         // become `gpt-5.4` instead of corrupting into `gpt-5.4-2026`!
@@ -1046,6 +1060,13 @@ public actor TokenSpendPricingCatalog {
         if !forceRefresh && memoryCache == nil {
             if let disk = Self.readDiskCache() {
                 memoryCache = disk
+                // Migrate the previous world-readable cache once, without
+                // changing its freshness or following a link at the destination.
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: Self.cacheFileURL().path),
+                   attrs[.type] as? FileAttributeType == .typeRegular,
+                   let mode = attrs[.posixPermissions] as? Int, mode != 0o600 {
+                    Self.writeDiskCache(disk)
+                }
                 if now.timeIntervalSince(disk.fetchedAt) < Self.ttlSeconds {
                     return disk.prices
                 }
@@ -1184,11 +1205,10 @@ public actor TokenSpendPricingCatalog {
 
     private static func writeDiskCache(_ cache: DiskCache) {
         let url = cacheFileURL()
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(cache) {
-            try? data.write(to: url, options: .atomic)
+            TokenSpendDisk.write(data, to: url)
         }
     }
 }

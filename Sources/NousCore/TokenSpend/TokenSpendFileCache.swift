@@ -7,7 +7,7 @@ import Foundation
 /// while guaranteeing 100% mathematical equivalence with cold full scans.
 ///
 /// Key invariants:
-/// - Regular files are fingerprinted by POSIX `stat` `(size, mtimeNs)`.
+/// - Regular files are fingerprinted by POSIX `stat` `(dev, ino, size, mtimeNs, ctimeNs)`.
 /// - SQLite databases are fingerprinted by BOTH the `.db` file AND its sibling `-wal` file so active
 ///   WAL-mode sessions (Antigravity, OpenCode, Hermes) always invalidate cleanly without checkpointing.
 /// - Non-fork Codex rollouts are rolled up by 15-minute UTC slot (`900s`, aligning with every timezone on Earth)
@@ -21,6 +21,21 @@ public struct TokenSpendFileCache: Codable, Sendable {
         public let mtimeNs: Int64
         public let walSize: UInt64
         public let walMtimeNs: Int64
+
+        // Optional so archived schema-5 rows survive the upgrade.
+        struct Identity: Codable, Sendable, Equatable {
+            let device: dev_t
+            let inode: ino_t
+            let changedNs: Int64
+
+            init(_ info: stat) {
+                device = info.st_dev
+                inode = info.st_ino
+                changedNs = Int64(info.st_ctimespec.tv_sec) &* 1_000_000_000 &+ Int64(info.st_ctimespec.tv_nsec)
+            }
+        }
+        var identity: Identity?
+        var walIdentity: Identity?
 
         public init(size: UInt64, mtimeNs: Int64, walSize: UInt64 = 0, walMtimeNs: Int64 = 0) {
             self.size = size
@@ -67,6 +82,10 @@ public struct TokenSpendFileCache: Codable, Sendable {
         public let events: [TokenSpendEvent]
         public let rawEvents: Int
         public let duplicatesDropped: Int
+        // Optional for backward compatibility. Set only for newline-terminated Pi JSONL.
+        var piCompleteDigest: Data? = nil
+        // Legacy empty entries could come from failed reads. Revalidate once.
+        var readCompleted: Bool? = true
     }
 
     public struct RawCodexDBThread: Codable, Sendable {
@@ -100,6 +119,7 @@ public struct TokenSpendFileCache: Codable, Sendable {
     public struct CachedCodexStateDB: Codable, Sendable {
         public let fingerprint: FileFingerprint
         public let threads: [RawCodexDBThread]
+        var readCompleted: Bool? = true
 
         public init(fingerprint: FileFingerprint, threads: [RawCodexDBThread]) {
             self.fingerprint = fingerprint
@@ -107,6 +127,8 @@ public struct TokenSpendFileCache: Codable, Sendable {
         }
     }
 
+    // Retain the original cutoff when saving a partially migrated ledger.
+    private var legacyCutoffNs: Int64?
     public var schemaVersion: Int = Self.currentSchemaVersion
     public var claudeFiles: [String: CachedClaudeFile] = [:]
     public var codexFiles: [String: CachedCodexFile] = [:]
@@ -129,26 +151,37 @@ public struct TokenSpendFileCache: Codable, Sendable {
     }
 
     public static func load(from url: URL?) -> TokenSpendFileCache {
-        guard let url, let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+        guard let url, let stamp = fingerprint(for: url),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             return TokenSpendFileCache()
         }
         let dec = PropertyListDecoder()
-        guard let decoded = try? dec.decode(TokenSpendFileCache.self, from: data),
+        guard var decoded = try? dec.decode(TokenSpendFileCache.self, from: data),
               decoded.schemaVersion == currentSchemaVersion else {
             return TokenSpendFileCache()
         }
+        if decoded.legacyCutoffNs == nil { decoded.legacyCutoffNs = stamp.mtimeNs }
         return decoded
     }
 
-    public func save(to url: URL?) {
-        guard let url else { return }
+    /// Only reuse pre-upgrade rows when neither file has changed since the
+    /// original cache was saved. Never treat an absent identity as a wildcard.
+    fileprivate func matches(_ old: FileFingerprint, _ current: FileFingerprint) -> Bool {
+        if old == current { return true }
+        guard old.identity == nil, let cutoff = legacyCutoffNs,
+              let identity = current.identity, identity.changedNs < cutoff,
+              current.walIdentity.map({ $0.changedNs < cutoff }) ?? true else { return false }
+        return old.size == current.size && old.mtimeNs == current.mtimeNs &&
+            old.walSize == current.walSize && old.walMtimeNs == current.walMtimeNs
+    }
+
+    @discardableResult
+    public func save(to url: URL?) -> Bool {
+        guard let url else { return false }
         let enc = PropertyListEncoder()
         enc.outputFormat = .binary
-        guard let data = try? enc.encode(self) else { return }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
-        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        guard let data = try? enc.encode(self) else { return false }
+        return TokenSpendDisk.write(data, to: url)
     }
 
     // MARK: - Ultra-Fast POSIX stat Fingerprinting
@@ -159,16 +192,21 @@ public struct TokenSpendFileCache: Codable, Sendable {
         let size = UInt64(max(0, st.st_size))
         let mtimeNs = Int64(st.st_mtimespec.tv_sec) &* 1_000_000_000 &+ Int64(st.st_mtimespec.tv_nsec)
 
+        var walIdentity: FileFingerprint.Identity?
         var walSize: UInt64 = 0
         var walMtimeNs: Int64 = 0
         if includeSQLiteWAL {
             var wst = stat()
             if stat(url.path + "-wal", &wst) == 0 {
+                walIdentity = .init(wst)
                 walSize = UInt64(max(0, wst.st_size))
                 walMtimeNs = Int64(wst.st_mtimespec.tv_sec) &* 1_000_000_000 &+ Int64(wst.st_mtimespec.tv_nsec)
             }
         }
-        return FileFingerprint(size: size, mtimeNs: mtimeNs, walSize: walSize, walMtimeNs: walMtimeNs)
+        var result = FileFingerprint(size: size, mtimeNs: mtimeNs, walSize: walSize, walMtimeNs: walMtimeNs)
+        result.identity = .init(st)
+        result.walIdentity = walIdentity
+        return result
     }
 
     // MARK: - Deterministic 64-bit FNV-1a Signature Hash & Exact 15-Minute Rollup
@@ -258,6 +296,7 @@ public struct TokenSpendFileCache: Codable, Sendable {
 /// Thread-safe coordinator for concurrent multi-client incremental scanning and garbage-collected cache persistence.
 public final class LockedTokenSpendFileCache: @unchecked Sendable {
     private let lock = NSLock()
+    private let persistenceLock = NSLock()
     private var cache: TokenSpendFileCache
     private var activeClaudeKeys: Set<String> = []
     private var activeCodexKeys: Set<String> = []
@@ -281,7 +320,7 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         activeClaudeKeys.insert(path)
-        if let entry = cache.claudeFiles[path], entry.fingerprint == fingerprint {
+        if let entry = cache.claudeFiles[path], cache.matches(entry.fingerprint, fingerprint) {
             return entry
         }
         return nil
@@ -299,7 +338,7 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         activeCodexKeys.insert(path)
-        if let entry = cache.codexFiles[path], entry.fingerprint == fingerprint {
+        if let entry = cache.codexFiles[path], cache.matches(entry.fingerprint, fingerprint) {
             return entry
         }
         return nil
@@ -317,10 +356,21 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         activeSimpleKeys.insert(key)
-        if let entry = cache.simpleFiles[key], entry.fingerprint == fingerprint {
+        if let entry = cache.simpleFiles[key], cache.matches(entry.fingerprint, fingerprint),
+           entry.readCompleted ?? !entry.events.isEmpty {
             return entry
         }
         return nil
+    }
+
+    /// A candidate only: the reader must verify the entire prefix before reusing events.
+    func piAppendCandidate(for key: String, size: UInt64) -> TokenSpendFileCache.CachedSimpleFile? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let old = cache.simpleFiles[key], old.readCompleted == true,
+              old.fingerprint.size > 0,
+              old.fingerprint.size < size, old.piCompleteDigest != nil else { return nil }
+        return old
     }
 
     public func storeSimple(_ entry: TokenSpendFileCache.CachedSimpleFile, for key: String) {
@@ -342,7 +392,7 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
     public func codexStateDBEntry(for path: String, fingerprint: TokenSpendFileCache.FileFingerprint) -> TokenSpendFileCache.CachedCodexStateDB? {
         lock.lock()
         defer { lock.unlock() }
-        if let entry = cache.codexStateDBs?[path], entry.fingerprint == fingerprint {
+        if let entry = cache.codexStateDBs?[path], cache.matches(entry.fingerprint, fingerprint), entry.readCompleted == true {
             return entry
         }
         return nil
@@ -482,6 +532,8 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
     /// NEVER prunes vanished historical files — rotated/switched-account sessions stay preserved and deduped!
     public func pruneAndSaveIfDirty(to url: URL?) {
         guard let url else { return }
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let snapshotToSave: TokenSpendFileCache?
         lock.lock()
         if isDirty {
@@ -492,7 +544,9 @@ public final class LockedTokenSpendFileCache: @unchecked Sendable {
         }
         lock.unlock()
 
-        snapshotToSave?.save(to: url)
+        if let snapshotToSave, !snapshotToSave.save(to: url) {
+            lock.withLock { isDirty = true }
+        }
     }
 }
 

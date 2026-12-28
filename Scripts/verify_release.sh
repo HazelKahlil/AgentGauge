@@ -170,8 +170,10 @@ print("[PASS] AGENTS.md static invariants & delivered OTA ZIP bundle integrity v
 PY
 
 # 3. Fast Offline Swift Unit Tests (detach from controlling TTY so background `zsh -lic` lookups never block on SIGTTOU)
+echo "--- Checking isolated test diagnostics ---"
+/usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/python3 -I Scripts/test_offline_runner.py
 echo "--- Running swift test ---"
-python3 -c 'import subprocess, sys; sys.exit(subprocess.call(["swift", "test"], start_new_session=True))'
+/usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/python3 -I Scripts/run_offline_tests.py
 
 # 4. Compiled Probe Checks (Schmitt-trigger hysteresis + Ed25519/SHA-256 OTA verification)
 echo "--- Running NousProbe --verify-hysteresis ---"

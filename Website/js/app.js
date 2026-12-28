@@ -2578,7 +2578,26 @@
   /* ================================================================== CHANGELOG (Keep-a-Changelog + SemVer) */
   const CHANGELOG_ENTRIES = [
     {
-      ver: "v3.1.1", id: "v3-1-1", date: "2026-12-23", latest: true,
+      ver: "v3.1.2", id: "v3-1-2", date: "2026-12-28", latest: true,
+      title: ["Account switching and Token Spend", "切换账号与 Token 花费统计"],
+      summary: [
+        "Codex history stays with each account. Today’s usage rolls over at local midnight, and Pi refreshes faster as logs grow.",
+        "切换 Codex 账号后，各账号的历史记录会保留。「今天」按本地午夜更新，Pi 日志追加后的刷新也更快。"
+      ],
+      groups: [
+        ["fixed", [
+          ["Switching filters clears the previous account’s total. Startup reports must match the current account and date.", "筛选账号时清除上一账号的合计。启动时只恢复当天且与当前账号匹配的花费快照。"],
+          ["Renamed copies of a Codex session count once. Empty logs no longer block recovery, and recovered tokens add up exactly across days and models.", "同一 Codex 会话改名归档后只统计一次。空日志不再阻止历史回补，按天和模型分摊的 Token 之和与总数一致。"],
+          ["Antigravity estimates now cover Gemini 4 Helium and Carbon Ultra A. In the absence of a separate price, Nous uses Helium and Carbon rates respectively.", "补齐 Antigravity 中 Gemini 4 Helium 和 Carbon Ultra A 的花费估算。没有单独报价时，分别按 Helium 和 Carbon 单价估算。"],
+          ["Concurrent saves preserve newer records. Late browser callbacks no longer overwrite a new sign-in.", "修复并发保存时旧账本覆盖新记录的问题。取消或重新登录后，旧的浏览器回调不会再覆盖当前状态。"]
+        ]],
+        ["changed", [
+          ["Refreshes share one scan. Codex reuses each account’s cutoff, and Pi verifies existing log contents before parsing just the new records.", "同时刷新时共用一次扫描。Codex 按账号预先计算对账截止日，Pi 核对已有日志后只解析新增记录。"]
+        ]]
+      ],
+    },
+    {
+      ver: "v3.1.1", id: "v3-1-1", date: "2026-12-23", latest: false,
       title: ["10 languages & Country Language Menu", "10 国语言与微缩景深切换器"],
       summary: [
         "Both the macOS app and website now support 10 languages with an animated Country Language Menu, 2-second country dioramas, and letter-by-letter turning typography.",

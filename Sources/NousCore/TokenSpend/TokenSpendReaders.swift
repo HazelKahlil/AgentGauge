@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -324,6 +325,29 @@ public enum TokenSpendReaders {
 
     // MARK: - 2. Codex CLI & Desktop (`~/.codex/sessions` + `archived_sessions` + `state_5.sqlite` historical recovery)
 
+    /// Largest remainders; ties use the caller's stable model/day order.
+    static func allocate(_ total: Int, weights: [Int]) -> [Int] {
+        var result = Array(repeating: 0, count: weights.count)
+        guard total > 0 else { return result }
+        let sum = weights.reduce(0) { $0 + max(0, $1) }
+        guard sum > 0 else { return result }
+        var remainder = result
+        var left = total
+        for i in weights.indices where weights[i] > 0 {
+            let part = sum.dividingFullWidth(total.multipliedFullWidth(by: weights[i]))
+            result[i] = part.quotient
+            remainder[i] = part.remainder
+            left -= part.quotient
+        }
+        if left > 0 {
+            let order = weights.indices.sorted {
+                remainder[$0] == remainder[$1] ? $0 < $1 : remainder[$0] > remainder[$1]
+            }
+            for i in order.prefix(left) { result[i] += 1 }
+        }
+        return result
+    }
+
     public static func scanCodex(
         home: URL,
         environment: [String: String] = [:],
@@ -606,6 +630,20 @@ public enum TokenSpendReaders {
             return lhs.rolloutName < rhs.rolloutName
         }
 
+        // Renamed archive copies can have different stems but the same session ID.
+        // Codex counters are cumulative. Keep the most complete copy, including
+        // its original timestamps and model breakdown, with a stable tie-break.
+        var bestByThread: [String: Int] = [:]
+        for (index, row) in parsedRollouts.enumerated() {
+            guard let id = row.threadID, !row.events.isEmpty else { continue }
+            if let prior = bestByThread[id] {
+                let previous = parsedRollouts[prior]
+                let total = row.events.reduce(0) { $0 + $1.tokens.total }
+                let oldTotal = previous.events.reduce(0) { $0 + $1.tokens.total }
+                if total <= oldTotal { continue }
+            }
+            bestByThread[id] = index
+        }
         let hasAnyFork = parsedRollouts.contains(where: \.isFork)
         var parentRunningTotals: Set<UInt64> = []
         var events: [TokenSpendEvent] = []
@@ -613,9 +651,17 @@ public enum TokenSpendReaders {
         var coveredThreadIDs: Set<String> = []
         var coveredRolloutStems: Set<String> = []
 
-        for r in parsedRollouts {
+        var repeatedSessionEvents = 0
+        for (index, r) in parsedRollouts.enumerated() {
+            // A placeholder has not covered the DB thread. Keep replay-only forks
+            // covered so inherited parent history cannot re-enter via SQLite.
+            guard !r.events.isEmpty || r.isFork else { continue }
             if let tid = r.threadID { coveredThreadIDs.insert(tid) }
             coveredRolloutStems.insert(r.rolloutStem)
+            if let tid = r.threadID, let best = bestByThread[tid], best != index {
+                repeatedSessionEvents += r.events.reduce(0) { $0 + $1.eventCount }
+                continue
+            }
 
             let resolvedAcc = r.threadID.flatMap { accountByThreadID[$0] }
                 ?? accountByRolloutStem[r.rolloutStem]
@@ -657,7 +703,10 @@ public enum TokenSpendReaders {
             return cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12, minute: 0, second: 0))
         }
 
-        let maxGlobalProfileCutoff = syncedProfiles.values.compactMap { $0.dailyTokensByDate.keys.max() }.max()
+        // The profile snapshot is immutable throughout a scan. Compute each account's
+        // cutoff once, rather than walking its entire daily history for every DB row.
+        let profileCutoffs = syncedProfiles.compactMapValues { $0.dailyTokensByDate.keys.max() }
+        let maxGlobalProfileCutoff = profileCutoffs.values.max()
 
         // Measure empirical Codex prompt-cache & output composition from parsed `.jsonl` rollouts (per account + global fallback).
         // Real Codex agentic sessions are ~98.3% prompt-cache reads, ~1.5% fresh input, ~0.2% output; decomposing historical
@@ -705,15 +754,6 @@ public enum TokenSpendReaders {
         // inherit the exact models recorded locally on those dates before falling back to era defaults.
         var dbAccountDayModels: [String: [String: [String: Int]]] = [:]
         var dbUnattributedDayModels: [String: [String: Int]] = [:]
-        for t in dbThreads.threads where t.tokensUsed > 0 && !t.model.isEmpty && t.model != "codex (archived)" {
-            let dKey = localDayKey(t.timestamp)
-            if let explicitAcc = t.accountID {
-                dbAccountDayModels[explicitAcc, default: [:]][dKey, default: [:]][t.model, default: 0] += t.tokensUsed
-            } else {
-                dbUnattributedDayModels[dKey, default: [:]][t.model, default: 0] += t.tokensUsed
-            }
-        }
-
         // Recover rotated/pruned historical Codex threads from `state_5.sqlite` (+ backups) with ZERO double-counting!
         // When official `/wham/profiles/me` daily buckets are available for an account (or globally for legacy `NULL`-creator threads),
         // only recover `state_5.sqlite` threads strictly newer than that account's official cutoff date.
@@ -721,6 +761,18 @@ public enum TokenSpendReaders {
         var dbRecoveredTokens = 0
         var dbOverlapSkipped = 0
         for t in dbThreads.threads {
+            // Even covered rows contribute to the distribution of historical profile
+            // gaps. Without profiles only an unnamed recovered model needs a day.
+            let hasModel = !t.model.isEmpty && t.model != "codex (archived)"
+            let profileDay = profileCutoffs.isEmpty || t.tokensUsed <= 0 ? nil : localDayKey(t.timestamp)
+            if let day = profileDay, hasModel {
+                if let acc = t.accountID {
+                    dbAccountDayModels[acc, default: [:]][day, default: [:]][t.model, default: 0] += t.tokensUsed
+                } else {
+                    dbUnattributedDayModels[day, default: [:]][t.model, default: 0] += t.tokensUsed
+                }
+            }
+
             if coveredThreadIDs.contains(t.id) || (t.rolloutStem.map { coveredRolloutStems.contains($0) } ?? false) {
                 dbOverlapSkipped += 1
                 continue
@@ -729,12 +781,9 @@ public enum TokenSpendReaders {
             if let stem = t.rolloutStem { coveredRolloutStems.insert(stem) }
             guard t.tokensUsed > 0 else { continue }
 
-            let tDay = localDayKey(t.timestamp)
-            if !syncedProfiles.isEmpty {
+            if let tDay = profileDay {
                 if let explicitAcc = t.accountID {
-                    if let prof = syncedProfiles[explicitAcc],
-                       let accCutoff = prof.dailyTokensByDate.keys.max(),
-                       tDay <= accCutoff {
+                    if let accCutoff = profileCutoffs[explicitAcc], tDay <= accCutoff {
                         dbOverlapSkipped += 1
                         continue
                     }
@@ -748,9 +797,8 @@ public enum TokenSpendReaders {
             dbRecoveredTokens += t.tokensUsed
             let resolvedThreadAcc = t.accountID
                 ?? resolveUnattributedCodexAccount(bindingKey: "codex:thread:\(t.id)", itemTimestamp: t.timestamp)
-            let resolvedModel = (t.model.isEmpty || t.model == "codex (archived)")
-                ? fallbackCodexModel(forDayKey: tDay)
-                : t.model
+            let resolvedModel = hasModel ? t.model
+                : fallbackCodexModel(forDayKey: profileDay ?? localDayKey(t.timestamp))
             let shares = codexShares(for: resolvedThreadAcc)
             events.append(TokenSpendEvent(
                 timestamp: t.timestamp,
@@ -785,14 +833,7 @@ public enum TokenSpendReaders {
                     if lhs.value != rhs.value { return lhs.value > rhs.value }
                     return lhs.key < rhs.key
                 }
-                let weightSum = max(1, ordered.reduce(0) { $0 + $1.value })
-                var modelAllocs = ordered.map { item in
-                    Int((Double(item.value) * Double(totalGap) / Double(weightSum)).rounded())
-                }
-                let mDiff = totalGap - modelAllocs.reduce(0, +)
-                if mDiff != 0, !modelAllocs.isEmpty {
-                    modelAllocs[0] = max(0, modelAllocs[0] + mDiff)
-                }
+                let modelAllocs = allocate(totalGap, weights: ordered.map(\.value))
                 for (mIdx, entry) in ordered.enumerated() {
                     let mTok = modelAllocs[mIdx]
                     guard mTok > 0 else { continue }
@@ -825,7 +866,7 @@ public enum TokenSpendReaders {
         }
 
         for (accKey, prof) in syncedProfiles.sorted(by: { $0.key < $1.key }) {
-            guard let cutoffDay = prof.dailyTokensByDate.keys.max() else { continue }
+            guard let cutoffDay = profileCutoffs[accKey] else { continue }
             var localThroughCutoff = 0
             var localByDay: [String: Int] = [:]
             for ev in events where ev.accountID == accKey {
@@ -855,15 +896,7 @@ public enum TokenSpendReaders {
                     appendPricedProfileGap(totalGap: missingTotal, dayKey: cutoffDay, timestamp: ts, accountKey: accKey)
                 }
             } else {
-                let rawGapSum = rawGaps.reduce(0) { $0 + $1.gap }
-                var allocated = rawGaps.map { item in
-                    Int((Double(item.gap) * Double(missingTotal) / Double(max(1, rawGapSum))).rounded())
-                }
-                let diff = missingTotal - allocated.reduce(0, +)
-                if diff != 0,
-                   let bestIdx = rawGaps.indices.max(by: { rawGaps[$0].gap < rawGaps[$1].gap }) {
-                    allocated[bestIdx] = max(0, allocated[bestIdx] + diff)
-                }
+                let allocated = allocate(missingTotal, weights: rawGaps.map(\.gap))
                 for (idx, item) in rawGaps.enumerated() {
                     let tok = allocated[idx]
                     guard tok > 0, let ts = localNoon(from: item.day) else { continue }
@@ -889,7 +922,7 @@ public enum TokenSpendReaders {
             events: events,
             filesScanned: bestByRollout.count + archivedRolloutCount + dbThreads.dbCount,
             rawEvents: totalRaw + dbRecoveredCount + dbOverlapSkipped + profileBucketEvents,
-            duplicatesDropped: zeroDeltaDups + forkCrossFileDups + dbOverlapSkipped,
+            duplicatesDropped: zeroDeltaDups + forkCrossFileDups + dbOverlapSkipped + repeatedSessionEvents,
             forkReplaysDropped: forkReplays,
             compressedDecoded: compressedDecoded,
             compressedSkipped: compressedSkipped,
@@ -972,7 +1005,7 @@ public enum TokenSpendReaders {
             )
             var localSeen: Set<String> = []
             var rawRows: [TokenSpendFileCache.RawCodexDBThread] = []
-            sqliteEach(db, sql) { stmt in
+            let status = sqliteEach(db, sql) { stmt in
                 guard let id = sqliteText(stmt, 0)?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !id.isEmpty,
                       localSeen.insert(id).inserted else { return }
@@ -1003,6 +1036,7 @@ public enum TokenSpendReaders {
                 ))
             }
 
+            guard status == .ok else { continue }
             rawCollected.append(contentsOf: rawRows)
             if let fp, TokenSpendFileCache.fingerprint(for: dbURL, includeSQLiteWAL: true) == fp {
                 cache?.storeCodexStateDB(
@@ -1334,7 +1368,7 @@ public enum TokenSpendReaders {
             let n = Darwin.read(fd, rawBuf, chunkSize)
             if n < 0 {
                 if errno == EINTR { continue }
-                break
+                return nil
             }
             if n == 0 { break }
             totalDecodedBytes += n
@@ -1685,13 +1719,14 @@ public enum TokenSpendReaders {
                 parsed = accountKey == nil ? hit.events : hit.events.map { $0.accountID == nil ? $0.withAccountID(accountKey) : $0 }
             } else {
                 var fresh: [TokenSpendEvent] = []
-                autoreleasepool {
-                    guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+                guard autoreleasepool(invoking: {
+                    guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
                     let raw = (ext == "jsonl")
                         ? parseGeminiHeadlessJSONL(data, stem: file.deletingPathExtension().lastPathComponent)
                         : parseGeminiSessionJSON(data, stem: file.deletingPathExtension().lastPathComponent)
                     fresh = raw.map { $0.withAccountID(accountKey) }
-                }
+                    return true
+                }) else { continue }
                 if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
                     cache?.storeSimple(
                         TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fresh, rawEvents: fresh.count, duplicatesDropped: 0),
@@ -2001,8 +2036,8 @@ public enum TokenSpendReaders {
             }
 
             var fileEvents: [TokenSpendEvent] = []
-            autoreleasepool {
-                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+            guard autoreleasepool(invoking: {
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
                 forEachLine(in: data) { line in
                     guard containsASCII(line, "usage.record") || containsASCII(line, "token_usage") else { return }
                     guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
@@ -2047,7 +2082,8 @@ public enum TokenSpendReaders {
                         fileEvents.append(TokenSpendEvent(timestamp: ts, client: .kimiCode, modelID: defaultKimiModel, tokens: bd, dedupKey: sig))
                     }
                 }
-            }
+                return true
+            }) else { continue }
             rawCount += fileEvents.count
             taggedEvents.append(contentsOf: fileEvents)
             if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
@@ -2352,9 +2388,35 @@ public enum TokenSpendReaders {
                 fileEvents = hit.events
             } else {
                 var fresh: [TokenSpendEvent] = []
-                autoreleasepool {
-                    guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
-                    forEachLine(in: data) { line in
+                var completeDigest: Data?
+                guard autoreleasepool(invoking: {
+                    guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
+                    // Pi messages are independent. Growth alone is NOT proof of append:
+                    // rotations and edits can also grow the file. Reuse only complete,
+                    // byte-verified prefixes, retaining raw duplicates for global dedup below.
+                    var start = 0
+                    if let fp, fp.size == data.count {
+                        var hash = SHA256()
+                        var hashed = 0
+                        if let old = cache?.piAppendCandidate(for: cacheKey, size: fp.size) {
+                            hashed = Int(old.fingerprint.size)
+                            hash.update(data: data.prefix(hashed))
+                            let prefixHash = hash // finalize a copy; keep streaming the suffix below
+                            if data[hashed - 1] == 0x0A, Data(prefixHash.finalize()) == old.piCompleteDigest {
+                                start = hashed
+                                fresh = old.events
+                            }
+                        }
+                        if data.last == 0x0A {
+                            hash.update(data: data.dropFirst(hashed))
+                            completeDigest = Data(hash.finalize())
+                        }
+                    }
+                    forEachLine(in: data.dropFirst(start)) { line in
+                        // Large tool results rarely contain usage. Escaped keys must
+                        // still reach the JSON decoder, including "us\u0061ge".
+                        if line.count > 256 && !containsASCII(line, #""usage""#) &&
+                            !containsASCII(line, #"\u"#) { return }
                         guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                               (row["type"] as? String) == "message",
                               let msg = row["message"] as? [String: Any],
@@ -2380,10 +2442,14 @@ public enum TokenSpendReaders {
                             dedupKey: dedup.map { "pi:\($0)" }
                         ))
                     }
-                }
+                    return true
+                }) else { continue }
                 if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
                     cache?.storeSimple(
-                        TokenSpendFileCache.CachedSimpleFile(fingerprint: fp, events: fresh, rawEvents: fresh.count, duplicatesDropped: 0),
+                        TokenSpendFileCache.CachedSimpleFile(
+                            fingerprint: fp, events: fresh, rawEvents: fresh.count,
+                            duplicatesDropped: 0, piCompleteDigest: completeDigest
+                        ),
                         for: cacheKey
                     )
                 }
@@ -2391,6 +2457,10 @@ public enum TokenSpendReaders {
             }
 
             raw += fileEvents.count
+            if events.isEmpty && fileEvents.count > 64 {
+                seen.reserveCapacity(seen.count + fileEvents.count)
+                events.reserveCapacity(events.count + fileEvents.count)
+            }
             for ev in fileEvents {
                 if let d = ev.dedupKey, !seen.insert(d).inserted {
                     dups += 1
@@ -2437,9 +2507,9 @@ public enum TokenSpendReaders {
                 continue
             }
             var fileEvents: [TokenSpendEvent] = []
-            autoreleasepool {
+            guard autoreleasepool(invoking: {
                 guard let data = try? Data(contentsOf: file, options: .mappedIfSafe),
-                      let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
+                      let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return false }
                 for item in list where (item["say"] as? String) == "api_req_started" {
                     guard let ts = parseEpochOrISO(item["ts"]),
                           let textStr = item["text"] as? String,
@@ -2457,7 +2527,8 @@ public enum TokenSpendReaders {
                     let model = nonEmptyString(info["apiModelId"]) ?? nonEmptyString(info["model"]) ?? "cline (unnamed)"
                     fileEvents.append(TokenSpendEvent(timestamp: ts, client: .clineFamily, modelID: model, tokens: bd))
                 }
-            }
+                return true
+            }) else { continue }
             raw += fileEvents.count
             events.append(contentsOf: fileEvents)
             if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
@@ -2866,10 +2937,10 @@ public enum TokenSpendReaders {
                 continue
             }
             var fileEvents: [TokenSpendEvent] = []
-            autoreleasepool {
+            guard autoreleasepool(invoking: {
                 guard let data = try? Data(contentsOf: file, options: .mappedIfSafe),
                       let rootObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                      let ledger = (rootObj["usageLedger"] as? [String: Any])?["events"] as? [[String: Any]] else { return }
+                      let ledger = (rootObj["usageLedger"] as? [String: Any])?["events"] as? [[String: Any]] else { return false }
                 for ev in ledger {
                     guard let ts = parseDate(ev["timestamp"]),
                           let model = nonEmptyString(ev["model"]) else { continue }
@@ -2886,7 +2957,8 @@ public enum TokenSpendReaders {
                     guard bd.total > 0 else { continue }
                     fileEvents.append(TokenSpendEvent(timestamp: ts, client: .amp, modelID: model, tokens: bd))
                 }
-            }
+                return true
+            }) else { continue }
             raw += fileEvents.count
             events.append(contentsOf: fileEvents)
             if let fp, TokenSpendFileCache.fingerprint(for: file) == fp {
@@ -2903,10 +2975,11 @@ public enum TokenSpendReaders {
         return ClientScanResult(client: .amp, events: events, filesScanned: files.count + archived.count, rawEvents: raw)
     }
 
-    private static func scanGenericAssistantUsageJSONL(
+    static func scanGenericAssistantUsageJSONL(
         files: [URL],
         client: TokenSpendClient,
-        cache: LockedTokenSpendFileCache?
+        cache: LockedTokenSpendFileCache?,
+        read: (URL) throws -> Data = { try Data(contentsOf: $0, options: .mappedIfSafe) }
     ) -> ClientScanResult {
         let liveKeys = Set(files.map { "\(client.rawValue):\($0.standardizedFileURL.path)" })
         let archived = cache?.archivedSimpleEntries(prefix: "\(client.rawValue):", excluding: liveKeys) ?? []
@@ -2946,8 +3019,8 @@ public enum TokenSpendReaders {
             var fileRaw = 0
             var fileIntraDups = 0
 
-            autoreleasepool {
-                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+            guard autoreleasepool(invoking: {
+                guard let data = try? read(file) else { return false }
                 forEachLine(in: data) { line in
                     guard containsASCII(line, "\"usage\"") else { return }
                     guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
@@ -2996,7 +3069,8 @@ public enum TokenSpendReaders {
                         unkeyed.append(TokenSpendEvent(timestamp: ts, client: client, modelID: model, tokens: bd))
                     }
                 }
-            }
+                return true
+            }) else { continue }
 
             var fileEvents: [TokenSpendEvent] = []
             fileEvents.reserveCapacity(idOrder.count + unkeyed.count)
